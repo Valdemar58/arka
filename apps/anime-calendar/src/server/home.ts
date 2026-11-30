@@ -10,6 +10,20 @@ import { deviceDownloads } from "./desktop-commands";
 
 /** Personal dashboard. No external API fan-out and no other users' device state. */
 export function homeData(user: number) {
+  // List edits/imports and idle-cycle adoption do not mean the title was watched.
+  // Current cycles record actual coverage changes/manual marks; older installations
+  // may only have a resume position or the legacy watch journal.
+  const activity = new Map(db.prepare<[number, number, number], { anilist_id: number; last_watched: number }>(`
+    SELECT anilist_id, MAX(at) AS last_watched FROM (
+      SELECT c.anilist_id, c.last_activity AS at FROM watch_cycles c WHERE c.user_id=? AND c.started_at IS NOT NULL
+        AND (EXISTS (SELECT 1 FROM watch_episode_events e WHERE e.cycle_id=c.id AND e.revoked_at IS NULL)
+          OR EXISTS (SELECT 1 FROM playback_coverage p WHERE p.cycle_id=c.id AND p.intervals<>'[]'))
+      UNION ALL
+      SELECT p.anilist_id, p.updated_at AS at FROM playback_pos p WHERE p.user_id=? AND p.pos>0
+        AND NOT EXISTS (SELECT 1 FROM playback_coverage c WHERE c.user_id=p.user_id AND c.anilist_id=p.anilist_id AND c.intervals<>'[]')
+      UNION ALL
+      SELECT anilist_id, at FROM watch_log WHERE user_id=? AND episodes>0 AND cycle_id IS NULL
+    ) activity GROUP BY anilist_id`).all(user, user, user).map(row => [row.anilist_id, row.last_watched]));
   const continuing = listWithMedia(user).filter(e => e.media && ["watching", "rewatching"].includes(e.status)).map(e => {
     const media = e.media!;
     const cycle = latestCycle(user, e.anilistId);
@@ -25,8 +39,8 @@ export function homeData(user: number) {
     const current = saved && (!cycle || saved.updated_at >= (cycle.started_at ?? cycle.last_activity));
     return { media, ep, status: e.status, available: availability.selectable, releaseAt: availability.releaseAt ?? null,
       position: current && saved.pos > 0 && (!saved.dur || saved.pos < saved.dur * .8) ? saved.pos : 0,
-      updatedAt: Math.max(e.updatedAt, cycle?.last_activity ?? 0, current ? saved.updated_at : 0) };
-  }).sort((a,b) => b.updatedAt - a.updatedAt).slice(0,6);
+      updatedAt: activity.get(media.id) ?? 0 };
+  }).sort((a,b) => b.updatedAt - a.updatedAt || a.media.id - b.media.id).slice(0,3);
   const upcoming = db.prepare<[number, number], {id:number;list_id:number;name:string}>(`SELECT s.id,s.list_id,l.name FROM group_sessions s
     JOIN shared_lists l ON l.id=s.list_id JOIN shared_list_members m ON m.list_id=l.id
     WHERE m.user_id=? AND m.status='member' AND (s.status='live' OR (s.status='planned' AND s.starts_at>?))
