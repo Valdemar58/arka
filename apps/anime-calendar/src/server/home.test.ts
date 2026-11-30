@@ -7,12 +7,14 @@ vi.mock("./sync",()=>({schedulePush:vi.fn()}));
 process.env.DATA_DIR=mkdtempSync(path.join(tmpdir(),"home-"));
 const {db,now}=await import("./db");
 const {saveMedia,upsertEntry}=await import("./lists");
-const {markEpisode}=await import("./watch-history");
+const {markEpisode,ensureCycle,applyCoverage}=await import("./watch-history");
+const {recordCoverage}=await import("./watch-coverage");
 const {homeData}=await import("./home");
 const {beginPairing,approveDevice,revokeDevice}=await import("./desktop");
 const {enqueue}=await import("./desktop-commands");
 const media=(id=10,status="FINISHED",nextAiringEpisode:null|{episode:number;airingAt:number}=null)=>({id,idMal:null,title:{romaji:`Title ${id}`},episodes:12,duration:24,status,nextAiringEpisode,coverImage:{large:null,color:null}} as unknown as import("@/lib/types").MediaLite);
 beforeEach(()=>{
+  vi.restoreAllMocks();
   db.exec("DELETE FROM shared_lists; DELETE FROM desktop_devices; DELETE FROM users; DELETE FROM media;");
   db.exec("INSERT INTO users(id,jellyfin_id,name,created_at) VALUES(1,'one','One',0),(2,'two','Two',0)");
   saveMedia([media()]);
@@ -45,4 +47,47 @@ it("continues the recently played unfinished episode, including non-sequential v
   upsertEntry(1,media(),{status:"watching",episodes:0});
   db.prepare("INSERT INTO playback_pos(user_id,anilist_id,ep,pos,dur,updated_at) VALUES(1,10,4,120,1440,?)").run(now());
   expect(homeData(1).continuing[0]).toMatchObject({ep:4,position:120,available:true});
+});
+it("limits continuation to three titles ordered by last playback, not later list edits or another user's playback",()=>{
+  saveMedia([10,11,12,13,14].map(id=>media(id)));
+  for(const id of [10,11,12,13,14])upsertEntry(1,media(id),{status:"watching"});
+  const watchedAt=[200,500,400,300,100];
+  for(const [i,id] of [10,11,12,13,14].entries())db.prepare("INSERT INTO playback_pos(user_id,anilist_id,ep,pos,dur,updated_at) VALUES(1,?,1,900,1000,?)").run(id,watchedAt[i]);
+  upsertEntry(1,media(10),{score:8});
+  db.prepare("INSERT INTO playback_pos(user_id,anilist_id,ep,pos,dur,updated_at) VALUES(2,10,1,50,1000,?)").run(now()+100);
+  expect(homeData(1).continuing.map(i=>[i.media.id,i.updatedAt])).toEqual([[11,500],[12,400],[13,300]]);
+});
+it("does not invent a recent watch date for imported entries or a freshly adopted inactivity cycle",()=>{
+  saveMedia([media(11),media(12)]);
+  for(const id of [10,11,12])upsertEntry(1,media(id),{status:"watching",episodes:2});
+  const c=ensureCycle(1,10);db.prepare("UPDATE watch_cycles SET started_at=?,last_activity=? WHERE id=?").run(now(),now(),c.id);
+  db.prepare("INSERT INTO playback_pos(user_id,anilist_id,ep,pos,dur,updated_at) VALUES(1,12,3,50,1000,100)").run();
+  expect(homeData(1).continuing.map(i=>[i.media.id,i.updatedAt])).toEqual([[12,100],[10,0],[11,0]]);
+});
+it("keeps paused position heartbeats from outranking actual watched coverage",()=>{
+  saveMedia([media(11)]);
+  const report=(title:number,at:number)=>{
+    vi.spyOn(Date,"now").mockReturnValue(at*1000);
+    const s={sid:`home-${title}`,userId:1,anilistId:title,ep:1,duration:1000};
+    const e=recordCoverage(s,[[0,120]]);applyCoverage(1,title,1,s.sid,1000,e.changed);
+  };
+  report(10,2000);report(11,4000);
+  db.prepare("INSERT INTO playback_pos(user_id,anilist_id,ep,pos,dur,updated_at) VALUES(1,10,1,120,1000,6000)").run();
+  db.prepare("UPDATE playback_coverage SET updated_at=6000 WHERE anilist_id=10").run();
+  expect(homeData(1).continuing.map(i=>[i.media.id,i.updatedAt])).toEqual([[11,4000],[10,2000]]);
+});
+it("keeps the current rewatch's episode separate from saved positions of the completed cycle",()=>{
+  vi.spyOn(Date,"now").mockReturnValue(1000000);
+  for(let ep=1;ep<=12;ep++)markEpisode(1,10,ep);
+  expect(homeData(1).continuing).toEqual([]);
+  db.prepare("INSERT INTO playback_pos(user_id,anilist_id,ep,pos,dur,updated_at) VALUES(1,10,8,200,1000,1001)").run();
+  vi.spyOn(Date,"now").mockReturnValue(2000000);
+  const s={sid:"rewatch-home",userId:1,anilistId:10,ep:1,duration:1000};const e=recordCoverage(s,[[0,100]]);applyCoverage(1,10,1,s.sid,1000,e.changed);
+  expect(homeData(1).continuing).toHaveLength(1);
+  expect(homeData(1).continuing[0]).toMatchObject({status:"rewatching",ep:1,position:0,updatedAt:2000});
+});
+it("uses the legacy watch journal when there is no local playback or watch-cycle evidence",()=>{
+  upsertEntry(1,media(),{status:"watching",episodes:3});
+  db.prepare("INSERT INTO watch_log(user_id,anilist_id,episodes,minutes,at) VALUES(1,10,3,72,123)").run();
+  expect(homeData(1).continuing[0]).toMatchObject({ep:4,updatedAt:123});
 });
