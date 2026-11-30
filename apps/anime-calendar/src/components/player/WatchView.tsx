@@ -32,6 +32,7 @@ import { nextSessionItem } from "@/lib/session-playback";
 import { SessionTransition } from "./SessionTransition";
 import type { WatchHistoryData } from "../WatchHistorySettings";
 import { DesktopSource, type DesktopSources } from "./DesktopSource";
+import { RoomDownloadSource } from "./RoomDownloadSource";
 import { ConnectionDiagnostics } from "./ConnectionDiagnostics";
 import type { DesktopDiagnostics } from "@/lib/desktop-transport";
 
@@ -224,7 +225,9 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
         <aside className="min-w-0 self-start space-y-4">
           <WatchTabs id="watch-tools" value={sideTab} onChange={setSideTab} items={[["releases","Раздачи"],["sub","Субтитры"],["online","Онлайн"],["room","Комната"]]}/>
           <div hidden={sideTab!=="releases"} role="tabpanel" id="watch-tools-panel-releases" aria-labelledby="watch-tools-releases" className="watch-panel space-y-4">
-            {a && <DesktopDownloads compact title={id} titleName={name} episodeCount={a.episodes??undefined} watchEpisode={inRoom?undefined:ep} onWatchStage={setDownloadStage} onReady={device=>router.replace(`/anime/${id}/watch/${ep}?device=${device}&play=1`)} />}
+            {inRoom ? <RoomDownloadSource data={rm.room?.groupId ? desktopSources.data : {selected:null,active:null,hosts:[]}} ep={ep} loading={!!rm.room?.groupId && desktopSources.isPending} error={!!rm.room?.groupId && desktopSources.isError} retry={()=>void desktopSources.refetch()} canControl={rm.canControl && !!rm.room?.groupId} manage={()=>{setSideTab("room");document.getElementById("watch-tools-room")?.focus();}}>
+              {a && <DesktopDownloads compact title={id} titleName={name} episodeCount={a.episodes??undefined}/>}
+            </RoomDownloadSource> : a && <DesktopDownloads compact title={id} titleName={name} episodeCount={a.episodes??undefined} watchEpisode={ep} onWatchStage={setDownloadStage} onReady={device=>router.replace(`/anime/${id}/watch/${ep}?device=${device}&play=1`)} />}
             {a && <details><summary className="cursor-pointer py-3 text-sm text-gray-300">Раздачи на медиасервере</summary><VoicesButton watchEpisode={ep} media={a} size="sm" onSubs={()=>controls.current?.reload()}/></details>}
             {a && <WatchSidebar media={a} mode="audio" info={player.info} sub={player.sub} subs={player.subs} signs={player.signs} signsState={player.signsState} controls={controls}/>}
           </div>

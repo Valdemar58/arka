@@ -10,14 +10,23 @@ export const inviteLimitReached = (active: number) => active >= INVITE_LIMIT;
 /** Куда вернуться после входа: только свой путь — не чужой сайт («//evil», «https://…», «/\\evil»). */
 export const safeNext = (next: string | null | undefined) => {
   if (!next || !next.startsWith("/") || /[\\\u0000-\u0020\u007f]/.test(next))
-    return "/calendar";
+    return "/";
   try {
+    // Check the path separately: query values may legitimately contain encoded URLs.
+    let path = next.split(/[?#]/, 1)[0];
+    for (let i = 0; i < 4; i++) {
+      if (path.startsWith("//") || /[\\\u0000-\u0020\u007f]/.test(path)) return "/";
+      const decoded = decodeURIComponent(path);
+      if (decoded === path) break;
+      path = decoded;
+      if (i === 3) return "/";
+    }
     return new URL(next, "https://home.invalid").origin ===
       "https://home.invalid"
       ? next
-      : "/calendar";
+      : "/";
   } catch {
-    return "/calendar";
+    return "/";
   }
 };
 

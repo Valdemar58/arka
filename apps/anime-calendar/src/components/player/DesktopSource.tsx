@@ -21,7 +21,7 @@ export function DesktopSource({ room, ep, data, canControl, refresh }: { room: s
     </label>
     {data?.active && data.active !== data.selected && <p className="text-xs text-gray-300">Передаёт {data.hosts.find(h => h.id === data.active)?.label || "запасной хост"} · та же версия файла</p>}
     {!canControl && <p className="text-xs text-gray-400">Источник выбирает участник с правом управления.</p>}
-    {data?.selected && <p className="text-xs text-gray-400">Desktop должен оставаться открытым. {data.relayEnabled === false ? "Доступно только прямое соединение; некоторые мобильные сети и VPN могут его блокировать." : "При недоступности прямого канала используется серверная ретрансляция."}</p>}
+    {data?.selected && <p className="text-xs text-gray-400">Приложение на компьютере хоста должно оставаться открытым; зрителю устанавливать его не нужно. {data.relayEnabled === false ? "Доступно только прямое соединение; некоторые мобильные сети и VPN могут его блокировать." : "При недоступности прямого канала используется серверная ретрансляция."}</p>}
     {error ? <ErrorBox error={error} /> : null}
     {data?.selected && canControl && <Button size="sm" disabled={busy} onClick={() => void select(null)}>Вернуться к серверному источнику</Button>}
   </section>;
