@@ -45,10 +45,11 @@ export function ListsView({ owner }: { owner?: { id: number; name: string } } = 
   return (
     <div>
       {!owner && <h1 className="mb-5 text-2xl font-bold sm:text-3xl">Мои списки</h1>}
-      <div className="mb-6 flex gap-1 overflow-x-auto border-b border-gray-700">
+      <div aria-label="Статусы списка" className="mb-6 flex min-w-0 gap-1 overflow-x-auto overflow-y-hidden border-b border-gray-700">
         {TABS.map((t) => (
           <button key={t} onClick={() => setParams({ tab: t === "watching" ? null : t })}
-            className={cx("-mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition",
+            aria-pressed={tab === t}
+            className={cx("shrink-0 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition",
               tab === t ? "border-indigo-500 text-white" : "border-transparent text-gray-400 hover:text-gray-200")}>
             {LIST_LABELS[t]}{" "}
             {isLoading
