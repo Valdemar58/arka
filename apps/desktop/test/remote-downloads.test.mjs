@@ -35,6 +35,8 @@ for (const files of [
   [{ index: 0, name: "Show S01E01.mkv", episode: 1 }, { index: 1, name: "Show S02E02.mkv", episode: 2 }],
   [{ index: 0, name: "01.mkv", path: "Batch/Season 1/01.mkv", episode: 1 }, { index: 1, name: "02.mkv", path: "Batch/Season 2/02.mkv", episode: 2 }],
   [{ index: 0, name: "Show E01.mkv", episode: 1 }, { index: 1, name: "Show OAD 02.mkv", episode: 2 }],
+  [{ index: 0, name: "[Group]_Show_S01E01.mkv", episode: 1 }, { index: 1, name: "[Group]_Show_S02E02.mkv", episode: 2 }],
+  [{ index: 0, name: "Show S01E01.mkv", episode: 1 }, { index: 1, name: "Spin Off S01E02.mkv", episode: 2 }],
 ]) test("offline commands cannot silently mix distinct seasons, folders or extras even with unique episode numbers", async () => {
   let starts = 0;
   const job = { id: "job", state: "selecting", files: files.map(f => ({ ...f, video: true })) };

@@ -54,9 +54,10 @@ export class RemoteDownloads {
         // An offline request names episodes, not a season/folder. Never guess a group.
         const videos = j.files.filter(f => f.video);
         const folders = new Set(videos.map(f => (f.path || f.name || "").replaceAll("\\", "/").split("/").slice(0, -1).join("/")));
-        const seasons = new Set(videos.map(f => (f.path || f.name || "").match(/\bS(?:EASON)?[ ._-]*0*(\d{1,2})(?=E\d|\b|[._-])/i)?.[1]).filter(Boolean).map(Number));
-        const extra = videos.some(f => /(?:^|[\s._\-\[\]()/])(?:NCOP|NCED|OP|ED|OAD|OVA|SP|SPECIALS?|EXTRAS?|PV|CM|SAMPLE)(?=$|[\s._\-\[\]()/\d])/i.test(f.path || f.name || ""));
-        if (folders.size > 1 || seasons.size > 1 || extra) throw new Error("В раздаче несколько групп или дополнительные материалы. Выберите группу и файлы в загрузках; автоматический выбор остановлен.");
+        const seasons = new Set(videos.map(f => (f.path || f.name || "").match(/(?:^|[\s._\-\[\]()/])S(?:EASON)?[ ._-]*0*(\d{1,2})(?=E\d|\b|[._-])/i)?.[1]).filter(Boolean).map(Number));
+        const titles = new Set(videos.map(f => (f.name || "").match(/^(.*?)(?:S\d{1,2}E\d|\bEP?\s*\d|\s-\s\d)/i)?.[1]?.replace(/\[[^\]]*\]/g, "").replace(/[._-]+/g, " ").trim().toLowerCase()).filter(Boolean));
+        const extra = videos.some(f => /(?:^|[\s._\-\[\]()/])(?:S\d{1,2})?(?:NCOP|NCED|OP|ED|OADS?|OVAS?|SP|SPECIALS?|EXTRAS?|PV|CM|SAMPLE)(?=$|[\s._\-\[\]()/\d])/i.test(f.path || f.name || ""));
+        if (folders.size > 1 || seasons.size > 1 || titles.size > 1 || extra) throw new Error("В раздаче несколько групп или дополнительные материалы. Выберите группу и файлы в загрузках; автоматический выбор остановлен.");
         const selections = p.episodes.map(episode => {
           const matches = j.files.filter(f => f.video && f.episode === episode);
           if (matches.length !== 1) throw new Error(`Для серии ${episode} нужно уточнить файл в загрузках. Автоматический выбор остановлен.`);
