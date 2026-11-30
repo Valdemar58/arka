@@ -20,8 +20,11 @@ export function InviteRow({ inv, onRevoke, from, busy = false }: { inv: InviteVi
         {inv.group && <span className="break-words text-gray-400">в группу «{inv.group}»</span>}
       </div><p className="text-xs leading-relaxed text-gray-400">
         {from && <span>Создал {inv.inviter.name} · </span>}
-        {inv.state === "used" ? `Использовано${inv.usedBy ? ` · ${inv.usedBy.name}` : ""}${inv.usedAt ? ` · ${formatDateTime(inv.usedAt)}` : ""}` : inv.state === "expired" ? `Срок истёк ${formatDateTime(inv.expiresAt)}` : active ? `Действует до ${formatDateTime(inv.expiresAt)}` : `Создано ${formatDateTime(inv.createdAt)}`}
-      </p></div>
+        {inv.state === "used" ? `Использовано${inv.usedAt ? ` · ${formatDateTime(inv.usedAt)}` : ""}` : inv.state === "expired" ? `Срок истёк ${formatDateTime(inv.expiresAt)}` : active ? `Действует до ${formatDateTime(inv.expiresAt)}` : `Создано ${formatDateTime(inv.createdAt)}`}
+      </p>
+      {inv.state === "used" && <p className="text-sm text-gray-300">
+        Зарегистрировался: <span className="font-medium break-words text-gray-100">{inv.usedBy?.name ?? "Аккаунт недоступен"}</span>
+      </p>}</div>
       {onRevoke && active && <button type="button" disabled={busy} onClick={onRevoke} aria-label={`Отозвать приглашение${inv.note ? `: ${inv.note}` : ""}`} title="Отозвать приглашение" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-gray-400 hover:bg-gray-700 hover:text-gray-100 focus-visible:outline-2 focus-visible:outline-accent-300 disabled:opacity-40"><XMarkIcon className="h-4 w-4"/></button>}
     </div>
     {active && (inv.canCopy || inv.link) && <PrivateLink url={inv.link} load={inv.canCopy ? async () => (await api<{link:string}>(`/api/invites/${inv.id}/copy`, {method:"POST"})).link : undefined}/>}

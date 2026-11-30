@@ -34,7 +34,7 @@ export function SettingsView() {
 
   // Пока нет «me»: карточки, не зависящие от пользователя, уже настоящие (AniLib грузится сам)
   if (isLoading || !me) return (
-    <div className="max-w-3xl space-y-6" aria-busy>
+    <div className="mx-auto w-full max-w-3xl space-y-6" aria-busy>
       <h1 className="text-2xl font-bold sm:text-3xl">Настройки</h1>
       <Card title="Shikimori"><SkelText lines={2} /><Skel className="mt-4 h-9 w-48 rounded-lg" /></Card>
       <Card title="AniLib"><AnilibCard /></Card>
@@ -75,7 +75,7 @@ export function SettingsView() {
     });
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="mx-auto w-full max-w-3xl space-y-6">
       <h1 className="text-2xl font-bold sm:text-3xl">Настройки</h1>
       <Link href="/devices" className="inline-flex min-h-9 items-center rounded-lg bg-gray-800 px-3 py-2 text-sm text-gray-200 hover:bg-gray-700">Мои устройства и доступ к раздаче</Link>
       {me.isAdmin && (
