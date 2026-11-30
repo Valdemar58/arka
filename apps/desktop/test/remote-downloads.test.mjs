@@ -31,6 +31,26 @@ test("offline episode selection refuses ambiguous file mappings instead of downl
   assert.equal(starts, 0);
 });
 
+for (const files of [
+  [{ index: 0, name: "Show S01E01.mkv", episode: 1 }, { index: 1, name: "Show S02E02.mkv", episode: 2 }],
+  [{ index: 0, name: "01.mkv", path: "Batch/Season 1/01.mkv", episode: 1 }, { index: 1, name: "02.mkv", path: "Batch/Season 2/02.mkv", episode: 2 }],
+  [{ index: 0, name: "Show E01.mkv", episode: 1 }, { index: 1, name: "Show OAD 02.mkv", episode: 2 }],
+  [{ index: 0, name: "[Group]_Show_S01E01.mkv", episode: 1 }, { index: 1, name: "[Group]_Show_S02E02.mkv", episode: 2 }],
+  [{ index: 0, name: "Show S01E01.mkv", episode: 1 }, { index: 1, name: "Spin Off S01E02.mkv", episode: 2 }],
+]) test("offline commands cannot silently mix distinct seasons, folders or extras even with unique episode numbers", async () => {
+  let starts = 0;
+  const job = { id: "job", state: "selecting", files: files.map(f => ({ ...f, video: true })) };
+  const worker = new RemoteDownloads({ inspect: async () => job, get: () => job, start: async () => starts++ }, null, "unused", () => "unused");
+  await assert.rejects(worker.execute({ id: "command", kind: "inspect", payload: { episodes: [1, 2], torrent: "fixture", title: 42 } }), /несколько групп|дополнительные материалы/);
+  assert.equal(starts, 0); assert.equal(job.state, "selecting");
+});
+test("snapshots retain torrent-relative folders but never expose the local download root", () => {
+  const downloads = { snapshot: () => [{ folder: "C:/private/media", files: [{ path: "Batch/Season 2/01.mkv", name: "01.mkv" }] }] };
+  const value = new RemoteDownloads(downloads, null, "unused", () => "unused").snapshot();
+  assert.equal(value[0].files[0].relativePath, "Batch/Season 2/01.mkv");
+  assert(!JSON.stringify(value).includes("private")); assert.equal(value[0].files[0].path, undefined);
+});
+
 test("episode preparation cannot replace an active stream and repeated completed commands are harmless",async()=>{
   let calls=0;
   const file={id:"file",state:"error",inUse:true};
