@@ -86,7 +86,7 @@ export function NoticeItem({ n, onNavigate, toast }: { n: Notice; onNavigate?: (
 
   return (
     <div role={n.href ? "link" : undefined} onClick={n.href ? open : undefined}
-      className={cx("group relative flex gap-3 px-4 py-3 transition", n.href && "cursor-pointer hover:bg-gray-700/40", !n.read && !toast && "bg-accent-500/7")}>
+      className={cx("group relative flex gap-3 px-4 py-2 transition", n.href && "cursor-pointer hover:bg-gray-700/40", !n.read && !toast && "bg-accent-500/7")}>
       {/* Слева: значок награды, обложка (с аватаром автора), аватар или значок вида */}
       {n.achievement && achievementDef(n.achievement.id) ? (
         <AchievementBadge icon={achievementDef(n.achievement.id)!.icon} tier={n.achievement.tier as Tier}
@@ -105,10 +105,10 @@ export function NoticeItem({ n, onNavigate, toast }: { n: Notice; onNavigate?: (
       )}
 
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5 pr-14 text-[11px]">
+        <div className="flex flex-wrap items-center gap-x-1.5 pr-14 text-[11px]">
           {!n.read && <span className="h-2 w-2 shrink-0 rounded-full bg-accent-400" aria-label="Новое" />}
           <span className={cx("inline-flex items-center gap-1 font-medium tone-text", tone)}><Icon className="h-3.5 w-3.5" />{info.label}</span>
-          <span className="text-gray-500" title={new Date(n.createdAt * 1000).toLocaleString("ru-RU")}>· {ago(n.createdAt)}</span>
+          <span className="whitespace-nowrap text-gray-400" title={new Date(n.createdAt * 1000).toLocaleString("ru-RU")}>· {ago(n.createdAt)}</span>
         </div>
         {subject && <p className={cx("mt-0.5 truncate text-sm", n.read ? "font-medium text-gray-200" : "font-semibold text-white")}>{subject}</p>}
         <p className={cx("text-sm leading-snug", subject ? "text-gray-300" : "font-semibold text-white", "line-clamp-2")}>{n.title}</p>
