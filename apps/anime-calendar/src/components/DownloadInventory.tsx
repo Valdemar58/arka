@@ -7,7 +7,7 @@ import { Avatar } from "./Avatar";
 import { useConfirm } from "./Dialogs";
 import { cx } from "./ui";
 
-export type DownloadFile={index:number;name:string;bytes:number;video:boolean;episode:number|null;selected:boolean;downloaded:number;libraryId?:string;preparedBytes?:number;inUse?:boolean;prepareState?:string;prepareProgress:number;error?:string};
+export type DownloadFile={index:number;name:string;relativePath?:string;bytes:number;video:boolean;episode:number|null;selected:boolean;downloaded:number;libraryId?:string;preparedBytes?:number;inUse?:boolean;prepareState?:string;prepareProgress:number;error?:string};
 export type DownloadJob={id:string;title:number;titleName:string;releaseName:string;state:string;error?:string;files:DownloadFile[];speed:number;createdAt?:number;peers?:number;storageId?:string};
 export type LibraryFile={id:string;title:number;titleName:string;ep:number;bytes:number;preparedBytes:number;state:string;progress:number;inUse:boolean};
 export type StorageVolume={id:string;targetId?:string;label:string;total:number;free:number;mediaBytes:number;online?:boolean;default?:boolean;folderName?:string;canDisconnect?:boolean;titles:{id:number;name:string;bytes:number}[]};

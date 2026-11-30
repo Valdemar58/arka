@@ -3,6 +3,7 @@ import { deviceDownloads, enqueue, ownedDevice } from "@/server/desktop-commands
 import { desktopReleases, desktopTorrent } from "@/server/desktop-releases";
 import { setOwnedGrant } from "@/server/desktop";
 import { getMedia } from "@/server/lists";
+import { validTorrentSelection, type TorrentVideo } from "@/lib/torrent-series";
 export const GET = authed(async (req, user) => json(deviceDownloads(user.id, new URL(req.url).searchParams.get("device") || "")));
 export const POST = authed(async (req, user) => {
   if (!req.headers.get("origin") || new URL(req.headers.get("origin")!).host !== req.headers.get("host")) throw new ApiError(403, "Откройте приложение для выполнения действия");
@@ -54,5 +55,10 @@ export const POST = authed(async (req, user) => {
   }
   if (!["start", "pause", "resume", "cancel"].includes(b.action) || typeof b.job !== "string" || !/^[a-f0-9-]{36}$/.test(b.job)) throw new ApiError(400, "Некорректное действие");
   if (b.action === "start" && (!Array.isArray(b.selections) || !b.selections.length || b.selections.length > 500 || b.selections.some((s: {index:number;episode:number}) => !Number.isSafeInteger(s.index) || s.index < 0 || !Number.isSafeInteger(s.episode) || s.episode < 1 || s.episode > 10000))) throw new ApiError(400, "Выберите серии и проверьте их номера");
+  if (b.action === "start") {
+    const snapshot = deviceDownloads(user.id, device);
+    const job = snapshot.jobs.find((j: { id: string }) => j.id === b.job) as { title: number; files: TorrentVideo[] } | undefined;
+    if (!job || !validTorrentSelection(job.files, b.selections, getMedia(job.title)?.episodes || undefined)) throw new ApiError(400, "Выберите файлы одной группы и проверьте номера серий тайтла");
+  }
   return json(enqueue(user.id, device, b.action, { job: b.job, selections: b.selections, autoPrepare: true,target:b.target }));
 });

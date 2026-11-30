@@ -12,7 +12,7 @@ export class RemoteDownloads {
     try { this.receipts = JSON.parse(await readFile(this.file, "utf8")); } catch (e) { if (e.code !== "ENOENT") throw e; }
   }
   snapshot() {
-    return this.downloads.snapshot().map(({ folder, ...j }) => ({ ...j,storageId:j.storageId||(folder?this.options.locations?.locationFor(folder)?.id:undefined), files: j.files.map(({ path, ...f }) => f) }));
+    return this.downloads.snapshot().map(({ folder, ...j }) => ({ ...j,storageId:j.storageId||(folder?this.options.locations?.locationFor(folder)?.id:undefined), files: j.files.map(({ path, ...f }) => ({ ...f, relativePath: path })) }));
   }
   async report() {
     await this.options.locations?.scan();
@@ -51,6 +51,12 @@ export class RemoteDownloads {
     if (c.kind === "inspect") {
       const j = await (p.magnet ? d.inspectMagnet(p.magnet, p.title, p.titleName, p.releaseName, c.id) : d.inspect(p.torrent, p.title, p.titleName, p.releaseName, c.id));
       if (p.episodes?.length && d.get(j.id).state === "selecting") {
+        // An offline request names episodes, not a season/folder. Never guess a group.
+        const videos = j.files.filter(f => f.video);
+        const folders = new Set(videos.map(f => (f.path || f.name || "").replaceAll("\\", "/").split("/").slice(0, -1).join("/")));
+        const seasons = new Set(videos.map(f => (f.path || f.name || "").match(/\bS(?:EASON)?[ ._-]*0*(\d{1,2})(?=E\d|\b|[._-])/i)?.[1]).filter(Boolean).map(Number));
+        const extra = videos.some(f => /(?:^|[\s._\-\[\]()/])(?:NCOP|NCED|OP|ED|OAD|OVA|SP|SPECIALS?|EXTRAS?|PV|CM|SAMPLE)(?=$|[\s._\-\[\]()/\d])/i.test(f.path || f.name || ""));
+        if (folders.size > 1 || seasons.size > 1 || extra) throw new Error("В раздаче несколько групп или дополнительные материалы. Выберите группу и файлы в загрузках; автоматический выбор остановлен.");
         const selections = p.episodes.map(episode => {
           const matches = j.files.filter(f => f.video && f.episode === episode);
           if (matches.length !== 1) throw new Error(`Для серии ${episode} нужно уточнить файл в загрузках. Автоматический выбор остановлен.`);
