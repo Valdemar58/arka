@@ -2,23 +2,25 @@
 import { CheckIcon, PlayIcon, PlusIcon, QueueListIcon, UsersIcon } from "@heroicons/react/24/outline";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, useTogether } from "@/lib/client";
 import { episodesRange } from "@/lib/together-rules";
 import type { MediaLite, TogetherEvent } from "@/lib/types";
 import { Avatar } from "./Avatar";
-import { Button, Modal, cx } from "./ui";
+import { Button, ErrorBox, MENU_ITEM_CLASS, Modal, cx } from "./ui";
 import { WatchTogetherDialog } from "./WatchTogetherDialog";
 
 // Совместный просмотр на странице тайтла: «Посмотрели вместе», «Смотрим вместе с…», «В общий список»,
 // плашки идущего совместного просмотра и «Петя отметил вам серии — Отменить».
 
-export function TogetherBar({ media, together, undo }: { media: MediaLite; together?: number; undo?: number }) {
+export function TogetherBar({ media, together, undo, renderActions }: { media: MediaLite; together?: number; undo?: number; renderActions?: (actions: ReactNode) => ReactNode }) {
   const { data: state } = useTogether(media.id);
   const qc = useQueryClient();
   const [dialog, setDialog] = useState(false);
   const [session, setSession] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [listError, setListError] = useState<unknown>(null);
+  const [listBusy, setListBusy] = useState(false);
   const opened = useRef(false);
 
   // Пришли из подсказки «отметить и для …?» — сразу открыть окно
@@ -30,21 +32,59 @@ export function TogetherBar({ media, together, undo }: { media: MediaLite; toget
     void qc.invalidateQueries({ queryKey: ["together", media.id] });
     void qc.invalidateQueries({ queryKey: ["list"] });
   };
-  if (!state) return null;
-  const friends = state.people.filter((p) => !p.me);
-  if (!friends.length && !state.lists.length) return undo ? <UndoBanner id={undo} onDone={refresh} /> : null;
-  const s = state.session;
+  const friends = state?.people.filter((p) => !p.me) ?? [];
+  const lists = state?.lists ?? [];
+  const s = state?.session;
 
   const toggleList = async (listId: number, has: boolean) => {
-    if (has) await api(`/api/shared-lists/${listId}/items?anilistId=${media.id}`, { method: "DELETE" });
-    else await api(`/api/shared-lists/${listId}/items`, { method: "POST", json: { anilistId: media.id } });
-    void qc.invalidateQueries({ queryKey: ["together", media.id] });
-    void qc.invalidateQueries({ queryKey: ["shared-lists"] });
+    setListBusy(true); setListError(null);
+    try {
+      if (has) await api(`/api/shared-lists/${listId}/items?anilistId=${media.id}`, { method: "DELETE" });
+      else await api(`/api/shared-lists/${listId}/items`, { method: "POST", json: { anilistId: media.id } });
+      void qc.invalidateQueries({ queryKey: ["together", media.id] });
+      void qc.invalidateQueries({ queryKey: ["shared-lists"] });
+    } catch (error) { setListError(error); }
+    finally { setListBusy(false); }
   };
   const endSession = async () => { await api(`/api/anime/${media.id}/session`, { method: "DELETE" }); refresh(); };
 
+  const actions = state && (friends.length > 0 || lists.length > 0) ? (
+      <div className={renderActions ? "space-y-0.5" : "flex flex-wrap items-center gap-2"}>
+        {friends.length > 0 && (
+          <>
+            <Button variant={renderActions ? "menu" : "default"} size="sm" onClick={() => setDialog(true)} title="Отметить серии себе и тем, кто смотрел с вами">
+              <UsersIcon className="h-4 w-4" />Посмотрели вместе
+            </Button>
+            {!s && (
+              <Button variant={renderActions ? "menu" : "default"} size="sm" onClick={() => setSession(true)} title="Пока включено, серии, отмеченные вам (и из Jellyfin), отмечаются и друзьям">
+                <PlayIcon className="h-4 w-4" />Смотрим вместе…
+              </Button>
+            )}
+          </>
+        )}
+        <div className="relative">
+          <Button variant={renderActions ? "menu" : "default"} size="sm" onClick={() => setMenu(!menu)}><QueueListIcon className="h-4 w-4" />В общий список</Button>
+          {menu && !renderActions && (
+            <div className="mobile-popover absolute left-0 top-full z-30 mt-1 w-64 overflow-hidden rounded-lg bg-gray-800 py-1 shadow-2xl ring-1 ring-gray-600" onMouseLeave={() => setMenu(false)}>
+              {lists.map((l) => (
+                <button key={l.id} disabled={listBusy} onClick={() => toggleList(l.id, l.has)} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-gray-700">
+                  <CheckIcon className={cx("h-4 w-4", l.has ? "text-green-400" : "invisible")} />
+                  <span className="truncate">{l.name}</span>
+                </button>
+              ))}
+              <Link href={`/groups?create=${media.id}`} className="flex items-center gap-2 border-t border-gray-700 px-3 py-2 text-sm text-indigo-300 hover:bg-gray-700">
+                <PlusIcon className="h-4 w-4" />Новый общий список…
+              </Link>
+            </div>
+          )}
+        </div>
+      </div>
+  ) : null;
+
   return (
     <div className="space-y-2">
+      {renderActions ? renderActions(actions) : null}
+      {listError ? <ErrorBox error={listError} /> : null}
       {undo && <UndoBanner id={undo} onDone={refresh} />}
       {s && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg bg-emerald-500/10 px-3 py-2 text-sm text-emerald-100 ring-1 ring-emerald-500/30">
@@ -60,38 +100,15 @@ export function TogetherBar({ media, together, undo }: { media: MediaLite; toget
           </span>
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        {friends.length > 0 && (
-          <>
-            <Button size="sm" onClick={() => setDialog(true)} title="Отметить серии себе и тем, кто смотрел с вами">
-              <UsersIcon className="h-4 w-4" />Посмотрели вместе
-            </Button>
-            {!s && (
-              <Button size="sm" onClick={() => setSession(true)} title="Пока включено, серии, отмеченные вам (и из Jellyfin), отмечаются и друзьям">
-                <PlayIcon className="h-4 w-4" />Смотрим вместе…
-              </Button>
-            )}
-          </>
-        )}
-        <div className="relative">
-          <Button size="sm" onClick={() => setMenu(!menu)}><QueueListIcon className="h-4 w-4" />В общий список</Button>
-          {menu && (
-            <div className="mobile-popover absolute left-0 top-full z-30 mt-1 w-64 overflow-hidden rounded-lg bg-gray-800 py-1 shadow-2xl ring-1 ring-gray-600" onMouseLeave={() => setMenu(false)}>
-              {state.lists.map((l) => (
-                <button key={l.id} onClick={() => toggleList(l.id, l.has)} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-gray-700">
-                  <CheckIcon className={cx("h-4 w-4", l.has ? "text-green-400" : "invisible")} />
-                  <span className="truncate">{l.name}</span>
-                </button>
-              ))}
-              <Link href={`/groups?create=${media.id}`} className="flex items-center gap-2 border-t border-gray-700 px-3 py-2 text-sm text-indigo-300 hover:bg-gray-700">
-                <PlusIcon className="h-4 w-4" />Новый общий список…
-              </Link>
-            </div>
-          )}
-        </div>
-      </div>
 
-      <WatchTogetherDialog media={media} state={state} open={dialog} onClose={() => setDialog(false)} initialUpTo={together} />
+
+      {!renderActions && state && actions}
+      {state && <WatchTogetherDialog media={media} state={state} open={dialog} onClose={() => setDialog(false)} initialUpTo={together} />}
+      {renderActions && <Modal open={menu} onClose={() => setMenu(false)} title="В общий список">
+        <div className="space-y-1">{lists.map(l => <button key={l.id} disabled={listBusy} onClick={() => void toggleList(l.id, l.has)} className={MENU_ITEM_CLASS}>
+          <CheckIcon className={cx("h-4 w-4 shrink-0", l.has ? "text-green-400" : "invisible")} /><span className="min-w-0 break-words">{l.name}</span>
+        </button>)}<Link href={`/groups?create=${media.id}`} className={MENU_ITEM_CLASS}><PlusIcon className="h-4 w-4" />Новый общий список…</Link></div>
+      </Modal>}
       <SessionModal media={media} open={session} onClose={() => setSession(false)}
         friends={friends} current={s?.mine ? s.members.map((m) => m.id) : null} onDone={refresh} />
     </div>

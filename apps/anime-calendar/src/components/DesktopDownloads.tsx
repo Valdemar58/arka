@@ -9,7 +9,7 @@ import { StorageConnectDialog } from "./StorageConnectDialog";
 import { useCurrentDesktop } from "./CurrentDesktopDevice";
 import { useConfirm } from "./Dialogs";
 import { StorageMoveDialog } from "./StorageMoveDialog";
-import { Button, ErrorBox, cx } from "./ui";
+import { Button, ErrorBox, MENU_ITEM_CLASS, cx } from "./ui";
 import { DownloadInventory, StoragePanel, downloadTitleIds, type DownloadJob, type LibraryFile, type Storage, type DownloadContext } from "./DownloadInventory";
 
 type Device = { id: string; label: string; online: boolean; revoked: number };
@@ -18,8 +18,8 @@ type Data = { library:LibraryFile[]; storage:Storage|null; capabilities:string[]
 type Release = { id: string; title: string; size: number; seeders: number; indexer: string };
 const size = (v: number) => `${(v / 1024 ** 3).toFixed(1)} ГБ`;
 
-export function DesktopDownloadLink({ id, name }: { id: number; name: string }) {
-  return <Link href={`/downloads?title=${id}&name=${encodeURIComponent(name)}`} className="inline-flex min-h-9 items-center gap-2 rounded-lg bg-gray-800 px-3 text-sm text-gray-200 hover:bg-gray-700"><ComputerDesktopIcon className="h-4 w-4" />Скачать на устройство</Link>;
+export function DesktopDownloadLink({ id, name, menu = false }: { id: number; name: string; menu?: boolean }) {
+  return <Link href={`/downloads?title=${id}&name=${encodeURIComponent(name)}`} role={menu ? "menuitem" : undefined} className={menu ? MENU_ITEM_CLASS : "inline-flex min-h-9 items-center gap-2 rounded-lg bg-gray-800 px-3 text-sm text-gray-200 hover:bg-gray-700"}><ComputerDesktopIcon className="h-4 w-4" />Скачать на устройство</Link>;
 }
 
 export function DesktopDownloads({ title, titleName = "", episodeCount, watchEpisode, onReady, compact=false, onWatchStage }: { title?: number; titleName?: string; episodeCount?: number; compact?:boolean; onWatchStage?:(s:{phase:"source"|"download"|"prepare"|"watch";progress?:number})=>void; watchEpisode?:number; onReady?:(device:string)=>void }) {

@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api, useMe, useSeerr } from "@/lib/client";
 import type { MediaLite, SeerrStatus } from "@/lib/types";
-import { Badge, Button, ErrorBox, Modal, Spinner } from "./ui";
+import { Badge, Button, ErrorBox, MENU_ITEM_CLASS, Modal, Spinner } from "./ui";
 
 // Статусы медиа в Seerr
 const AVAILABLE = 5;
@@ -21,24 +21,24 @@ function StatusBadge({ status }: { status: number }) {
 }
 
 /** Становится true, когда элемент впервые попал в область видимости. */
-function useInView<T extends Element>() {
+function useInView<T extends Element>(enabled: boolean) {
   const ref = useRef<T>(null);
   const [seen, setSeen] = useState(false);
   useEffect(() => {
     const el = ref.current;
-    if (!el || seen) return;
+    if (!el || seen || !enabled) return;
     const io = new IntersectionObserver(([e]) => e.isIntersecting && setSeen(true), { rootMargin: "200px" });
     io.observe(el);
     return () => io.disconnect();
-  }, [seen]);
+  }, [seen, enabled]);
   return { ref, seen };
 }
 
-export function RequestButton({ media, size = "md" }: { media: MediaLite; size?: "sm" | "md" }) {
+export function RequestButton({ media, size = "md", menu = false }: { media: MediaLite; size?: "sm" | "md"; menu?: boolean }) {
   const { data: me } = useMe();
   const configured = Boolean(me?.seerr.configured);
   // Статус в Seerr запрашиваем только у видимых карточек: в ленте их десятки
-  const { ref, seen } = useInView<HTMLSpanElement>();
+  const { ref, seen } = useInView<HTMLSpanElement>(configured);
   const { data, isLoading, error } = useSeerr(media.id, configured && seen);
   const [open, setOpen] = useState(false);
 
@@ -46,8 +46,8 @@ export function RequestButton({ media, size = "md" }: { media: MediaLite; size?:
   // Пока статус неизвестен — та же кнопка, неактивная, с индикатором: интерфейс не прыгает
   if (!seen || isLoading) {
     return (
-      <span ref={ref} className="inline-flex">
-        <Button variant="primary" size={size} disabled><Spinner className="h-4 w-4 text-white" /> Запросить</Button>
+      <span ref={ref} className={menu ? "flex w-full" : "inline-flex"}>
+        <Button variant={menu ? "menu" : "primary"} size={size} disabled><Spinner className="h-4 w-4 text-white" /> Запросить</Button>
       </span>
     );
   }
@@ -62,21 +62,21 @@ export function RequestButton({ media, size = "md" }: { media: MediaLite; size?:
   const status = data.status ?? 1;
   if (status === AVAILABLE) {
     return (
-      <a href={data.url} target="_blank" rel="noreferrer">
-        <Button variant="success" size={size}><CheckCircleIcon className="h-4 w-4" /> В Jellyfin</Button>
+      <a href={data.url} target="_blank" rel="noreferrer" role={menu ? "menuitem" : undefined} className={menu ? MENU_ITEM_CLASS : undefined}>
+        {menu ? <><CheckCircleIcon className="h-4 w-4" />В Jellyfin</> : <Button variant="success" size={size}><CheckCircleIcon className="h-4 w-4" /> В Jellyfin</Button>}
       </a>
     );
   }
   if (status === PROCESSING || status === PENDING) {
     return (
-      <a href={data.url} target="_blank" rel="noreferrer">
-        <Button size={size}><ClockIcon className="h-4 w-4" /> {status === PENDING ? "Запрошено" : "Загружается"}</Button>
+      <a href={data.url} target="_blank" rel="noreferrer" role={menu ? "menuitem" : undefined} className={menu ? MENU_ITEM_CLASS : undefined}>
+        {menu ? <><ClockIcon className="h-4 w-4" />{status === PENDING ? "Запрошено" : "Загружается"}</> : <Button size={size}><ClockIcon className="h-4 w-4" /> {status === PENDING ? "Запрошено" : "Загружается"}</Button>}
       </a>
     );
   }
   return (
     <>
-      <Button variant="primary" size={size} onClick={() => setOpen(true)}>
+      <Button variant={menu ? "menu" : "primary"} size={size} onClick={() => setOpen(true)}>
         <ArrowDownTrayIcon className="h-4 w-4" /> {status === PARTIAL ? "Запросить ещё" : "Запросить"}
       </Button>
       <RequestDialog open={open} onClose={() => setOpen(false)} media={media} status={data} />
