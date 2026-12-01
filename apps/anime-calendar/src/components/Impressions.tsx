@@ -72,18 +72,18 @@ export function Impressions({ media }: { media: MediaLite }) {
           </div>
         )}
 
-        <div className="flex flex-wrap items-start gap-3">
-          <span className="w-24 pt-1 text-sm text-gray-400">Теги</span>
-          <div className="flex flex-1 flex-wrap gap-1.5">
+        <div className="min-w-0 space-y-2">
+          <p className="text-sm text-gray-400">Теги</p>
+          <div className="flex w-full min-w-0 flex-wrap gap-1.5">
             {[...new Set([...SUGGESTED_TAGS, ...tags])].map((t) => (
-              <button key={t} onClick={() => toggleTag(t)}
-                className={cx("rounded-full border px-2.5 py-0.5 text-xs transition",
+              <button key={t} aria-pressed={tags.includes(t)} onClick={() => toggleTag(t)}
+                className={cx("min-w-0 max-w-full whitespace-normal rounded-full border px-2.5 py-0.5 text-left text-xs transition",
                   tags.includes(t) ? "border-indigo-500 bg-indigo-600 text-white" : "border-gray-700 text-gray-400 hover:border-gray-500 hover:text-gray-200")}>
-                {t}
+                <span className="[overflow-wrap:anywhere]">{t}</span>
               </button>
             ))}
             <form onSubmit={(e) => { e.preventDefault(); if (custom.trim()) { toggleTag(custom.trim().toLowerCase()); setCustom(""); } }}>
-              <input value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="свой тег…"
+              <input aria-label="Свой тег" value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="свой тег…"
                 className="w-28 rounded-full border border-gray-700 bg-transparent px-2.5 py-0.5 text-xs text-gray-200 placeholder-gray-600 focus:border-indigo-500 focus:outline-none" />
             </form>
           </div>

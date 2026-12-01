@@ -11,22 +11,34 @@ describe("formatAiring", () => {
     });
   });
 
-  it("другой пояс: сдвиг относительно Москвы и смена дня", () => {
+  it("другой пояс: смещение UTC и смена дня", () => {
     // 14:00 UTC = 23:00 в Токио, ещё пятница
-    expect(formatAiring(FRI, "Asia/Tokyo")).toMatchObject({ weekday: "пятница", time: "23:00", tz: "МСК+6" });
+    expect(formatAiring(FRI, "Asia/Tokyo")).toMatchObject({ weekday: "пятница", time: "23:00", tz: "UTC+09:00" });
     // 20:00 UTC в субботу по Новосибирску (+7) — уже воскресенье 03:00
-    expect(formatAiring(Date.UTC(2026, 9, 10, 20, 0) / 1000, "Asia/Novosibirsk")).toMatchObject({ weekday: "воскресенье", time: "03:00", tz: "МСК+4" });
+    expect(formatAiring(Date.UTC(2026, 9, 10, 20, 0) / 1000, "Asia/Novosibirsk")).toMatchObject({ weekday: "воскресенье", time: "03:00", tz: "UTC+07:00" });
   });
 });
 
 describe("tzLabel и летнее время", () => {
-  it("Нью-Йорк летом МСК−7, зимой МСК−8", () => {
-    expect(tzLabel(Date.UTC(2026, 6, 1) / 1000, "America/New_York")).toBe("МСК−7");
-    expect(tzLabel(Date.UTC(2026, 11, 1) / 1000, "America/New_York")).toBe("МСК−8");
+  it("Нью-Йорк летом UTC-04:00, зимой UTC-05:00", () => {
+    expect(tzLabel(Date.UTC(2026, 6, 1) / 1000, "America/New_York")).toBe("UTC-04:00");
+    expect(tzLabel(Date.UTC(2026, 11, 1) / 1000, "America/New_York")).toBe("UTC-05:00");
   });
   it("получасовые пояса", () => {
-    expect(tzLabel(FRI, "Asia/Kolkata")).toBe("МСК+2.5");
+    expect(tzLabel(FRI, "Asia/Kolkata")).toBe("UTC+05:30");
   });
+  it("UTC, четвертьчасовые и отрицательные получасовые смещения", () => {
+    expect(tzLabel(FRI, "UTC")).toBe("UTC+00:00");
+    expect(tzLabel(FRI, "Asia/Kathmandu")).toBe("UTC+05:45");
+    expect(tzLabel(Date.UTC(2026, 11, 1) / 1000, "America/St_Johns")).toBe("UTC-03:30");
+    expect(tzLabel(FRI, "Asia/Riyadh")).toBe("UTC+03:00");
+  });
+  it("локальная дата и метка согласованы при переходе через полночь", () => {
+    const instant = Date.UTC(2026, 9, 10, 0, 15) / 1000;
+    expect(formatAiring(instant, "America/New_York")).toMatchObject({ weekday: "пятница", date: "9 октября", time: "20:15", tz: "UTC-04:00" });
+    expect(formatAiring(instant, "Europe/Moscow")).toMatchObject({ weekday: "суббота", date: "10 октября", time: "03:15", tz: "МСК" });
+  });
+
 });
 
 describe("relative", () => {
