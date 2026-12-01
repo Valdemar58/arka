@@ -236,7 +236,7 @@ export function AnimeDetailsView({ id, openVoices, together, undo, comment }: {
                   <h2 className="mr-auto text-xl font-bold">Связанное</h2>
                   <Link href={`/franchise/${a.id}`} className="text-sm text-accent-300 hover:text-accent-200">Вся франшиза</Link>
                 </div>
-                <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+                <div className="title-card-grid">
                   {a.relations.map((r) => (
                     <TitleCard key={r.media.id} media={r.media}
                       footer={<p className="text-center text-xs text-gray-400">{label(RELATION_LABELS, r.relationType)}</p>} />
@@ -259,7 +259,7 @@ export function AnimeDetailsView({ id, openVoices, together, undo, comment }: {
                     ? "Плашка — насколько похоже: теги и жанры AniList, рекомендации зрителей. Франшизы — одним первым сезоном."
                     : "Плашка — прогноз, насколько понравится вам: по вашим оценкам и «рекомендую»."}
                 </p>
-                <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+                <div className="title-card-grid">
                   {sortSimilar(similar, simSort).map((s) => (
                     <TitleCard key={s.media.id} media={s.media} entry={myList.get(s.media.id)}
                       hoverExtra={{ similarity: { value: s.similarity, to: displayTitle(a.title) } }}

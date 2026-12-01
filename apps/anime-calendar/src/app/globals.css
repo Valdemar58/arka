@@ -289,3 +289,6 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .title-drum a, .title-drum-rail > span { transition: none; }
 }
+
+/* Card columns follow the actual title content width, including the side panels. */
+.title-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); gap: 1rem; }
