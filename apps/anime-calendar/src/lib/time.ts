@@ -37,12 +37,12 @@ export function tzOffsetMinutes(unix: number, timeZone: string): number {
   return m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3] ?? 0)) : 0;
 }
 
-/** Метка пояса относительно Москвы: «МСК», «МСК+2», «МСК−7». */
+/** Московский пояс — «МСК», остальные — точное смещение UTC на дату события. */
 export function tzLabel(unix: number, timeZone: string): string {
-  const diff = (tzOffsetMinutes(unix, timeZone) - tzOffsetMinutes(unix, "Europe/Moscow")) / 60;
-  if (diff === 0) return "МСК";
-  const h = Number.isInteger(diff) ? String(Math.abs(diff)) : Math.abs(diff).toFixed(1);
-  return `МСК${diff > 0 ? "+" : "−"}${h}`;
+  if (timeZone === "Europe/Moscow") return "МСК";
+  const offset = tzOffsetMinutes(unix, timeZone);
+  const minutes = Math.abs(offset);
+  return `UTC${offset < 0 ? "-" : "+"}${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 }
 
 export type AiringParts = { weekday: string; date: string; time: string; tz: string; tzName: string; full: string };
