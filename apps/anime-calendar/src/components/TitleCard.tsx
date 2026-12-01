@@ -28,14 +28,14 @@ export function TitleCard({ media, entry, footer, match, corner, hoverExtra }: {
   const next = media.nextAiringEpisode;
   const badge = corner !== undefined ? corner : match != null ? { kind: "match" as const, value: match } : null;
   return (
-    <div className="group">
+    <div className="group min-w-0">
       <Link {...hover}
         href={`/anime/${media.id}`}
         className="relative block aspect-[2/3] overflow-hidden rounded-xl bg-gray-800 shadow-lg ring-1 ring-gray-700 transition duration-300 hover:scale-[1.03] hover:ring-gray-500"
         style={{ backgroundColor: media.coverImage.color ?? undefined }}
       >
         {media.coverImage.large && <Img src={media.coverImage.large} size="card" className="absolute inset-0 h-full w-full object-cover" />}
-        <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-1 p-2">
+        <div className="absolute inset-x-0 top-0 flex flex-wrap items-start justify-between gap-1 p-2">
           <span className="shrink-0 whitespace-nowrap rounded-full bg-gray-900/80 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-200 ring-1 ring-gray-600">
             {label(FORMAT_LABELS, media.format)}
           </span>
@@ -47,9 +47,9 @@ export function TitleCard({ media, entry, footer, match, corner, hoverExtra }: {
         </div>
         <div className="absolute inset-0 flex flex-col justify-end bg-linear-to-t from-gray-950 via-gray-950/40 to-transparent p-3 opacity-90 transition group-hover:opacity-100">
           <p className="line-clamp-2 text-sm font-semibold leading-tight text-white">{displayTitle(media.title)}</p>
-          <div className="mt-1 flex items-center gap-2 text-[11px] text-gray-300">
-            {media.seasonYear && <span>{media.seasonYear}</span>}
-            <Scores media={media} size="xs" compact />
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-gray-300">
+            {media.seasonYear && <span className="shrink-0 whitespace-nowrap">{media.seasonYear}</span>}
+            <Scores media={media} size="xs" compact className="shrink-0" />
           </div>
           {media.finaleAt && media.finaleAt * 1000 > Date.now() && media.nextAiringEpisode?.episode !== media.episodes && (
             <p className="mt-1 text-[11px] font-medium text-purple-300">Финал {relative(media.finaleAt)}</p>
@@ -71,13 +71,13 @@ export function TitleCard({ media, entry, footer, match, corner, hoverExtra }: {
 function CornerBadge({ kind, value }: CardCorner) {
   if (kind === "similarity") {
     return (
-      <span title="Насколько похоже на этот тайтл" className="rounded-full bg-gray-900/80 px-2 py-0.5 text-[10px] font-bold tabular-nums text-sky-200 ring-1 ring-sky-400/50 backdrop-blur">
+      <span title="Насколько похоже на этот тайтл" className="shrink-0 whitespace-nowrap rounded-full bg-gray-900/80 px-2 py-0.5 text-[10px] font-bold tabular-nums text-sky-200 ring-1 ring-sky-400/50 backdrop-blur">
         ≈ {value}%
       </span>
     );
   }
   return (
-    <span title="Прогноз: насколько вам понравится" className={cx("rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ring-1 backdrop-blur",
+    <span title="Прогноз: насколько вам понравится" className={cx("shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ring-1 backdrop-blur",
       value >= 85 ? "bg-green-600/80 text-white ring-green-400/60" : value >= 65 ? "bg-indigo-600/80 text-white ring-indigo-400/60" : "bg-gray-900/80 text-gray-200 ring-gray-600")}>
       {value}%
     </span>
