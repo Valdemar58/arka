@@ -1,6 +1,5 @@
 "use client";
 import { AnimeBooks } from "./books/AnimeBooks";
-import { DesktopDownloadLink } from "./DesktopDownloads";
 import { ArrowTopRightOnSquareIcon, FlagIcon } from "@heroicons/react/24/outline";
 import Link from "next/link";
 import { useState } from "react";
@@ -17,19 +16,15 @@ import { FranchiseChip } from "./FranchiseChip";
 import { Gallery } from "./Gallery";
 import { MatchBadge } from "./MatchBadge";
 import { Discussion } from "./Discussion";
-import { EpisodeAlerts } from "./EpisodeAlerts";
 import { FriendOpinions } from "./FriendOpinions";
 import { Impressions } from "./Impressions";
 import { Lightbox } from "./Lightbox";
-import { ListControl } from "./ListControl";
 import { NextEpisode, useNow } from "./NextEpisode";
 import { PlotHub } from "./PlotHub";
 import { Description } from "./Plot";
-import { RequestButton } from "./RequestButton";
-import { TogetherBar } from "./TogetherBar";
 import { Scores } from "./Scores";
-import { VoicesButton } from "./VoicesButton";
-import { TitleWatchStatus } from "./TitleWatchStatus";
+import { TitleReleaseStatus } from "./TitleWatchStatus";
+import { TitleActions } from "./TitleActions";
 import { TitleSections } from "./TitleSections";
 import { TitleCard } from "./TitleCard";
 import { Videos } from "./Videos";
@@ -163,16 +158,7 @@ export function AnimeDetailsView({ id, openVoices, together, undo, comment }: {
               {a.studios.length > 0 && <span>{a.studios.join(", ")}</span>}
             </div>
             <MatchBadge id={a.id} />
-            <div className="flex flex-wrap items-center gap-3 pt-2">
-              <TitleWatchStatus media={a} watched={watched} now={now} />
-              <ListControl media={a} />
-              <details className="relative"><summary className="cursor-pointer rounded-lg px-3 py-2 text-sm text-gray-300 hover:bg-gray-800">Ещё</summary><div className="flex flex-wrap items-center gap-3 py-3">
-              <RequestButton media={a} />
-              <DesktopDownloadLink id={a.id} name={displayTitle(a.title)} />
-              <VoicesButton media={a} autoFetch initialOpen={openVoices} /></div></details>
-              <EpisodeAlerts id={a.id} airing={a.status === "RELEASING" || a.status === "NOT_YET_RELEASED"} />
-            </div>
-            <TogetherBar media={a} together={together} undo={undo} />
+            <TitleActions media={a} watched={watched} now={now} together={together} undo={undo} openVoices={openVoices} />
           </div>
         </div>
 
@@ -211,7 +197,7 @@ export function AnimeDetailsView({ id, openVoices, together, undo, comment }: {
             { id: "title-discussion", label: "Обсуждение" },
           ]} /></div>
           <div className="title-content min-w-0 space-y-10">
-            <section id="title-overview" tabIndex={-1} className="title-section"><Description media={a} /></section>
+            <section id="title-overview" tabIndex={-1} className="title-section"><TitleReleaseStatus media={a} watched={watched} now={now} /><Description media={a} /></section>
 
             <section id="title-story" tabIndex={-1} className="title-section">{castError || (cast && !cast.built && !cast.members.length)
               ? <div><h2 className="text-xl font-bold">Мир и персонажи</h2><p className="mt-3 text-sm text-gray-400">{castError ? "Не удалось загрузить информацию о персонажах." : "Информация о персонажах пока не добавлена."}</p><Link href={`/anime/${a.id}/characters`} className="mt-3 inline-block text-sm text-accent-300 hover:text-accent-200">Открыть персонажей</Link></div>

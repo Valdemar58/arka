@@ -8,7 +8,7 @@ import { useBodyScrollLock } from "@/lib/useBodyScrollLock";
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
 type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: "primary" | "default" | "success" | "danger" | "ghost";
+  variant?: "primary" | "default" | "success" | "danger" | "ghost" | "menu";
   size?: "sm" | "md";
 };
 
@@ -28,7 +28,10 @@ const VARIANTS = {
   ghost: "ring-transparent hover:bg-gray-700/60 text-gray-300",
 };
 
+export const MENU_ITEM_CLASS = "flex min-h-10 w-full min-w-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-gray-200 hover:bg-gray-700/60 focus-visible:outline-2 focus-visible:outline-accent-300 disabled:opacity-50 [@media(pointer:coarse)]:min-h-11";
+
 export function Button({ variant = "default", size = "md", className, ...props }: ButtonProps) {
+  if (variant === "menu") return <button role="menuitem" {...props} className={cx(MENU_ITEM_CLASS, className)} />;
   return (
     <button
       {...props}

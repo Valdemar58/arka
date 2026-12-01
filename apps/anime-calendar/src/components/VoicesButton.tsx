@@ -30,8 +30,9 @@ function episodesText(r: RuRelease): string | null {
  * autoFetch (страница тайтла) — начать поиск сразу при открытии страницы; ушли, не нажав, — отмена.
  * initialOpen — открыть окно сразу; число — открыть при каждом его изменении («Найти серию» у кнопки «Смотреть»).
  */
-export function VoicesButton({ media, size = "md", autoFetch, initialOpen, onSubs, watchEpisode }: {
+export function VoicesButton({ media, size = "md", autoFetch, initialOpen, onSubs, watchEpisode, menu = false }: {
   media: MediaLite;
+  menu?: boolean;
   /** Взяли субтитры из раздачи — плеер подхватит их (страница просмотра) */
   watchEpisode?:number;
   onSubs?: () => void;
@@ -65,7 +66,7 @@ export function VoicesButton({ media, size = "md", autoFetch, initialOpen, onSub
   const count = state?.data?.releases.length;
   return (
     <>
-      <Button size={size} onClick={() => { clicked.current = true; setOpen(true); }}
+      <Button variant={menu ? "menu" : "default"} size={size} onClick={() => { clicked.current = true; setOpen(true); }}
         title={busy ? "Ищу раздачи в фоне" : "Выбрать раздачу с нужной озвучкой"}>
         {busy ? <Spinner className="h-4 w-4 text-gray-300" /> : <SpeakerWaveIcon className="h-4 w-4" />} Озвучки
         {count ? <span className="text-gray-400">· {count}</span> : null}

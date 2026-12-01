@@ -39,12 +39,13 @@ const OPTIONS: Option[] = [
     (s): Option => ({ key: s, patch: { status: s, waiting: false } })),
 ];
 
-export function ListControl({ media, compact }: { media: MediaLite; compact?: boolean }) {
+export function ListControl({ media, compact, titleLayout = false }: { media: MediaLite; compact?: boolean; titleLayout?: boolean }) {
   const { byId } = useList();
   const { upsert, remove } = useListMutation();
   const entry = byId.get(media.id);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -58,19 +59,48 @@ export function ListControl({ media, compact }: { media: MediaLite; compact?: bo
   const setEpisodes = (n: number) => upsert.mutate({ media, patch: { episodes: n } });
   const { fresh, remaining } = entry ? episodeProgress(entry, media) : { fresh: 0, remaining: 0 };
 
+  const progressControls = (entry && ["watching", "rewatching", "on_hold"].includes(entry.status) && (
+        <div className="flex max-w-full flex-wrap items-center gap-1.5">
+        <div className={cx(CONTROL_BASE, CONTROL_SIZES[compact ? "sm" : "md"], "gap-0 overflow-hidden bg-gray-800/80 px-0 text-gray-100 ring-gray-600")}>
+          <button className="flex h-full items-center px-2 text-gray-400 hover:bg-gray-700 hover:text-white disabled:opacity-40" disabled={entry.episodes <= 0}
+            onClick={() => setEpisodes(entry.episodes - 1)} aria-label="Минус серия">
+            <MinusIcon className="h-4 w-4" />
+          </button>
+          <span className={cx("whitespace-nowrap text-center tabular-nums", compact ? "min-w-10" : "min-w-14")} title="Просмотрено серий">
+            {entry.episodes}/{media.episodes ?? "?"}
+          </span>
+          <button className="flex h-full items-center px-2 text-gray-400 hover:bg-gray-700 hover:text-white disabled:opacity-40"
+            disabled={Boolean(media.episodes && entry.episodes >= media.episodes)}
+            onClick={() => setEpisodes(entry.episodes + 1)} aria-label="Плюс серия">
+            <PlusIcon className="h-4 w-4" />
+          </button>
+        </div>
+          {fresh > 0 ? (
+            <span className="mr-1.5 whitespace-nowrap rounded-md bg-indigo-500/20 px-1.5 py-0.5 text-[11px] font-semibold text-indigo-200"
+              title={`Вышло ${fresh} с вашей последней отметки (всего не просмотрено: ${remaining})`}>
+              +{fresh}{compact ? "" : " новых"}
+            </span>
+          ) : remaining > 0 && (
+            <span className="mr-2 whitespace-nowrap text-[11px] text-gray-400" title="Вышедших, но ещё не просмотренных">
+              {compact ? `−${remaining}` : `осталось ${remaining}`}
+            </span>
+          )}
+        </div>
+      ));
+
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div ref={ref} className="relative">
-        <button
+    <div className={titleLayout ? "min-w-0" : "flex flex-wrap items-center gap-2"}>
+      <div ref={ref} className="relative" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false); }} onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setOpen(false); trigger.current?.focus(); } }}>
+        <button ref={trigger} aria-haspopup="dialog" aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
-          className={cx(CONTROL_BASE, CONTROL_SIZES[compact ? "sm" : "md"], current ? STATUS_TINT[current] : CONTROL_NEUTRAL)}
+          className={cx(CONTROL_BASE, titleLayout ? "h-11 w-full min-w-0 px-3 text-sm" : CONTROL_SIZES[compact ? "sm" : "md"], current ? STATUS_TINT[current] : CONTROL_NEUTRAL)}
         >
           {current ? <span className={cx("h-2 w-2 rounded-full border", STATUS_COLORS[current])} /> : <PlusIcon className="h-4 w-4" />}
-          {current ? LIST_LABELS[current] : "В список"}
+          <span className="min-w-0 truncate">{current ? LIST_LABELS[current] : "В список"}</span>
           <ChevronDownIcon className="h-4 w-4 opacity-70" />
         </button>
         {open && (
-          <div className="mobile-popover absolute left-0 z-40 mt-1 w-52 overflow-hidden rounded-lg bg-gray-800 py-1 shadow-xl ring-1 ring-gray-600">
+          <div role="dialog" aria-label="Личный список" className="mobile-popover absolute left-0 z-40 mt-1 w-64 max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg bg-gray-800 py-1 shadow-xl ring-1 ring-gray-600">
             {OPTIONS.map((o) => (
               <button
                 key={o.key}
@@ -98,38 +128,12 @@ export function ListControl({ media, compact }: { media: MediaLite; compact?: bo
                 <TrashIcon className="h-4 w-4" /> Убрать из списков
               </button>
             )}
+            {titleLayout && progressControls && <div className="border-t border-gray-700 p-3">{progressControls}</div>}
           </div>
         )}
       </div>
 
-      {entry && ["watching", "rewatching", "on_hold"].includes(entry.status) && (
-        <div className="flex max-w-full flex-wrap items-center gap-1.5">
-        <div className={cx(CONTROL_BASE, CONTROL_SIZES[compact ? "sm" : "md"], "gap-0 overflow-hidden bg-gray-800/80 px-0 text-gray-100 ring-gray-600")}>
-          <button className="flex h-full items-center px-2 text-gray-400 hover:bg-gray-700 hover:text-white disabled:opacity-40" disabled={entry.episodes <= 0}
-            onClick={() => setEpisodes(entry.episodes - 1)} aria-label="Минус серия">
-            <MinusIcon className="h-4 w-4" />
-          </button>
-          <span className={cx("whitespace-nowrap text-center tabular-nums", compact ? "min-w-10" : "min-w-14")} title="Просмотрено серий">
-            {entry.episodes}/{media.episodes ?? "?"}
-          </span>
-          <button className="flex h-full items-center px-2 text-gray-400 hover:bg-gray-700 hover:text-white disabled:opacity-40"
-            disabled={Boolean(media.episodes && entry.episodes >= media.episodes)}
-            onClick={() => setEpisodes(entry.episodes + 1)} aria-label="Плюс серия">
-            <PlusIcon className="h-4 w-4" />
-          </button>
-        </div>
-          {fresh > 0 ? (
-            <span className="mr-1.5 whitespace-nowrap rounded-md bg-indigo-500/20 px-1.5 py-0.5 text-[11px] font-semibold text-indigo-200"
-              title={`Вышло ${fresh} с вашей последней отметки (всего не просмотрено: ${remaining})`}>
-              +{fresh}{compact ? "" : " новых"}
-            </span>
-          ) : remaining > 0 && (
-            <span className="mr-2 whitespace-nowrap text-[11px] text-gray-400" title="Вышедших, но ещё не просмотренных">
-              {compact ? `−${remaining}` : `осталось ${remaining}`}
-            </span>
-          )}
-        </div>
-      )}
+      {!titleLayout && progressControls}
     </div>
   );
 }
