@@ -36,6 +36,17 @@ it("limits pending commands and retains last reported progress", () => {
   q.reportDownloads(device, [{ id: "job", state: "preparing" }]);
   expect(q.deviceDownloads(1, device).jobs[0].state).toBe("preparing");
 });
+it("recovers badges for old saved jobs while keeping the indexer seeder count", () => {
+  const releaseName="Фрирен / Sousou no Frieren [S02] WEBRip 1080p | DreamCast, AniBaza RUS";
+  q.reportDownloads(device, [
+    {id:"legacy",title:42,releaseName,files:[{bytes:100},{bytes:250}]},
+    {id:"indexed",title:42,releaseName,files:[{bytes:100}],release:{audio:[],seeders:23,size:500}},
+  ]);
+  const [legacy,indexed]=q.deviceDownloads(1,device).jobs;
+  expect(legacy.release).toMatchObject({audio:["RU"],voices:["Dream Cast","AniBaza"],size:350});
+  expect(legacy.release.seeders).toBeUndefined();
+  expect(indexed.release).toMatchObject({audio:["RU"],voices:["Dream Cast","AniBaza"],seeders:23,size:500});
+});
 it("accepts storage and library from a new host while keeping old snapshots readable",()=>{
   const storage={at:1,volumes:[{id:"disk",total:1000,free:500,mediaBytes:100,titles:[]}]};
   q.reportDownloads(device,[{id:"job",title:42,state:"ready"}],{storage,library:[{id:"file",title:42,ep:1}],capabilities:["episode-delete-v1"]});

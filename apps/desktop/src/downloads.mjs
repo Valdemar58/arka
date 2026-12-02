@@ -8,9 +8,21 @@ import { identifyFile } from "./file-identity.mjs";
 import { atomicWrite } from "./atomic-file.mjs";
 
 export function episodeGuess(name) {
-  const base = path.basename(name).replace(/\.[^.]+$/, "");
-  const match = base.match(/(?:S\d{1,2}E|\bEP?\s*)(\d{1,3})(?!\d)/i) || base.match(/(?:^|\s-\s|\[)(\d{1,3})(?:\]|\s|$)/);
-  return match && Number(match[1]) > 0 ? Number(match[1]) : null;
+  const base = name.replaceAll("\\", "/").split("/").at(-1).replace(/\.[^.]+$/, "");
+  const extra = /(?:^|[\s._()[\]-])(?:S\d{1,2})?(?:NCOP|NCED|OP|ED|OAD|OVA|SP|SPECIAL|PV|CM|SAMPLE)(?=$|[\s._()[\]\d-])/i;
+  if (extra.test(base)) return null;
+  const numbered = base.match(/^(\d{1,3})\.\s+\p{L}/u);
+  if (numbered) return Number(numbered[1]) || null;
+  const explicit = base.match(/(?:^|[\s._()[\]-])(?:S\d{1,2}[ ._-]*E|EP?(?:ISODE)?[ ._-]*|СЕРИЯ[ ._-]*)(\d{1,4})(?:v\d+)?(?=$|[\s._()[\]-])/iu);
+  if (explicit) return Number(explicit[1]) || null;
+  const untagged = base
+    .replace(/^\[[^\]]+\][ ._-]*/, "")
+    .replace(/\[([^\]]*)\]/g, (_, tag) => /^\d{1,3}(?:v\d+)?$/i.test(tag) ? `[${tag}]` : " ")
+    .replace(/(?:^|[\s._(])(?:2160|1080|720|576|480)p\b.*$/i, "")
+    .trim();
+  const match = untagged.match(/(?:^|\s[-–]\s|\[)(\d{1,3})(?:v\d+)?(?!\.\d)(?=$|[\s._()[\]])/i)
+    ?? untagged.match(/(?:^|[\s._])(0\d{1,2})(?:v\d+)?[\s._-]*$/i);
+  return Number(match?.[1]) || null;
 }
 export async function inspectTorrent(bytes) {
   if (!bytes.length || bytes.length > 8 * 1024 * 1024) throw new Error("Некорректный размер torrent-файла");
@@ -33,7 +45,7 @@ export class Downloads {
     this.directory = directory; this.library = library; this.prepare = prepare;
     this.jobs = []; this.active = new Map(); this.writes = Promise.resolve(); this.busy = false; this.closed = false;
     this.operations = Promise.resolve();
-    for (const name of ["inspect", "start", "resume", "pause", "cancel", "forget", "removeEpisode", "removeLibrary", "close"]) {
+    for (const name of ["inspect", "start", "extend", "configureRelease", "removeRelease", "resume", "pause", "cancel", "forget", "removeEpisode", "removeLibrary", "close"]) {
       const operation = this[name].bind(this);
       this[name] = (...args) => this.serial(() => operation(...args));
     }
@@ -49,6 +61,9 @@ export class Downloads {
   async load() {
     await mkdir(this.directory, { recursive: true });
     try { this.jobs = JSON.parse(await readFile(path.join(this.directory, "downloads.json"), "utf8")); } catch (e) { if (e.code !== "ENOENT") throw e; }
+    for (const job of this.jobs) for (const file of job.files) {
+      if (file.video && file.episode == null) file.episode = episodeGuess(file.name);
+    }
     // Resume is explicit after a process restart; partial files are verified on resume.
     for (const j of this.jobs) if (["downloading", "verifying", "preparing"].includes(j.state)) j.state = "paused";
     this.timer = setInterval(() => void this.tick().catch(() => {}), 700); this.timer.unref();
@@ -91,7 +106,7 @@ export class Downloads {
   cancelMetadata() { this.metadataAbort?.abort(); }
   view(j) {
     const t = this.active.get(j.id);
-    return { id: j.id, title: j.title, titleName: j.titleName, releaseName: j.releaseName, state: j.state, error: j.error, folder: j.folder, storageId:j.storageId, autoPrepare: j.autoPrepare,
+    return { id: j.id, title: j.title, titleName: j.titleName, releaseName: j.releaseName, state: j.state, error: j.error, folder: j.folder, storageId:j.storageId, autoPrepare: j.autoPrepare, release: j.release, mapping: j.mapping, prefetch: j.prefetch,
       speed: t?.downloadSpeed || 0, peers: t?.numPeers || 0, files: j.files.map(f => {
         const selection = j.selected.find(s => s.index === f.index), lib = this.library.files.find(l => l.id === selection?.libraryId);
         return { ...f, selected: !!selection, episode: selection?.episode ?? f.episode, downloaded: t?.files[f.index]?.downloaded ?? selection?.downloaded ?? 0, libraryId: lib?.id, preparedBytes:lib?.preparedBytes||0, inUse:!!this.options.isInUse?.(lib?.id), prepareState: lib?.state, prepareProgress: lib?.progress || 0, error: selection?.error || lib?.error };
@@ -100,6 +115,9 @@ export class Downloads {
   snapshot() { return this.jobs.map(j => this.view(j)); }
   get(id) { const j = this.jobs.find(j => j.id === id); if (!j) throw new Error("Загрузка не найдена"); return j; }
   async start(id, selections, folder, autoPrepare = true) {
+    return this._startConfigured(id, selections, folder, autoPrepare);
+  }
+  async _startConfigured(id, selections, folder, autoPrepare = true) {
     const j = this.get(id);
     if (j.state !== "selecting") throw new Error("Раздача уже настроена");
     if (!Array.isArray(selections) || !selections.length || selections.length > 500) throw new Error("Выберите от 1 до 500 серий");
@@ -117,10 +135,110 @@ export class Downloads {
     j.state = "paused"; await this.save(); await this._resume(id);
   }
   async resume(id) { return this._resume(id); }
+  async configureRelease(id, { mapping, selections, prefetch }, folder) {
+    const j = this.get(id);
+    if (j.removing || j.deleting || j.state === "cancelled") throw new Error("Эту раздачу нельзя изменить");
+    const mapped = new Map(mapping.map(({ index, episode }) => [index, episode]));
+    if (mapping.length > 500 || mapped.size !== mapping.length || new Set(mapped.values()).size !== mapping.length ||
+      mapping.some(({index, episode}) => !j.files[index]?.video || !Number.isSafeInteger(episode) || episode < 1 || episode > 10000) ||
+      new Set(selections).size !== selections.length || selections.some(index => !mapped.has(index))) throw new Error("Проверьте номера и файлы серий");
+    for (const old of j.selected) {
+      const progress = this.active.get(id)?.files[old.index]?.downloaded ?? old.downloaded ?? 0;
+      if ((old.libraryId || progress > 0) && (!selections.includes(old.index) || mapped.get(old.index) !== old.episode)) {
+        throw new Error("Загрузку этой серии уже начали. Чтобы убрать её из очереди, удалите её файлы.");
+      }
+    }
+    if (!j.folder && selections.length) {
+      j.mapping = mapping; j.prefetch = prefetch;
+      return this._startConfigured(id, selections.map(index => ({index, episode: mapped.get(index)})), folder);
+    }
+    if (!j.folder) { j.mapping = mapping; j.prefetch = prefetch; await this.save(); return; }
+    await this.options.validateFolder?.(j.folder, j.storageId);
+    const active = this.active.get(id);
+    const old = new Map(j.selected.map(s => [s.index, s]));
+    const next = selections.map(index => ({...old.get(index), index, episode: mapped.get(index), downloaded: active?.files[index]?.downloaded ?? old.get(index)?.downloaded ?? 0}));
+    const changed = next.length !== old.size || next.some(s => s.episode !== old.get(s.index)?.episode);
+    if (changed) {
+      const disk = await statfs(j.folder);
+      const needed = next.reduce((n, s) => n + Math.max(0, j.files[s.index].bytes - s.downloaded), 0);
+      if (needed && disk.bavail * disk.bsize < needed + 256 * 1024 * 1024) throw new Error("Недостаточно места для выбранных серий");
+      await this.detach(j);
+      j.selected = next;
+    }
+    j.mapping = mapping; j.prefetch = prefetch;
+    const resume = changed && next.some(s => !s.libraryId) && (j.state !== "paused" || !old.size);
+    if (changed) j.state = resume || j.state === "paused" || !next.length ? "paused" : "downloaded";
+    await this.save();
+    if (resume) await this._resume(id);
+  }
+  async removeRelease(id) {
+    const j = this.jobs.find(job => job.id === id);
+    if (!j) return;
+    for (const s of j.selected) this.checkRemoval(this.library.files.find(f => f.id === s.libraryId));
+    if (j.folder) {
+      await this.options.validateFolder?.(j.folder, j.storageId);
+      await inspectTorrent(Buffer.from(j.torrent, "base64"));
+      for (const f of j.files) await this.ownedPath(j, f);
+      await this.detach(j);
+      j.deleting = true; j.state = "paused"; await this.save();
+      const selected = [...j.selected].sort((a, b) => Number(b.index === j.removing?.index) - Number(a.index === j.removing?.index));
+      for (const s of selected) await this._removeEpisode(id, s.index);
+      for (const f of j.files) await unlink(await this.ownedPath(j, f)).catch(e => { if (e.code !== "ENOENT") throw e; });
+    }
+    this.jobs = this.jobs.filter(job => job !== j);
+    await this.save();
+  }
+  async releaseBytes(j) {
+    if (!j.folder) return 0;
+    await this.options.validateFolder?.(j.folder, j.storageId);
+    const allocated = async target => {
+      try {
+        const info = await lstat(target);
+        if (!info.isFile() || info.nlink > 1) return 0;
+        return process.platform !== "win32" && Number.isFinite(info.blocks) ? info.blocks * 512 : info.size;
+      } catch (e) { if (e.code === "ENOENT") return 0; throw e; }
+    };
+    let bytes = 0;
+    for (const f of j.files) bytes += await allocated(await this.ownedPath(j, f));
+    for (const id of new Set(j.selected.map(s => s.libraryId).filter(Boolean))) {
+      const f = this.library.files.find(f => f.id === id);
+      if (!f?.output || this.jobs.some(other => other !== j && other.selected.some(s => s.libraryId === id))) continue;
+      const output = path.join(j.folder, ".prepared", `${id}.mp4`);
+      if (f.output === output) bytes += await allocated(await this.ownedPath(j, {path:`.prepared/${id}.mp4`}));
+      else if (f.output === path.join(this.library.directory, "prepared", `${id}.mp4`)) bytes += await allocated(f.output);
+    }
+    return bytes;
+  }
+  async extend(id, selections) {
+    const job = this.get(id);
+    if (!job.folder || job.removing || ["selecting", "cancelled"].includes(job.state)) throw new Error("Эту раздачу нельзя дополнить");
+    const byIndex = new Map(job.selected.map(file => [file.index, file]));
+    const occupied = new Set(job.selected.map(file => file.episode));
+    const additions = [];
+    for (const { index, episode } of selections) {
+      if (!Number.isSafeInteger(index) || !job.files[index]?.video || !Number.isSafeInteger(episode) || episode < 1 || episode > 10000) throw new Error("Проверьте номера и файлы серий");
+      if (byIndex.get(index)?.episode === episode) continue;
+      if (byIndex.has(index) || occupied.has(episode)) throw new Error("Серия уже связана с другим файлом");
+      const file = { index, episode, downloaded: 0 };
+      additions.push(file); byIndex.set(index, file); occupied.add(episode);
+    }
+    if (!additions.length) return;
+    if (byIndex.size > 500) throw new Error("Выберите до 500 серий");
+    await this.options.validateFolder?.(job.folder, job.storageId);
+    const disk = await statfs(job.folder);
+    const needed = [...byIndex.values()].reduce((sum, file) => sum + Math.max(0, job.files[file.index].bytes - (file.downloaded || 0)), 0);
+    if (disk.bavail * disk.bsize < needed + 256 * 1024 * 1024) throw new Error("Недостаточно места для выбранных серий");
+    if (!this.active.has(id) && this.active.size >= 2) throw new Error("Уже скачиваются две раздачи. Приостановите одну из них.");
+    await this.detach(job);
+    job.selected.push(...additions);
+    job.state = "paused";
+    await this.save();
+    await this._resume(id);
+  }
   async _resume(id) {
     const j = this.get(id);
     if(j.folder)await this.options.validateFolder?.(j.folder,j.storageId);
-    if(j.removing) throw new Error("Завершите удаление серии перед продолжением загрузки");
+    if(j.removing || j.deleting) throw new Error("Завершите удаление перед продолжением загрузки");
     if (this.active.has(id)) return;
     if (!["paused", "error"].includes(j.state) || !j.folder) throw new Error("Эту загрузку нельзя продолжить");
     if (this.active.size >= 2) throw new Error("Уже скачиваются две раздачи. Приостановите одну из них.");
@@ -169,18 +287,22 @@ export class Downloads {
     await this.library.remove(id); // Imported originals are never owned by the app.
   }
   async removeEpisode(id,index) { return this._removeEpisode(id,index); }
-  async _removeEpisode(id,index) {
-    const j=this.get(id), selection=j.selected.find(s=>s.index===index);
-    if(!selection)return; // A repeated delivery after a lost acknowledgement is harmless.
-    await this.options.validateFolder?.(j.folder,j.storageId);
-    if(j.removing && j.removing.index!==index)throw new Error("Сначала повторите незавершённое удаление");
-    const f=j.files[index];if(!f || !j.folder)throw new Error("Файл серии не найден");
-    await inspectTorrent(Buffer.from(j.torrent,"base64"));
+  async ownedPath(j, f) {
+    if (!f || !j.folder) throw new Error("Файл серии не найден");
     const root=path.resolve(j.folder), target=path.resolve(root,f.path);
     if(path.basename(root)!==j.id || !target.startsWith(root+path.sep))throw new Error("Некорректная папка загрузки");
     // Refuse junctions/symlinks in every ancestor before touching any files.
     let location=target;
     while(true){try{if((await lstat(location)).isSymbolicLink())throw new Error("Удаление через ссылку запрещено");}catch(e){if(e.code!=="ENOENT")throw e;}const parent=path.dirname(location);if(parent===location)break;location=parent;}
+    return target;
+  }
+  async _removeEpisode(id,index) {
+    const j=this.get(id), selection=j.selected.find(s=>s.index===index);
+    if(!selection)return; // A repeated delivery after a lost acknowledgement is harmless.
+    await this.options.validateFolder?.(j.folder,j.storageId);
+    if(j.removing && j.removing.index!==index)throw new Error("Сначала повторите незавершённое удаление");
+    await inspectTorrent(Buffer.from(j.torrent,"base64"));
+    const target = await this.ownedPath(j, j.files[index]);
     const libraryFile=this.library.files.find(f=>f.id===selection.libraryId);
     this.checkRemoval(libraryFile);
     const other=this.jobs.flatMap(job=>job.selected.filter(s=>s.libraryId && s.libraryId===selection.libraryId && (job.id!==id||s.index!==index)).map(s=>({job,s})))[0];

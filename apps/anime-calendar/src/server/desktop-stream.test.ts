@@ -19,6 +19,20 @@ it("plays an owner's local copy without a room and rejects a different account",
   h.revokeDevice(device.id, 1);
   expect(() => s.leaseFor(lease.id, 1)).toThrow();
 });
+it("keeps the explicit release file for personal playback and for the room", () => {
+  const second = {...file,id:"fedcba0987654321",preparedVersion:`sha256:${"c".repeat(64)}`};
+  h.heartbeat(device, [file, second]);
+  const personal = s.openLease(1, `device:${device.id}`, 42, 1, second.id);
+  leases.push(personal);
+  expect(s.leaseFor(personal.id, 1).file).toBe(second.id);
+  const release = "fe31da5e-2d53-4a05-ac00-ffa68ebe9e6d";
+  db.prepare("INSERT INTO desktop_download_state(device_id,snapshot,updated_at) VALUES (?,?,0)").run(device.id, JSON.stringify({
+    jobs:[{id:release,title:42,state:"ready",files:[{selected:true,libraryId:second.id}]}],
+  }));
+  s.selectSource(1, "room", device.id, release);
+  expect(open().file).toBe(second.id);
+  expect(() => s.selectSource(1, "room", device.id, "missing")).toThrow();
+});
 it("resumes personal desktop playback while preserving an explicit restart", async () => {
   const { startDesktopPlayback, stopPlayback } = await import("./player");
   s.hostState(device.id);

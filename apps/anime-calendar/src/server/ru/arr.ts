@@ -70,6 +70,7 @@ export type ProwlarrRelease = {
   publishDate: string;
   downloadUrl?: string;
   magnetUrl?: string;
+  infoHash?: string;
   infoUrl?: string;
   indexerId: number;
   indexer: string;

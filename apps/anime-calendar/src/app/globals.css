@@ -295,3 +295,13 @@ body {
 
 .trailer-panel:fullscreen { max-width: none; width: 100%; height: 100%; display: flex; flex-direction: column; border-radius: 0; }
 .trailer-panel:fullscreen .trailer-frame { flex: 1; min-height: 0; aspect-ratio: auto; }
+
+.release-liquid {
+  clip-path: polygon(0 calc(var(--level) - 2%), 25% calc(var(--level) + 2%), 50% var(--level), 75% calc(var(--level) - 2%), 100% calc(var(--level) + 2%), 100% 100%, 0 100%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .release-liquid-active { animation: release-swell 3.6s ease-in-out infinite alternate; }
+}
+@keyframes release-swell {
+  to { clip-path: polygon(0 calc(var(--level) + 2%), 25% calc(var(--level) - 2%), 50% var(--level), 75% calc(var(--level) + 2%), 100% calc(var(--level) - 2%), 100% 100%, 0 100%); }
+}

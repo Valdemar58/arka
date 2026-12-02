@@ -72,8 +72,8 @@ const g = globalThis as unknown as { __playSessions?: Map<string, PlaySession> }
 const sessions = (g.__playSessions ??= new Map());
 // Плеер шлёт позицию раз в 10 с (и на паузе): дольше 3 мин тишины — вкладку закрыли
 const IDLE_MS = 3 * 60_000;
-export function startDesktopPlayback(userId: number, room: string, anilistId: number, ep: number, start?: number | null): PlayInfo {
-  const l = openLease(userId, room, anilistId, ep), sid = l.id;
+export function startDesktopPlayback(userId: number, room: string, anilistId: number, ep: number, start?: number | null, file?: string): PlayInfo {
+  const l = openLease(userId, room, anilistId, ep, file), sid = l.id;
   if (start == null && room.startsWith("device:")) {
     const saved = db.prepare<[number, number, number], {pos:number;dur:number|null}>("SELECT pos,dur FROM playback_pos WHERE user_id=? AND anilist_id=? AND ep=?").get(userId,anilistId,ep);
     start = saved && (!saved.dur || saved.pos < saved.dur * WATCHED_SHARE) ? saved.pos : 0;

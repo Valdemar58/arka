@@ -30,7 +30,7 @@ it("does not disclose tracker credentials and binds selection to the device", as
   expect(JSON.stringify(result)).not.toContain("secret");
   await expect(desktopTorrent("device-b", result.releases[0].id)).rejects.toThrow(/устарел/);
   vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("torrent"));
-  expect(await desktopTorrent("device-a", result.releases[0].id)).toEqual({ torrent: Buffer.from("torrent").toString("base64"), title: "Title 01" });
+  expect(await desktopTorrent("device-a", result.releases[0].id)).toMatchObject({ torrent: Buffer.from("torrent").toString("base64"), title: "Title 01", release:{size:123,seeders:4,indexer:"test"} });
 });
 it("partial indexer failure remains usable; total failure is actionable", async () => {
   mocks.orig.mockRejectedValue(new Error("secret upstream url"));
@@ -44,8 +44,47 @@ it("tries title aliases automatically, deduplicates results and uses TV categori
   mocks.orig.mockImplementation(async (q: string) => q === "Original title" ? [{ guid: "same", title: "Original title 01", size: 12, magnetUrl: magnet }] : []);
   const result = await desktopReleases("aliases", "Русское название", ["Original title", "Original title"], false);
   expect(result.releases).toHaveLength(1);
+  expect(result.queries).toEqual(["Русское название", "Original title"]);
   expect(mocks.orig).toHaveBeenCalledWith("Original title", false, 10_000);
   expect(mocks.ru).toHaveBeenCalledTimes(2);
+});
+it("ranks available releases with explicit audio and keeps subtitle language separate", async () => {
+  mocks.ru.mockResolvedValue([
+    { guid: "subs", title: "Русское название · RUS Subs · 1080p", seeders: 90, magnetUrl: magnet },
+    { guid: "dub", title: "Show · Russian Dub · 1080p", seeders: 8, magnetUrl: magnet.replace("a".repeat(40), "b".repeat(40)) },
+  ]);
+  const { releases } = await desktopReleases("ranked", "Title");
+  expect(releases.map(r => [r.audio, r.subtitles])).toEqual([[["RU"], []], [[], ["RU"]]]);
+});
+it("labels audio and studio variants observed on RuTor and Nyaa", async () => {
+  const rows = [
+    { title:"Провожающая в последний путь Фрирен / Sousou no Frieren [S02] (2026) WEBRip 1080p от MoscowGolem | D, L | DreamCast, StudioBand, AniBaza, AniLibria, Red Head Sound RUS", audio:["RU"], voices:["Dream Cast","StudioBand","AniBaza","AniLibria","Red Head Sound"] },
+    { title:"Монолог фармацевта / Kusuriya no Hitorigoto [S03E01-09 of 24] (2026) WEBRip-HEVC 1080p by VLDeshka | D-DEEP RUS", audio:["RU"], voices:["DEEP"] },
+    { title:"Необъятный океан / Grand Blue [S01] (2018) BDRip 1080p", audio:["RU"], voices:[] },
+    { title:"[SubsPlease] Tensei Shitara Slime Datta Ken S4 (01-24) (1080p) [Batch]", audio:["JP"], voices:[] },
+    { title:"Frieren - Oltre la Fine del Viaggio (2023) [BluRay.1080p.x265.FLAC.ITA.JPN.Subs.Ita.Eng.Jpn] [42.6GB] [stress]", audio:["JP"], voices:[] },
+  ];
+  mocks.ru.mockResolvedValue(rows.map(({title},i)=>({title,guid:`real-${i}`,size:100+i,downloadUrl:"http://indexer:9696/download"})));
+  const {releases}=await desktopReleases("language", "Title");
+  for(const row of rows){
+    const release=releases.find(r=>r.title===row.title);
+    expect(release?.audio,row.title).toEqual(row.audio);
+    expect(release?.voices,row.title).toEqual(expect.arrayContaining(row.voices));
+    expect(release?.voices,row.title).toHaveLength(row.voices.length);
+  }
+});
+it("keeps the most seeded equivalent and preserves releases of equal size with different tracks", async () => {
+  const source = "http://indexer:9696/download";
+  mocks.ru.mockResolvedValue([
+    {guid:"same-hash-low", title:"Grand Blue low", size:100, seeders:1, magnetUrl:`magnet:?xt=urn:btih:${"A".repeat(32)}`},
+    {guid:"same-hash-high", title:"Grand Blue high", size:100, seeders:25, infoHash:"0".repeat(40), downloadUrl:source},
+    {guid:"same-meta-low", title:"Grand Blue   [RU]", size:200, seeders:3, downloadUrl:source},
+    {guid:"same-meta-high", title:"Grand Blue [RU]", size:200, seeders:13, downloadUrl:source},
+    {guid:"alternative", title:"Grand Blue [JPN]", size:200, seeders:9, downloadUrl:source},
+  ]);
+  const {releases}=await desktopReleases("duplicate","Grand Blue");
+  expect(releases.map(r=>r.seeders).sort((a,b)=>a-b)).toEqual([9,13,25]);
+  expect(releases.map(r=>r.title)).toContain("Grand Blue [JPN]");
 });
 it("keeps season packs and excludes explicit other seasons, movies, extras and absolute later episodes", () => {
   const target = { season: 1, episodes: 24, format: "TV" };

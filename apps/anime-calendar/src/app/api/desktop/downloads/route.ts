@@ -4,7 +4,8 @@ import { desktopReleases, desktopTorrent } from "@/server/desktop-releases";
 import { setOwnedGrant } from "@/server/desktop";
 import { getMedia } from "@/server/lists";
 import { mappingForAnilist } from "@/server/idmap";
-import { validTorrentSelection, type TorrentVideo } from "@/lib/torrent-series";
+import { episodeAvailability } from "@/lib/session-plan";
+import { validTorrentSelection, torrentGroups, missingTorrentFolders, type TorrentVideo } from "@/lib/torrent-series";
 export const GET = authed(async (req, user) => json(deviceDownloads(user.id, new URL(req.url).searchParams.get("device") || "")));
 export const POST = authed(async (req, user) => {
   if (!req.headers.get("origin") || new URL(req.headers.get("origin")!).host !== req.headers.get("host")) throw new ApiError(403, "Откройте приложение для выполнения действия");
@@ -49,10 +50,41 @@ export const POST = authed(async (req, user) => {
   }
   if (b.action === "search") {
     const media = Number.isSafeInteger(b.title) ? getMedia(b.title) : null;
-    const aliases = b.automatic && media ? [media.title.romaji, media.title.english, media.title.ru].filter((n): n is string => Boolean(n)) : [];
-    const mapping = b.automatic && media ? await mappingForAnilist(b.title) : null;
-    const target = b.automatic && media ? { season: typeof mapping?.season === "number" ? mapping.season : null, episodes: media.episodes, format: media.format } : undefined;
+    const aliases = b.automatic && media
+      ? [media.title.romaji, media.title.english, media.title.ru].filter((n): n is string => Boolean(n))
+      : Array.isArray(b.queries) ? b.queries.filter((q: unknown): q is string => typeof q === "string").slice(0, 3) : [];
+    const seasonAware = media && (b.automatic || b.seasonAware === true);
+    const mapping = seasonAware ? await mappingForAnilist(b.title) : null;
+    const target = seasonAware ? { season: typeof mapping?.season === "number" ? mapping.season : null, episodes: media.episodes, format: media.format } : undefined;
     return json(await desktopReleases(device, String(b.query || ""), aliases, media ? media.format === "MOVIE" : true, target));
+  }
+  if (["configure-release", "quote-release", "remove-release", "prefetch-release"].includes(b.action)) {
+    const snapshot = deviceDownloads(user.id, device);
+    if (!snapshot.capabilities?.includes("release-management-v1")) throw new ApiError(409, "Обновите desktop для управления раздачами");
+    const job = snapshot.jobs.find((j: {id:string}) => j.id === b.job) as {id:string; title:number; files:TorrentVideo[]} | undefined;
+    if (!job) throw new ApiError(404, "Раздача не найдена");
+    if (b.action === "remove-release" || b.action === "quote-release") return json(enqueue(user.id, device, b.action, {job:job.id}));
+    if (b.action === "prefetch-release") {
+      if (!Number.isSafeInteger(b.episode) || b.episode < 1 || b.episode >= 10000) throw new ApiError(400, "Некорректная серия");
+      const media = getMedia(job.title);
+      if (!media || !episodeAvailability(media, b.episode + 1, Date.now()/1000).selectable) return json({ skipped:true });
+      return json(enqueue(user.id, device, b.action, {job:job.id, episode:b.episode}));
+    }
+    type Entry = {index:number;episode:number};
+    if (!Array.isArray(b.mapping) || b.mapping.length > 500 || !Array.isArray(b.selections) || b.selections.length > 500 || typeof b.prefetch !== "boolean" ||
+      b.mapping.some((s:Entry | null) => !s || !Number.isSafeInteger(s.index) || !Number.isSafeInteger(s.episode) || s.episode < 1 || s.episode > 10000) ||
+      new Set(b.mapping.map((s:Entry) => s.episode)).size !== b.mapping.length || new Set(b.mapping.map((s:Entry) => s.index)).size !== b.mapping.length ||
+      missingTorrentFolders(job.files) || new Set(b.selections).size !== b.selections.length || b.selections.some((index:unknown) => !b.mapping.some((s:Entry) => s.index === index))) throw new ApiError(400, "Проверьте номера и файлы серий");
+    const groups = torrentGroups(job.files);
+    const mediaCount = getMedia(job.title)?.episodes;
+    const groupIds = new Set<string>();
+    for (const entry of b.mapping as Entry[]) {
+      const group = groups.find(g => g.files.some(f => f.index === entry.index));
+      if (!group || (group.kind && mediaCount && entry.episode <= mediaCount && groups.some(g => !g.kind))) throw new ApiError(400, "Для дополнительных материалов укажите номер за пределами сезона");
+      if (!group.kind || !mediaCount) groupIds.add(group.id);
+    }
+    if (groupIds.size > 1) throw new ApiError(400, "Выберите файлы одного сезона");
+    return json(enqueue(user.id, device, b.action, {job:job.id,mapping:b.mapping,selections:b.selections,prefetch:b.prefetch,target:b.target}));
   }
   if (b.action === "inspect") {
     if (!Number.isSafeInteger(b.title) || b.title < 1 || typeof b.titleName !== "string" || b.titleName.length > 250) throw new ApiError(400, "Выберите тайтл");
@@ -60,12 +92,14 @@ export const POST = authed(async (req, user) => {
     if (b.episodes !== undefined && (!Array.isArray(b.episodes) || !b.episodes.length || b.episodes.length > 500 || b.episodes.some((n: number) => !Number.isSafeInteger(n) || n < 1 || n > 10000) || new Set(b.episodes).size !== b.episodes.length)) throw new ApiError(400, "Некорректные номера серий");
     return json(enqueue(user.id, device, "inspect", { ...source, title: b.title, titleName: b.titleName, releaseName: source.title, episodes: b.episodes,target:b.target }));
   }
-  if (!["start", "pause", "resume", "cancel"].includes(b.action) || typeof b.job !== "string" || !/^[a-f0-9-]{36}$/.test(b.job)) throw new ApiError(400, "Некорректное действие");
-  if (b.action === "start" && (!Array.isArray(b.selections) || !b.selections.length || b.selections.length > 500 || b.selections.some((s: {index:number;episode:number}) => !Number.isSafeInteger(s.index) || s.index < 0 || !Number.isSafeInteger(s.episode) || s.episode < 1 || s.episode > 10000))) throw new ApiError(400, "Выберите серии и проверьте их номера");
-  if (b.action === "start") {
+  if (!["start", "extend", "pause", "resume", "cancel"].includes(b.action) || typeof b.job !== "string" || !/^[a-f0-9-]{36}$/.test(b.job)) throw new ApiError(400, "Некорректное действие");
+  if (["start", "extend"].includes(b.action)) {
+    if (!Array.isArray(b.selections) || !b.selections.length || b.selections.length > 500 || b.selections.some((s: {index:number;episode:number} | null) => !s || !Number.isSafeInteger(s.index) || s.index < 0 || !Number.isSafeInteger(s.episode) || s.episode < 1 || s.episode > 10000)) throw new ApiError(400, "Выберите серии и проверьте их номера");
     const snapshot = deviceDownloads(user.id, device);
-    const job = snapshot.jobs.find((j: { id: string }) => j.id === b.job) as { title: number; files: TorrentVideo[] } | undefined;
-    if (!job || !validTorrentSelection(job.files, b.selections, getMedia(job.title)?.episodes || undefined)) throw new ApiError(400, "Выберите файлы одной группы и проверьте номера серий тайтла");
+    const job = snapshot.jobs.find((j: { id: string }) => j.id === b.job) as { title: number; state: string; files: (TorrentVideo & {selected?: boolean})[] } | undefined;
+    if (b.action === "extend" && !snapshot.capabilities?.includes("extend-download-v1")) throw new ApiError(409, "Обновите desktop, чтобы добавить серии к раздаче");
+    const existing = b.action === "extend" ? job?.files.filter(f => f.selected) ?? [] : [];
+    if (!job || (b.action === "extend" && ["selecting", "cancelled"].includes(job.state)) || !validTorrentSelection(job.files, [...existing.map(f => ({index: f.index, episode: f.episode!})), ...b.selections], getMedia(job.title)?.episodes || undefined)) throw new ApiError(400, "Выберите файлы одной группы и проверьте номера серий тайтла");
   }
   return json(enqueue(user.id, device, b.action, { job: b.job, selections: b.selections, autoPrepare: true,target:b.target }));
 });

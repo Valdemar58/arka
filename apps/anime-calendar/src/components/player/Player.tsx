@@ -124,9 +124,10 @@ export type RoomSync = {
   report: (r: { telemetry?: unknown; playbackError?: boolean; buffering: boolean; bw: number | null; drift: number | null; position?: number; buffered?: [number, number][] }) => void;
 };
 
-export function Player({ anilistId, ep, source, desktopRoom, title, onEnded, next, onReport, children, autoPlay, preview, onState, onConnection, controls, room, fullscreenRoot }: {
+export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title, onEnded, next, onReport, children, autoPlay, preview, onState, onConnection, controls, room, fullscreenRoot }: {
   onConnection?: (value: DesktopDiagnostics | null) => void;
   desktopRoom?: string;
+  desktopFile?: string;
   anilistId: number;
   source?: string;
   /** Что разворачивать во весь экран: обёртка снаружи переживает смену серии (плеер пересоздаётся) — экран не сворачивается */
@@ -247,7 +248,7 @@ export function Player({ anilistId, ep, source, desktopRoom, title, onEnded, nex
       // В комнате — с её позиции
       const rm = roomRef.current;
       const start = opts.start ?? (rm ? positionAt(rm.state, rm.serverNow()) : undefined);
-      const r = await api<PlayInfo>("/api/play", { method: "POST", ...(desktopRoom ? { signal: AbortSignal.timeout(15000) } : {}), json: { anilistId, ep, source, desktopRoom, caps, ...opts, start, replace: sid.current } });
+      const r = await api<PlayInfo>("/api/play", { method: "POST", ...(desktopRoom ? { signal: AbortSignal.timeout(15000) } : {}), json: { anilistId, ep, source, desktopRoom, desktopFile, caps, ...opts, start, replace: sid.current } });
       hevcSent.current = caps.hevc;
       recoveries.current = 0;
       sid.current = r.sid;
@@ -261,7 +262,7 @@ export function Player({ anilistId, ep, source, desktopRoom, title, onEnded, nex
       setError(["TimeoutError", "AbortError"].includes((e as Error).name) ? new Error("Сервер не ответил на запрос просмотра. Проверьте связь с комнатой и повторите подключение.") : e);
       setLoading(false);
     }
-  }, [anilistId, ep, source, desktopRoom]);
+  }, [anilistId, ep, source, desktopRoom, desktopFile]);
 
   useEffect(() => {
     void open();

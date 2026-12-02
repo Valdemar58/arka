@@ -2,7 +2,7 @@
 import { api } from "@/lib/client";
 import { Button, ErrorBox } from "../ui";
 import { useState } from "react";
-export type DesktopSources = { selected: string | null; active: string | null; relayEnabled?: boolean; hosts: { id: string; name: string; label: string; online: boolean; files: { id: string; ep: number; preparedVersion: string; preparedBytes: number }[] }[] };
+export type DesktopSources = { selected: string | null; active: string | null; release?: string | null; relayEnabled?: boolean; hosts: { id: string; name: string; label: string; online: boolean; files: { id: string; ep: number; preparedVersion: string; preparedBytes: number }[] }[] };
 export function DesktopSource({ room, ep, data, canControl, refresh }: { room: string; ep: number; data?: DesktopSources; canControl: boolean; refresh: () => void }) {
   const [error, setError] = useState<unknown>(null), [busy, setBusy] = useState(false);
   async function select(device: string | null) {
