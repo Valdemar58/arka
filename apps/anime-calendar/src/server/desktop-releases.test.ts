@@ -30,7 +30,7 @@ it("does not disclose tracker credentials and binds selection to the device", as
   expect(JSON.stringify(result)).not.toContain("secret");
   await expect(desktopTorrent("device-b", result.releases[0].id)).rejects.toThrow(/устарел/);
   vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("torrent"));
-  expect(await desktopTorrent("device-a", result.releases[0].id)).toEqual({ torrent: Buffer.from("torrent").toString("base64"), title: "Title 01" });
+  expect(await desktopTorrent("device-a", result.releases[0].id)).toMatchObject({ torrent: Buffer.from("torrent").toString("base64"), title: "Title 01", release:{size:123,seeders:4,indexer:"test"} });
 });
 it("partial indexer failure remains usable; total failure is actionable", async () => {
   mocks.orig.mockRejectedValue(new Error("secret upstream url"));

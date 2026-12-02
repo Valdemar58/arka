@@ -1102,6 +1102,8 @@ CREATE TABLE IF NOT EXISTS desktop_room_sources (
 );
 
   `);
+  addCol("desktop_room_sources", "release_id", "TEXT");
+  addCol("desktop_room_sources", "release_title", "INTEGER");
   db.exec(
     "CREATE UNIQUE INDEX IF NOT EXISTS watch_log_cycle_episode ON watch_log(cycle_id,ep) WHERE cycle_id IS NOT NULL",
   );

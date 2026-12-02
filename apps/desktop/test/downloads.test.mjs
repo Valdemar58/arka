@@ -69,7 +69,13 @@ for (const source of ["torrent", "magnet"]) test(`${source}: selected episodes d
     assert(repeated.every(j => j.id === job.id)); assert.equal(manager.jobs.length, 1);
     await assert.rejects(manager.inspect(descriptor.toString("base64"), 43, "Another season", "Batch"), /другим тайтлом/);
     await assert.rejects(manager.start(job.id, [{ index: 0, episode: 1 }, { index: 2, episode: 1 }], join(dir, "target")), /уникальный/);
-    await manager.start(job.id, [{ index: 0, episode: 1 }, { index: 2, episode: 3 }], join(dir, "target"));
+    if (source === "torrent") {
+      const mapping = [{index:0,episode:1},{index:1,episode:2},{index:2,episode:3}];
+      await manager.configureRelease(job.id,{mapping,selections:[],prefetch:false});
+      assert.equal(manager.get(job.id).state,"selecting");
+      await manager.configureRelease(job.id,{mapping,selections:[0,2],prefetch:true},join(dir,"target"));
+      assert.equal(manager.snapshot()[0].prefetch,true);
+    } else await manager.start(job.id, [{ index: 0, episode: 1 }, { index: 2, episode: 3 }], join(dir, "target"));
     await manager.pause(job.id); assert.equal(manager.get(job.id).state, "paused");
     await manager.resume(job.id);
     manager.active.get(job.id).addPeer(`127.0.0.1:${seed.torrentPort}`);
@@ -125,8 +131,17 @@ for (const source of ["torrent", "magnet"]) test(`${source}: selected episodes d
     assert.deepEqual(await readFile(kept.path),contents[2]);
     assert.equal(manager.snapshot()[0].files[0].selected,false);
     assert.equal(manager.snapshot()[0].files[2].selected,true);
-    await manager.cancel(job.id); await manager.forget(job.id);
-    assert.deepEqual(await readFile(kept.path), contents[2]);
+    if (source === "torrent") {
+      assert.equal(manager.snapshot()[0].mapping.length,3);
+      assert.ok(await manager.releaseBytes(manager.get(job.id)) >= contents[2].length);
+      await manager.removeRelease(job.id);
+      await manager.removeRelease(job.id);
+      await assert.rejects(readFile(kept.path), {code:"ENOENT"});
+      assert.equal(manager.snapshot().length,0);
+    } else {
+      await manager.cancel(job.id); await manager.forget(job.id);
+      assert.deepEqual(await readFile(kept.path), contents[2]);
+    }
     assert.deepEqual(await readFile(paths[0]), contents[0]);
   } finally { await manager?.close(); await new Promise(r => seed.destroy(r)); await rm(dir, { recursive: true, force: true }); }
 });

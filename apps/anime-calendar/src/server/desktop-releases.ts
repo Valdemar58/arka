@@ -34,7 +34,7 @@ function describeRelease(title: string, episodeCount?: number | null) {
   const tracks = (patterns: [string, RegExp][]) => patterns.filter(([, pattern]) => pattern.test(title)).map(([language]) => language);
   const audio = tracks([
     ["RU", /\b(?:RUS\s*\((?:int|ext)\)|(?:RUS|Russian)[ -]*(?:audio|dub)|(?:audio|dub)[ -]*(?:RUS|Russian))\b|русская озвучка/i],
-    ["JP", /\b(?:JAP|JPN|Japanese)[ -]*audio\b/i],
+    ["JP", /\b(?:JAP|JPN|Japanese)[ -]*audio\b|(?:^|[,\[\s])(?:JAP|JPN)(?=[,\]\s]|$)|^\[(?:SubsPlease|Erai-raws|HorribleSubs)\]/i],
     ["EN", /\b(?:ENG|English)[ -]*(?:audio|dub)\b/i],
   ]);
   if (parsed?.audio.rus === "int" || parsed?.audio.rus === "ext") {
@@ -57,7 +57,7 @@ function describeRelease(title: string, episodeCount?: number | null) {
 export async function desktopReleases(device: string, query: string, aliases: string[] = [], movie = true, target?: Target) {
   if (query.trim().length < 2 || query.length > 150) throw new ApiError(400, "Введите название раздачи (2–150 символов)");
   if (!env.prowlarrUrl || !env.prowlarrApiKey) throw new ApiError(503, "Поиск раздач не подключён. Добавьте torrent-файл или magnet-ссылку на устройство.");
-  const latin = aliases.find(q => /^[\x20-\x7e]+$/.test(q));
+  const latin = [query,...aliases].find(q => /^[\x20-\x7e]+$/.test(q));
   const targeted = target?.season != null && latin ? [`${latin} S${String(target.season).padStart(2, "0")}`] : [];
   const queries = [...new Set([query, ...aliases, ...targeted].map(q => q.trim()).filter(q => q.length >= 2 && q.length <= 150))].slice(0, 4);
   const results = await Promise.allSettled(queries.flatMap(q => [searchRu(q, 10_000), searchOrig(q, movie, 10_000)]));
@@ -89,8 +89,9 @@ export async function desktopTorrent(device: string, id: string) {
     for (const tracker of params.getAll("tr").slice(0, 30)) {
       try { if (["http:", "https:", "udp:", "ws:", "wss:"].includes(new URL(tracker).protocol)) safe.append("tr", tracker); } catch { /* ignore invalid tracker */ }
     }
-    return { magnet: `magnet:?${safe.toString().replace(/%3A/gi, ":")}`, title: entry.release.title };
+    return { magnet: `magnet:?${safe.toString().replace(/%3A/gi, ":")}`, title: entry.release.title, release: metadata };
   };
+  const metadata = { ...describeRelease(entry.release.title), size: entry.release.size, seeders: entry.release.seeders ?? 0, indexer: entry.release.indexer };
   const source = entry.release.downloadUrl || entry.release.magnetUrl!;
   if (/^magnet:/i.test(source)) return magnetResult(source);
   const url = new URL(source);
@@ -112,5 +113,5 @@ export async function desktopTorrent(device: string, id: string) {
   } finally { await reader.cancel().catch(() => {}); }
   const bytes = Buffer.concat(parts);
   if (bytes.subarray(0, 8).toString().toLowerCase() === "magnet:?") return magnetResult(bytes.toString().trim());
-  return { torrent: bytes.toString("base64"), title: entry.release.title };
+  return { torrent: bytes.toString("base64"), title: entry.release.title, release: metadata };
 }

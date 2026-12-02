@@ -1,5 +1,6 @@
 "use client";
 import { DesktopDownloads } from "../DesktopDownloads";
+import type { DownloadJob, LibraryFile } from "../DownloadInventory";
 import { CheckIcon, EyeIcon, EyeSlashIcon, ChevronLeftIcon, ChevronRightIcon, LockClosedIcon } from "@heroicons/react/24/outline";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -94,15 +95,42 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
   const preferredFiles = desktopSources.data?.hosts.find(h => h.id === desktopDevice)?.files ?? [];
   const desktopEpisodes = new Set(preferredFiles.filter(f => desktopSources.data?.hosts.some(h => h.online && h.files.some(copy => copy.ep === f.ep && copy.preparedVersion === f.preparedVersion && copy.preparedBytes === f.preparedBytes))).map(f => f.ep));
   const personalDevice = !inRoom ? params.get("device") : null;
-  const personalDownloads = useQuery({ queryKey: ["desktop-downloads", personalDevice], enabled: !!personalDevice, queryFn: () => api<{library?:{title:number;ep:number;state:string}[];jobs:{title:number;files:{episode:number;selected?:boolean;prepareState?:string;prepareProgress?:number;bytes?:number;downloaded?:number}[]}[]}>(`/api/desktop/downloads?device=${personalDevice}`), refetchInterval: 2500 });
-  const personalEpisodes = new Set([...(personalDownloads.data?.jobs.filter(j => j.title === id).flatMap(j => j.files.filter(f => f.selected!==false && f.prepareState === "ready").map(f => f.episode)) ?? []),...(personalDownloads.data?.library?.filter(f=>f.title===id&&f.state==="ready").map(f=>f.ep)??[])]);
+  const personalRelease = personalDevice ? params.get("release") : null;
+  const personalDownloads = useQuery({ queryKey: ["desktop-downloads", personalDevice], enabled: !!personalDevice, queryFn: () => api<{library?:LibraryFile[];jobs:DownloadJob[]}>(`/api/desktop/downloads?device=${personalDevice}`), refetchInterval: 2500 });
+  const personalJobs = personalDownloads.data?.jobs.filter(j => j.title === id && (!personalRelease || j.id === personalRelease)) ?? [];
+  const personalFiles = personalJobs.flatMap(j => j.files).filter(f => f.selected);
+  const roomRelease = inRoom ? desktopSources.data?.release : null;
+  const ownerDevices = useQuery({queryKey:["desktop-devices"],enabled:!!roomRelease&&!!desktopDevice,queryFn:()=>api<{id:string;online:boolean;revoked:number}[]>("/api/desktop/devices"),refetchInterval:5000});
+  const roomHost = roomRelease ? ownerDevices.data?.find(d=>d.id===desktopDevice&&d.online&&!d.revoked) : undefined;
+  const roomDownloads = useQuery({queryKey:["desktop-downloads",roomHost?.id],enabled:!!roomHost,queryFn:()=>api<{jobs:DownloadJob[];capabilities?:string[]}>(`/api/desktop/downloads?device=${roomHost!.id}`),refetchInterval:2500});
+  const roomJob = roomDownloads.data?.jobs.find(j=>j.id===roomRelease&&j.title===id&&j.prefetch);
+  const nextRoomFile = roomJob?.mapping?.find(f=>f.episode===ep+1);
+  const roomPrefetchKey = roomHost&&nextRoomFile&&roomJob&&roomDownloads.data?.capabilities?.includes("release-management-v1")&&
+    !["paused","error","cancelled"].includes(roomJob.state)&&roomJob.files.some(f=>f.selected&&f.episode===ep&&f.prepareState==="ready")&&
+    !roomJob.files.some(f=>f.selected&&f.index===nextRoomFile.index)?`${roomHost.id}:${roomJob.id}:${ep}`:"";
+  const lastRoomPrefetch=useRef("");
+  useEffect(()=>{
+    if(!roomPrefetchKey){lastRoomPrefetch.current="";return;}
+    if(lastRoomPrefetch.current===roomPrefetchKey)return;
+    lastRoomPrefetch.current=roomPrefetchKey;
+    void api("/api/desktop/downloads",{method:"POST",json:{action:"prefetch-release",device:roomHost!.id,job:roomJob!.id,episode:ep}}).catch(()=>{lastRoomPrefetch.current="";});
+  },[roomPrefetchKey,roomHost?.id,roomJob?.id,ep]);
+  const extraNames = new Map<number,string>();
+  if(a?.episodes)for(const job of personalJobs)for(const item of job.mapping??[]){
+    const file=job.files.find(f=>f.index===item.index);
+    if(file&&item.episode>a.episodes)extraNames.set(item.episode,file.name);
+  }
+  const personalFile = personalRelease ? personalFiles.find(f => f.episode === ep && f.prepareState === "ready")?.libraryId : undefined;
+  const personalEpisodes = new Set([...personalFiles.filter(f => f.prepareState === "ready" && (!personalRelease || f.libraryId)).map(f => f.episode),...(!personalRelease ? personalDownloads.data?.library?.filter(f=>f.title===id&&f.state==="ready").map(f=>f.ep)??[] : [])]);
   const eps = (st?.episodes?.length?st.episodes:Array.from({length:Math.min(a?.episodes??a?.nextAiringEpisode?.episode??0,2000)},(_,i):EpisodeStatus=>({ep:i+1,state:"aired"}))).map(s => personalDevice ? (s.state !== "upcoming" && personalEpisodes.has(s.ep) ? { ...s, state: "library" as const, desktop: true } : { ...s, state: s.state === "upcoming" ? "upcoming" as const : "aired" as const }) : desktopDevice ? s.state !== "upcoming" && desktopEpisodes.has(s.ep) ? { ...s, state: "library" as const, desktop: true } : { ...s, state: s.state === "upcoming" ? "upcoming" as const : "aired" as const } : {...s});
+  for(const n of extraNames.keys())if(!eps.some(s=>s.ep===n))eps.push({ep:n,state:personalEpisodes.has(n)?"library":"aired",desktop:true});
+  eps.sort((x,y)=>x.ep-y.ep);
   if(personalDevice)for(const status of eps){
-    const file=personalDownloads.data?.jobs.filter(j=>j.title===id).flatMap(j=>j.files).find(f=>f.episode===status.ep&&f.selected!==false);
+    const file=personalFiles.find(f=>f.episode===status.ep);
     if(file&&status.state!=="upcoming"&&status.state!=="library") {status.state="downloading";status.preparing=file.prepareState==="preparing";status.pct=status.preparing?file.prepareProgress??0:Math.min(1,(file.downloaded??0)/Math.max(1,file.bytes??1));}
   }
-  for(const status of eps) if(a&&!episodeAvailability(a,status.ep,Date.now()/1000).selectable)status.state="upcoming";
-  const nextEp = eps.find(s => s.ep > ep && playable(s));
+  for(const status of eps) if(a&&!extraNames.has(status.ep)&&!episodeAvailability(a,status.ep,Date.now()/1000).selectable)status.state="upcoming";
+  const nextEp = personalRelease ? eps.find(s => s.ep === ep + 1 && s.state !== "upcoming" && (playable(s) || personalFiles.some(f => f.episode === s.ep))) : eps.find(s => s.ep > ep && playable(s));
   const sourcePending = Boolean(rid && (!rm.room || (inRoom && rm.room.groupId && desktopSources.isPending)));
   // Пришли по приглашению — войти
   const joining = useRef(false);
@@ -114,11 +142,12 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
   }, [urlRoom, rm, meInRoom?.status, alert]);
   // Автопереход (конец серии, «следующая») — сразу смотреть; выбор серии в ленте — превью. В комнате — с ней
   const go = useCallback((n: number, play = false) => {
-    const q = new URLSearchParams(); if (!inRoom && params.get("device")) q.set("device", params.get("device")!);
+    const q = new URLSearchParams(); if (personalDevice) q.set("device", personalDevice);
+    if (!inRoom && personalRelease) q.set("release", personalRelease);
     if (play) q.set("play", "1");
     if (rid && inRoom) q.set("room", rid);
     showEp(n, q);
-  }, [showEp, rid, inRoom]);
+  }, [showEp, rid, inRoom, personalDevice, personalRelease]);
   // Комната перешла на другую серию — за ней
   const roomEp = inRoom ? rm.room!.state.ep : null;
   const roomTitle = inRoom ? rm.room!.anilistId : null;
@@ -201,7 +230,7 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-4">
         <div ref={stage} className="relative min-w-0 self-start bg-black">
-        {inRoom && rm.room?.groupId && desktopSources.isError && !desktopSources.data ? <div className="grid aspect-video place-content-center gap-3 p-6"><ErrorBox error={desktopSources.error} /><Button onClick={() => void desktopSources.refetch()}>Повторить подключение к комнате</Button></div> : sourcePending ? <div className="grid aspect-video place-items-center text-sm text-gray-400" role="status">Подключаемся к источнику комнаты…</div> : !canPlay ? <div className="grid aspect-video place-content-center gap-4 rounded-xl bg-gray-950 px-6 text-center"><p className="text-lg font-medium">{unavailable?"Серия ещё не вышла":phase==="download"?"Скачиваем серию":phase==="prepare"?"Подготавливаем серию":"Выберите источник для этой серии"}</p><p className="max-w-sm text-sm text-gray-400">{unavailable?(a?.schedule.find(s=>s.episode===ep)?.airingAt?new Date(a.schedule.find(s=>s.episode===ep)!.airingAt*1000).toLocaleString("ru-RU"):"Дата выхода пока не объявлена") : "Выберите раздачу для загрузки на своё устройство. Подготовка серии начнётся автоматически."}</p>{!unavailable&&<Button onClick={()=>{setSideTab("releases");document.getElementById("watch-tools-releases")?.focus();}}>Выбрать источник</Button>}</div> : <Player key={`${id}:${ep}:${desktopDevice || params.get("device") || "server"}`} anilistId={id} ep={ep} desktopRoom={inRoom ? (desktopDevice ? rid! : undefined) : params.get("device") ? `device:${params.get("device")}` : undefined} source={params.get("source") ?? undefined} autoPlay={autoPlay || Boolean(desktopDevice)} fullscreenRoot={stage}
+        {inRoom && rm.room?.groupId && desktopSources.isError && !desktopSources.data ? <div className="grid aspect-video place-content-center gap-3 p-6"><ErrorBox error={desktopSources.error} /><Button onClick={() => void desktopSources.refetch()}>Повторить подключение к комнате</Button></div> : sourcePending ? <div className="grid aspect-video place-items-center text-sm text-gray-400" role="status">Подключаемся к источнику комнаты…</div> : !canPlay ? <div className="grid aspect-video place-content-center gap-4 rounded-xl bg-gray-950 px-6 text-center"><p className="text-lg font-medium">{unavailable?"Серия ещё не вышла":phase==="download"?"Скачиваем серию":phase==="prepare"?"Подготавливаем серию":"Выберите источник для этой серии"}</p><p className="max-w-sm text-sm text-gray-400">{unavailable?(a?.schedule.find(s=>s.episode===ep)?.airingAt?new Date(a.schedule.find(s=>s.episode===ep)!.airingAt*1000).toLocaleString("ru-RU"):"Дата выхода пока не объявлена") : "Выберите раздачу для загрузки на своё устройство. Подготовка серии начнётся автоматически."}</p>{!unavailable&&<Button onClick={()=>{setSideTab("releases");document.getElementById("watch-tools-releases")?.focus();}}>Выбрать источник</Button>}</div> : <Player key={`${id}:${ep}:${desktopDevice || params.get("device") || "server"}:${personalRelease??""}:${personalFile??""}`} anilistId={id} ep={ep} desktopRoom={inRoom ? (desktopDevice ? rid! : undefined) : params.get("device") ? `device:${params.get("device")}` : undefined} desktopFile={personalFile} source={params.get("source") ?? undefined} autoPlay={autoPlay || Boolean(desktopDevice)} fullscreenRoot={stage}
           title={`${name} · ${ep} серия${!spoiler && info?.title ? ` · ${info.title}` : ""}`}
           preview={{ still: spoiler?null:info?.still ?? null, heading: `${ep} серия${!spoiler && info?.title ? ` · ${info.title}` : ""}`, text: spoiler ? null : info?.overview ?? null }}
           next={session ? (plannedNext && rm.canControl ? { label: `${plannedNext.anilistId !== id ? nextTitle + " · " : ""}${plannedNext.ep} серия`, go: () => { void rm.act({ action: "session-next", revision: session.revision }).catch(e => alert({ title: "Не удалось перейти", text: String(e.message) })); } } : null) : nextEp && (!inRoom || rm.canControl) ? { label: `${nextEp.ep} серия`, go: () => pickEp(nextEp.ep, true) } : null}
@@ -220,7 +249,7 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
         {rid && <ConnectionDiagnostics room={rm.connection} media={connectionMedia} sourceError={desktopSources.isError && !desktopSources.data} element={() => controls.current?.diagnostics?.() ?? null} />}
       {eps.length > 0 && (
         <EpisodeStrip id={id} current={ep} statuses={eps} watched={currentCycle?.baseline??watched} seenEpisodes={currentCycle?.episodes ?? []} positions={st?.positions ?? []}
-          schedule={[...(a?.schedule??[]),...(a?.nextAiringEpisode?[a.nextAiringEpisode]:[])]} titles={new Map(plot?.episodes.map((e) => [e.number, e]) ?? [])} onPick={(n) => pickEp(n)} />
+          extraNames={extraNames} schedule={[...(a?.schedule??[]),...(a?.nextAiringEpisode?[a.nextAiringEpisode]:[])]} titles={new Map(plot?.episodes.map((e) => [e.number, e]) ?? [])} onPick={(n) => pickEp(n)} />
       )}
         </div>
         <aside className="min-w-0 self-start space-y-4">
@@ -228,7 +257,7 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
           <div hidden={sideTab!=="releases"} role="tabpanel" id="watch-tools-panel-releases" aria-labelledby="watch-tools-releases" className="watch-panel space-y-4">
             {inRoom ? <RoomDownloadSource data={rm.room?.groupId ? desktopSources.data : {selected:null,active:null,hosts:[]}} ep={ep} loading={!!rm.room?.groupId && desktopSources.isPending} error={!!rm.room?.groupId && desktopSources.isError} retry={()=>void desktopSources.refetch()} canControl={rm.canControl && !!rm.room?.groupId} manage={()=>{setSideTab("room");document.getElementById("watch-tools-room")?.focus();}}>
               {a && <DesktopDownloads compact title={id} titleName={name} episodeCount={a.episodes??undefined}/>}
-            </RoomDownloadSource> : a && <DesktopDownloads compact title={id} titleName={name} episodeCount={a.episodes??undefined} watchEpisode={ep} onWatchStage={setDownloadStage} onReady={device=>router.replace(`/anime/${id}/watch/${ep}?device=${device}&play=1`)} />}
+            </RoomDownloadSource> : a && <DesktopDownloads compact title={id} titleName={name} episodeCount={a.episodes??undefined} watchEpisode={ep} onWatchStage={setDownloadStage} activeRelease={personalRelease??""} onRelease={(device,release)=>{const query=new URLSearchParams(params.toString());query.set("device",device);if(release){query.set("release",release);query.set("play","1");}else{query.delete("release");query.delete("play");}showEp(ep,query,true);}} onReady={(device,release)=>{const query=new URLSearchParams({device,play:"1"});if(release)query.set("release",release);showEp(ep,query,true);}} />}
             {a && (me?.ru.stream || me?.ru.serverDownload) && <details><summary className="cursor-pointer py-3 text-sm text-gray-300">Серверная библиотека</summary><VoicesButton watchEpisode={ep} media={a} size="sm" onSubs={()=>controls.current?.reload()}/></details>}
             {a && <WatchSidebar media={a} mode="audio" info={player.info} sub={player.sub} subs={player.subs} signs={player.signs} signsState={player.signsState} controls={controls}/>}
           </div>
@@ -239,7 +268,7 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
             invited={!inRoom && rooms?.room && rooms.room.members.find((m) => m.id === rooms.room!.me)?.status === "invited" ? rooms.room : null}
             onJoin={(r) => router.replace(`/anime/${id}/watch/${rooms?.room?.state.ep ?? ep}?room=${r}`)}
             onCreate={async (ids, group) => {
-              const r = await api<RoomView>("/api/rooms", { method: "POST", json: { anilistId: id, ep, invite: ids, group, ...(personalDevice ? { device: personalDevice } : {}), ...controls.current?.position() } });
+              const r = await api<RoomView>("/api/rooms", { method: "POST", json: { anilistId: id, ep, invite: ids, group, ...(personalDevice ? { device: personalDevice, ...(personalRelease?{release:personalRelease}:{}) } : {}), ...controls.current?.position() } });
               await refetchRooms();
               router.replace(`/anime/${id}/watch/${ep}?room=${r.id}`);
             }}
@@ -270,8 +299,9 @@ const STATE_TIP: Record<EpisodeStatus["state"], string> = {
 };
 
 /** Лента серий: кадр, номер и название, готовность (кэш TorrServer, «Подготовить»), прогресс, галочка. */
-function EpisodeStrip({ id, current, statuses, watched, seenEpisodes, positions, titles, schedule, onPick }: {
+function EpisodeStrip({ id, current, statuses, watched, seenEpisodes, positions, titles, extraNames, schedule, onPick }: {
   id: number; current: number; statuses: EpisodeStatus[]; watched: number; seenEpisodes: number[];
+  extraNames:Map<number,string>;
   schedule:{episode:number;airingAt:number}[];
   positions: { ep: number; pos: number; dur: number | null }[];
   titles: Map<number, { title: string | null; still: string | null }>; onPick: (ep: number) => void;
@@ -308,7 +338,7 @@ function EpisodeStrip({ id, current, statuses, watched, seenEpisodes, positions,
       </div>
       <div ref={strip} className="flex snap-x items-start gap-3 overflow-x-auto px-1 py-2 [scrollbar-width:thin]">
         {statuses.map((s) => {
-          const t = titles.get(s.ep);
+          const t = extraNames.has(s.ep)?undefined:titles.get(s.ep);
           const p = pos.get(s.ep);
           const can = s.state !== "upcoming";
           const seen = seenEpisodes.includes(s.ep) || s.ep <= watched;
@@ -316,7 +346,7 @@ function EpisodeStrip({ id, current, statuses, watched, seenEpisodes, positions,
           // Дальше следующей серии — кадр размыт (не подсмотреть сюжет); открытая сейчас — видна
           const hide = !shots && !seen;
           // Название — только у просмотренных и открытой сейчас, у остальных номер (названия серий тоже спойлерят)
-          const named = t?.title && (seen || shots) ? t.title : null;
+          const named = extraNames.get(s.ep) ?? (t?.title && (seen || shots) ? t.title : null);
           return (
             <div key={s.ep} data-ep={s.ep} className={cx("w-44 shrink-0 snap-start overflow-hidden rounded-lg bg-gray-800/60 ring-1",
               s.ep === current ? "ring-2 ring-accent-400" : "ring-gray-700", !can && "opacity-60")}>

@@ -16,9 +16,9 @@ const state: NonNullable<typeof global.__desktopStreams> = global.__desktopStrea
 const hostPolls = state.hostPolls ??= new Map<string, number>();
 const HOST_TIMEOUT = 5000;
 const id = () => randomBytes(16).toString("hex");
-function personalFile(user: number, device: string, title: number, ep: number) {
+function personalFile(user: number, device: string, title: number, ep: number, file?: string) {
   const d = db.prepare<[string, number], { inventory: string }>("SELECT inventory FROM desktop_devices WHERE id=? AND user_id=? AND revoked=0").get(device, user);
-  const f = d && (JSON.parse(d.inventory) as HostFile[]).find(f => f.title === title && f.ep === ep && f.state === "ready" && f.preparedVersion && f.preparedBytes && f.duration);
+  const f = d && (JSON.parse(d.inventory) as HostFile[]).find(f => (!file || f.id === file) && f.title === title && f.ep === ep && f.state === "ready" && f.preparedVersion && f.preparedBytes && f.duration);
   if (!f) throw new ApiError(403, "На вашем устройстве нет готовой копии этой серии или доступ отозван");
   return f;
 }
@@ -27,23 +27,34 @@ function joined(user: number, room: string) {
   if (!r.groupId || r.ended || r.members.find(m => m.id === user)?.status !== "joined") throw new ApiError(403, "Сначала войдите в просмотр комнаты");
   return r;
 }
+function releaseFiles(device: string, release: string, title: number) {
+  const row = db.prepare<[string], {snapshot:string}>("SELECT snapshot FROM desktop_download_state WHERE device_id=?").get(device);
+  const snapshot = JSON.parse(row?.snapshot ?? "[]");
+  const job = (Array.isArray(snapshot) ? snapshot : snapshot.jobs ?? []).find((j:{id:string;title:number;state:string}) => j.id === release && j.title === title && j.state !== "cancelled");
+  return new Set<string>(job?.files.filter((f:{selected:boolean;libraryId?:string}) => f.selected && f.libraryId).map((f:{libraryId:string}) => f.libraryId) ?? []);
+}
 export function sourceState(user: number, room: string) {
   const r = joined(user, room);
-  const selected = db.prepare<[string], { device_id: string | null }>("SELECT device_id FROM desktop_room_sources WHERE room_id=?").get(room)?.device_id ?? null;
+  const choice = db.prepare<[string], { device_id: string | null; release_id:string|null; release_title:number|null }>("SELECT device_id, release_id, release_title FROM desktop_room_sources WHERE room_id=?").get(room);
+  const selected = choice?.device_id ?? null;
+  const release = choice?.release_title === r.anilistId ? choice.release_id : null;
+  const files = selected && release ? releaseFiles(selected, release, r.anilistId) : null;
   const active = [...state.leases.values()].find(l => l.room === room && l.title === r.anilistId && l.ep === r.state.ep)?.device ?? selected;
-  return { selected, active, relayEnabled: process.env.DESKTOP_RELAY_ENABLED !== "0", hosts: roomHosts(r.groupId!, user).map(h => ({ ...h, online: h.online && Date.now() - (hostPolls.get(h.id) ?? 0) < HOST_TIMEOUT, files: h.files.filter(f => f.title === r.anilistId && f.state === "ready" && f.preparedVersion) })) };
+  return { selected, active, release, relayEnabled: process.env.DESKTOP_RELAY_ENABLED !== "0", hosts: roomHosts(r.groupId!, user).map(h => ({ ...h, online: h.online && Date.now() - (hostPolls.get(h.id) ?? 0) < HOST_TIMEOUT, files: h.files.filter(f => f.title === r.anilistId && f.state === "ready" && f.preparedVersion && (!files || h.id !== selected || files.has(f.id))) })) };
 }
-export function selectSource(user: number, room: string, device: string | null) {
+export function selectSource(user: number, room: string, device: string | null, release?: string) {
   const r = joined(user, room);
   if (!canControl(r.preset, r.members.find(m => m.id === user))) throw new ApiError(403, "Нет права управлять просмотром");
-  if (device && !sourceState(user, room).hosts.some(h => h.id === device && h.online && h.files.some(f => f.ep === r.state.ep))) throw new ApiError(409, "На хосте нет готовой разрешённой серии");
-  db.prepare("INSERT INTO desktop_room_sources(room_id,device_id) VALUES(?,?) ON CONFLICT(room_id) DO UPDATE SET device_id=excluded.device_id").run(room, device);
-  for (const l of state.leases.values()) if (l.room === room && l.selected !== device) closeLease(l.id, l.user);
+  const files = device && release ? releaseFiles(device, release, r.anilistId) : null;
+  if (device && !roomHosts(r.groupId!, user).some(h => h.id === device && h.online && Date.now() - (hostPolls.get(device) ?? 0) < HOST_TIMEOUT && h.files.some(f => f.title === r.anilistId && f.state === "ready" && f.preparedVersion && f.ep === r.state.ep && (!files || files.has(f.id))))) throw new ApiError(409, "На хосте нет готовой разрешённой серии");
+  const old = db.prepare<[string], {release_id:string|null}>("SELECT release_id FROM desktop_room_sources WHERE room_id=?").get(room);
+  db.prepare("INSERT INTO desktop_room_sources(room_id,device_id,release_id,release_title) VALUES(?,?,?,?) ON CONFLICT(room_id) DO UPDATE SET device_id=excluded.device_id,release_id=excluded.release_id,release_title=excluded.release_title").run(room, device, release ?? null, release ? r.anilistId : null);
+  for (const l of state.leases.values()) if (l.room === room && (l.selected !== device || (old?.release_id ?? null) !== (release ?? null))) closeLease(l.id, l.user);
 }
 function check(l: Lease) {
   if (Date.now() - l.seen > 90000) throw new ApiError(410, "Подключение к хосту истекло");
   if (l.room.startsWith("device:")) {
-    const f = personalFile(l.user, l.device, l.title, l.ep);
+    const f = personalFile(l.user, l.device, l.title, l.ep, l.file);
     if (f.id !== l.file || f.preparedVersion !== l.version || f.preparedBytes !== l.bytes) throw new ApiError(409, "Локальный файл изменился");
     return l;
   }
@@ -76,10 +87,10 @@ export function leaseFor(key: string, user: number) {
   if (!l || l.user !== user) throw new ApiError(404, "Подключение к хосту не найдено");
   return check(l);
 }
-export function openLease(user: number, room: string, title: number, ep: number) {
+export function openLease(user: number, room: string, title: number, ep: number, file?: string) {
   for (const l of state.leases.values()) if (Date.now() - l.seen > 90000) closeLease(l.id, l.user);
   if (room.startsWith("device:")) {
-    const device = room.slice(7), f = personalFile(user, device, title, ep);
+    const device = room.slice(7), f = personalFile(user, device, title, ep, file);
     if (Date.now() - (hostPolls.get(device) ?? 0) >= HOST_TIMEOUT) throw new ApiError(409, "Домашний компьютер не подключён. Откройте на нём приложение.");
     if (state.leases.size >= 64 || [...state.leases.values()].filter(l => l.device === device).length >= 8) throw new ApiError(429, "Лимит подключений к устройству");
     const l: Lease = { id: id(), user, room, device, selected: device, generation: 1, created: Date.now(), file: f.id, version: f.preparedVersion!, bytes: f.preparedBytes!, duration: f.duration!, title, ep, seen: Date.now(), relayBytes: 0, windowAt: Date.now(), windowBytes: 0 };
