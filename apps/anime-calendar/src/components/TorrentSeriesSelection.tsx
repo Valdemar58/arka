@@ -15,7 +15,8 @@ export function TorrentSeriesSelection({job,busy,start,episodeCount,preferredEpi
   const groups=useMemo(()=>torrentGroups(job.files),[job.files]);
   const extending=job.state!=="selecting";
   const main=groups.find(g=>!g.kind&&g.files.some(f=>f.selected||job.mapping?.some(s=>s.index===f.index)));
-  const [groupId,setGroupId]=useState(main?.id??groups.find(g=>g.files.some(f=>f.selected))?.id??initialTorrentGroup(groups));
+  const regular=groups.filter(g=>!g.kind);
+  const [groupId,setGroupId]=useState(main?.id??groups.find(g=>g.files.some(f=>f.selected))?.id??(management&&regular.length===1?regular[0].id:initialTorrentGroup(groups)));
   const group=groups.find(g=>g.id===groupId);
   const files=group?[...group.files,...(management&&episodeCount&&!group.kind?groups.filter(g=>g.kind&&(g.season===null||g.season===group.season)).flatMap(g=>g.files):[])]:[];
   const primary=new Set(group?.files.map(f=>f.index));
@@ -118,7 +119,7 @@ export function TorrentSeriesSelection({job,busy,start,episodeCount,preferredEpi
     }
     start(additions);
   };
-  const unknown=parsed.some(x=>!x.value);
+  const unknown=parsed.some(x=>!x.value&&primary.has(x.f.index));
   const showMapping=mappingExpanded??(!mappingSaved&&unknown);
   const valid=management?(!errors.size&&(!regex||!!matcher)&&(extending?changed:choices.length>0)):validTorrentSelection(job.files,[...baseline.map(f=>({index:f.index,episode:f.episode??0})),...additions],episodeCount)&&additions.length>0;
 
@@ -160,7 +161,11 @@ export function TorrentSeriesSelection({job,busy,start,episodeCount,preferredEpi
           </button>;
         })}
       </div>
-      {management&&!!preferredEpisode&&<label className="flex min-h-9 items-center justify-between gap-2 text-xs text-gray-300">Подгружать следующую серию<input type="checkbox" role="switch" checked={prefetch} disabled={busy} onChange={e=>setPrefetch(e.target.checked)} className="size-4 shrink-0 accent-accent-400"/></label>}
+      {management&&!!preferredEpisode&&<label className="flex min-h-9 cursor-pointer items-center justify-between gap-2 text-xs text-gray-300">
+        Подгружать следующую серию
+        <input type="checkbox" role="switch" checked={prefetch} disabled={busy} onChange={e=>setPrefetch(e.target.checked)} className="peer sr-only"/>
+        <span aria-hidden="true" className="relative h-5 w-9 shrink-0 rounded-full bg-gray-700 transition-colors after:absolute after:left-0.5 after:top-0.5 after:size-4 after:rounded-full after:bg-gray-300 after:transition-transform peer-checked:bg-accent-500 peer-checked:after:translate-x-4 peer-checked:after:bg-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent-300 peer-disabled:opacity-40 motion-reduce:transition-none motion-reduce:after:transition-none"/>
+      </label>}
       <p className="flex flex-wrap gap-1.5 text-xs tabular-nums text-gray-400"><span>Всего {bytes(total)}</span>{delta!==0&&<span className={delta<0?"text-rose-300":"text-emerald-300"}>{delta<0?"−":"+"}{bytes(Math.abs(delta))}</span>}</p>
       {!!group.kind&&<label className="flex gap-2 text-xs text-gray-300"><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)} className="accent-accent-400"/>Использовать эту группу для тайтла</label>}
       <Button disabled={!valid||busy||Boolean(group.kind&&!confirmed)} variant="primary" className="w-full" onClick={()=>save()}><ArrowDownTrayIcon className="size-4 shrink-0"/>{extending?"Сохранить очередь":"Скачать и подготовить"}</Button>
