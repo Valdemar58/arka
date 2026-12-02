@@ -3,7 +3,7 @@ vi.mock("server-only", () => ({}));
 const mocks = vi.hoisted(() => ({ ru: vi.fn(), orig: vi.fn() }));
 vi.mock("./ru/arr", () => ({ searchRu: mocks.ru, searchOrig: mocks.orig }));
 vi.mock("./env", () => ({ env: { prowlarrUrl: "http://indexer:9696", prowlarrApiKey: "test-indexer-key" } }));
-const { desktopReleases, desktopTorrent } = await import("./desktop-releases");
+const { desktopReleases, desktopTorrent, matchesDesktopTitle } = await import("./desktop-releases");
 const magnet = `magnet:?xt=urn:btih:${"a".repeat(40)}&tr=https%3A%2F%2Ftracker.example%2Fannounce&xs=http%3A%2F%2Flocalhost%2Fsecret`;
 it("includes magnet-only releases, validates hashes and removes metadata/web-seed URLs", async () => {
   mocks.ru.mockResolvedValue([{ guid: "magnet", title: "Magnet", magnetUrl: magnet }]);
@@ -44,8 +44,14 @@ it("tries title aliases automatically, deduplicates results and uses TV categori
   mocks.orig.mockImplementation(async (q: string) => q === "Original title" ? [{ guid: "same", title: "Original title 01", size: 12, magnetUrl: magnet }] : []);
   const result = await desktopReleases("aliases", "Русское название", ["Original title", "Original title"], false);
   expect(result.releases).toHaveLength(1);
-  expect(mocks.orig).toHaveBeenCalledWith("Original title", false);
+  expect(mocks.orig).toHaveBeenCalledWith("Original title", false, 10_000);
   expect(mocks.ru).toHaveBeenCalledTimes(2);
+});
+it("keeps season packs and excludes explicit other seasons, movies, extras and absolute later episodes", () => {
+  const target = { season: 1, episodes: 24, format: "TV" };
+  for (const title of ["[Judas] Show (Season 04) [1080p] (Batch)", "Show S04E24 1080p", "Show S4 - 24 (720p)", "Show Movie 2 1080p", "Show [OVA] (2019) WEBRip 1080p", "Show - 96 (1080p)", "Show (49-72) (1080p) [Batch]", "Show S02-S04 [Batch]"]) expect(matchesDesktopTitle(title, target), title).toBe(false);
+  for (const title of ["Show [S01] (2018) BDRip 1080p", "Show [S01-02 + OVA] (2018-2021) BDRip 1080p", "Show S01 + S02 [Batch]", "Show [S01 + SP] (2018) BDRip 1080p", "Show [1080p] (Batch)"]) expect(matchesDesktopTitle(title, target), title).toBe(true);
+  expect(matchesDesktopTitle("Show S04E24", undefined)).toBe(true);
 });
 it("does not claim to show results when partial failure returned no releases", async () => {
   mocks.ru.mockRejectedValue(new Error("unavailable")); mocks.orig.mockResolvedValue([]);

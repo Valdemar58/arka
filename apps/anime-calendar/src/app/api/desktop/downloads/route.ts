@@ -3,6 +3,7 @@ import { deviceDownloads, enqueue, ownedDevice } from "@/server/desktop-commands
 import { desktopReleases, desktopTorrent } from "@/server/desktop-releases";
 import { setOwnedGrant } from "@/server/desktop";
 import { getMedia } from "@/server/lists";
+import { mappingForAnilist } from "@/server/idmap";
 import { validTorrentSelection, type TorrentVideo } from "@/lib/torrent-series";
 export const GET = authed(async (req, user) => json(deviceDownloads(user.id, new URL(req.url).searchParams.get("device") || "")));
 export const POST = authed(async (req, user) => {
@@ -49,7 +50,9 @@ export const POST = authed(async (req, user) => {
   if (b.action === "search") {
     const media = Number.isSafeInteger(b.title) ? getMedia(b.title) : null;
     const aliases = b.automatic && media ? [media.title.romaji, media.title.english, media.title.ru].filter((n): n is string => Boolean(n)) : [];
-    return json(await desktopReleases(device, String(b.query || ""), aliases, media ? media.format === "MOVIE" : true));
+    const mapping = b.automatic && media ? await mappingForAnilist(b.title) : null;
+    const target = b.automatic && media ? { season: typeof mapping?.season === "number" ? mapping.season : null, episodes: media.episodes, format: media.format } : undefined;
+    return json(await desktopReleases(device, String(b.query || ""), aliases, media ? media.format === "MOVIE" : true, target));
   }
   if (b.action === "inspect") {
     if (!Number.isSafeInteger(b.title) || b.title < 1 || typeof b.titleName !== "string" || b.titleName.length > 250) throw new ApiError(400, "Выберите тайтл");

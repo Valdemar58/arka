@@ -5,6 +5,7 @@ vi.mock("@/server/desktop-commands", () => ({ deviceDownloads: mocks.snapshot, o
 vi.mock("@/server/desktop-releases", () => ({ desktopReleases: vi.fn(), desktopTorrent: vi.fn() }));
 vi.mock("@/server/desktop", () => ({ setOwnedGrant: vi.fn() }));
 vi.mock("@/server/lists", () => ({ getMedia: mocks.media }));
+vi.mock("@/server/idmap", () => ({ mappingForAnilist: vi.fn(async () => ({ season: 1 })) }));
 import { POST } from "./route";
 import { desktopReleases } from "@/server/desktop-releases";
 const job = "00000000-0000-4000-8000-000000000114";
@@ -20,9 +21,9 @@ it("uses cached title names for automatic search, while a custom query stays exp
   const search = (automatic: boolean) => (POST as unknown as (req: Request, user: { id: number }) => Promise<Response>)(new Request("https://example.test/api/desktop/downloads", { method: "POST", headers: { origin: "https://example.test", host: "example.test" }, body: JSON.stringify({ action: "search", device: "device", title: 42, query: "Название", automatic }) }), { id: 1 });
   vi.mocked(desktopReleases).mockResolvedValue({ releases: [], warning: null });
   await search(true);
-  expect(desktopReleases).toHaveBeenLastCalledWith("device", "Название", ["Original", "English", "Название"], false);
+  expect(desktopReleases).toHaveBeenLastCalledWith("device", "Название", ["Original", "English", "Название"], false, { season: 1, episodes: 24, format: "TV" });
   await search(false);
-  expect(desktopReleases).toHaveBeenLastCalledWith("device", "Название", [], false);
+  expect(desktopReleases).toHaveBeenLastCalledWith("device", "Название", [], false, undefined);
 });
 it("refuses mixed seasons even when the caller renumbers them to hide duplicate episode numbers", async () => {
   await expect(start([{ index: 0, episode: 1 }, { index: 2, episode: 2 }])).rejects.toMatchObject({ status: 400 });
