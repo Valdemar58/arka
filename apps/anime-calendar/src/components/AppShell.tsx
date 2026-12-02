@@ -2,26 +2,17 @@
 import {
   ArrowDownTrayIcon,
   ArrowTopRightOnSquareIcon,
-  BoltIcon,
   InboxArrowDownIcon,
-  LanguageIcon,
   MagnifyingGlassIcon,
-  PlayCircleIcon,
-  TvIcon,
   ArrowRightStartOnRectangleIcon,
   CalendarDaysIcon,
   ChevronDoubleLeftIcon,
   ChevronDoubleRightIcon,
   Cog6ToothIcon,
-  FilmIcon,
-  BeakerIcon,
   QueueListIcon,
   MapIcon,
   SparklesIcon,
   Squares2X2Icon,
-  SwatchIcon,
-  TrophyIcon,
-  UserCircleIcon,
   IdentificationIcon,
   UsersIcon,
   UserGroupIcon,
@@ -52,32 +43,18 @@ const NAV: { href: string; label: string; icon: typeof CalendarDaysIcon; section
   { href: "/calendar", label: "Календарь", icon: CalendarDaysIcon, section: "calendar", bookLabel: "Выход глав" },
   { href: "/browse", label: "Каталог", icon: Squares2X2Icon, section: "catalog" },
   { href: "/lists", label: "Мои списки", icon: QueueListIcon, section: "lists" },
-  { href: "/friends", label: "Друзья", icon: UsersIcon },
-  { href: "/groups", label: "Группы", icon: UserGroupIcon },
   { href: "/recommendations", label: "Для тебя", icon: SparklesIcon, section: "picks" },
   { href: "/graph", label: "Карта", icon: MapIcon },
+  { href: "/friends", label: "Друзья", icon: UsersIcon },
+  { href: "/groups", label: "Группы", icon: UserGroupIcon },
   { href: "/downloads", label: "Загрузки", icon: ArrowDownTrayIcon },
   { href: "/settings", label: "Настройки", icon: Cog6ToothIcon },
 ];
-// Служебные страницы (превью, лаборатории) — только админу, отдельным блоком меню
+// Повседневные административные задачи. Прототипы доступны по прямым адресам.
 export const ADMIN_NAV = [
   { href: "/accounts", label: "Пользователи", icon: IdentificationIcon },
   { href: "/import/animego", label: "Импорт AnimeGo", icon: InboxArrowDownIcon },
-  { href: "/cards-preview", label: "Варианты карточек", icon: BeakerIcon },
-  { href: "/upscale-lab", label: "ИИ-апскейл", icon: SparklesIcon },
-  { href: "/achievements-preview", label: "Награды (прототип)", icon: TrophyIcon },
-  { href: "/palette", label: "Палитра", icon: SwatchIcon },
-  { href: "/profile-preview", label: "Профиль (прототипы)", icon: UserCircleIcon },
 ];
-// Иконки сервисов системы (раздел «Сервисы»)
-const SERVICE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
-  jellyfin: PlayCircleIcon, seerr: InboxArrowDownIcon, sonarr: TvIcon, radarr: FilmIcon, prowlarr: MagnifyingGlassIcon,
-  bazarr: LanguageIcon, qbittorrent: ArrowDownTrayIcon, torrserver: BoltIcon,
-};
-
-/** «localhost» в адресе сервиса — подставить адрес, с которого открыт календарь (с телефона в домашней сети тоже работает). */
-const browserUrl = (url: string) =>
-  typeof window !== "undefined" && window.location.hostname !== "localhost" ? url.replace("//localhost", `//${window.location.hostname}`) : url;
 
 // Основные разделы — внизу; полный набор ссылок доступен в мобильном меню.
 const MOBILE_NAV = NAV.filter((n) => !["/settings", "/downloads", "/friends"].includes(n.href));
@@ -182,8 +159,7 @@ function Shell({ userName, sidebar = "collapsed", children }: ShellProps) {
           <Logo textClass={bar.label} />
         </div>
         <SidebarNavigation labelClass={bar.label} onOpenChange={setMoreOpen} items={[
-          ...nav(NAV).map(n=>({...n,badge:n.href==="/groups"?groupInvites:0})),
-          ...(me?.services??[]).map(s=>({href:browserUrl(s.url),label:s.name,icon:SERVICE_ICONS[s.id]??ArrowTopRightOnSquareIcon,external:true,group:"Сервисы"})),
+          ...nav(NAV).map(n=>({...n,group:["/friends","/groups"].includes(n.href)?"Вместе":["/downloads","/settings"].includes(n.href)?"Управление":"Медиатека",badge:n.href==="/groups"?groupInvites:0})),
           ...(me?.isAdmin?ADMIN_NAV.map(n=>({...n,active:(n.href === "/" ? pathname === "/" : pathname.startsWith(n.href)),group:"Для админа"})):[]),
         ]}/>
         <div className="overflow-hidden px-3 pb-1">
@@ -241,7 +217,7 @@ function Shell({ userName, sidebar = "collapsed", children }: ShellProps) {
             </Link>
           ))}
           {me && <Link href={`/users/${me.id}`} onClick={() => setMobileMenu(false)} className="flex items-center gap-3 rounded-lg px-3 py-3 hover:bg-gray-800"><Avatar user={me} />Мой профиль</Link>}
-          {me?.services.map((sv) => <a key={sv.id} href={browserUrl(sv.url)} target="_blank" rel="noreferrer" className="flex items-center gap-3 rounded-lg px-3 py-3 hover:bg-gray-800"><ArrowTopRightOnSquareIcon className="h-5 w-5 shrink-0" />{sv.name}</a>)}
+
           {me?.isAdmin && <div className="border-t border-gray-700 pt-2">{ADMIN_NAV.map(({ href, label }) => <Link key={href} href={href} onClick={() => setMobileMenu(false)} className="block rounded-lg px-3 py-3 hover:bg-gray-800">{label}</Link>)}</div>}
           <button onClick={logout} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-gray-400 hover:bg-gray-800"><ArrowRightStartOnRectangleIcon className="h-5 w-5" />Выйти</button>
         </nav>

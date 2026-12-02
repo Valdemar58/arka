@@ -5,12 +5,12 @@ import { Button, cx } from "./ui";
 import { bytes, type DownloadJob } from "./DownloadInventory";
 import { initialTorrentGroup, missingTorrentFolders, torrentGroups, validTorrentSelection } from "@/lib/torrent-series";
 
-export function TorrentSeriesSelection({ job, busy, start, episodeCount }: { job: DownloadJob; busy: boolean; episodeCount?: number; start: (selections: { index: number; episode: number }[]) => void }) {
+export function TorrentSeriesSelection({ job, busy, start, episodeCount, preferredEpisode }: { job: DownloadJob; busy: boolean; episodeCount?: number; preferredEpisode?: number; start: (selections: { index: number; episode: number }[]) => void }) {
   const groups = useMemo(() => torrentGroups(job.files), [job.files]);
   const initial = initialTorrentGroup(groups);
   const [groupId, setGroupId] = useState(initial);
   const group = groups.find(g => g.id === groupId);
-  const [selected, setSelected] = useState<number[]>(() => groups.find(g => g.id === initial)?.files.map(f => f.index) ?? []);
+  const [selected, setSelected] = useState<number[]>(() => groups.find(g => g.id === initial)?.files.filter(f => !preferredEpisode || f.episode === preferredEpisode).map(f => f.index) ?? []);
   const [episodes, setEpisodes] = useState<Record<number, string>>(() => Object.fromEntries(job.files.map(f => [f.index, f.episode ? String(f.episode) : job.files.filter(f => f.video).length === 1 && episodeCount === 1 ? "1" : ""])));
   const [confirmed, setConfirmed] = useState(false);
   const selections = selected.map(index => ({ index, episode: Number(episodes[index]) }));
@@ -18,7 +18,7 @@ export function TorrentSeriesSelection({ job, busy, start, episodeCount }: { job
   function choose(id: string) {
     const next = groups.find(g => g.id === id);
     setGroupId(id); setConfirmed(false);
-    setSelected(next && !next.kind ? next.files.map(f => f.index) : []);
+    setSelected(next && !next.kind ? next.files.filter(f => !preferredEpisode || f.episode === preferredEpisode).map(f => f.index) : []);
   }
   return <section className="min-w-0 space-y-3" aria-label={`Выбор серий: ${job.releaseName}`}>
     <div className="space-y-1"><h3 className="text-sm font-semibold">Что скачать для «{job.titleName}»</h3><p className="break-words text-xs text-gray-400">{job.releaseName}</p></div>
@@ -35,6 +35,7 @@ export function TorrentSeriesSelection({ job, busy, start, episodeCount }: { job
       {selected.length > 0 && <details open={!validTorrentSelection(job.files, selections, episodeCount)}><summary className="cursor-pointer rounded text-xs text-gray-300 focus-visible:outline-2 focus-visible:outline-accent-300">Проверить файлы и номера серий</summary><div className="mt-2 divide-y divide-gray-700/60">{group.files.filter(f => selected.includes(f.index)).map(f => <label key={f.index} className="flex min-w-0 items-center gap-3 py-2 text-xs"><span className="min-w-0 flex-1 break-all text-gray-300">{f.name}<span className="mt-1 block text-gray-400">{bytes(f.bytes)}</span></span><input aria-label={`Номер серии: ${f.name}`} disabled={busy} className="w-16 shrink-0 rounded-lg bg-gray-900 px-2 py-2 ring-1 ring-gray-600 focus-visible:outline-2 focus-visible:outline-accent-300" type="number" min={1} max={episodeCount || 10000} value={episodes[f.index] ?? ""} onChange={e => setEpisodes(v => ({ ...v, [f.index]: e.target.value }))}/></label>)}</div></details>}
       {selected.length > 0 && !validTorrentSelection(job.files, selections, episodeCount) && <p role="status" className="text-xs text-amber-300">Проверьте номера: они должны быть уникальными{episodeCount ? ` и от 1 до ${episodeCount}` : ""}. Неизвестные номера укажите вручную.</p>}
       {!!group.kind && <label className="flex items-start gap-2 text-xs text-gray-300"><input type="checkbox" checked={confirmed} disabled={busy} onChange={e => setConfirmed(e.target.checked)} className="mt-0.5 accent-accent-400"/><span>Это серии тайтла «{job.titleName}», а не отдельный выпуск или дополнительные материалы.</span></label>}
+      {preferredEpisode && <p className="text-xs leading-relaxed text-gray-400">Для просмотра достаточно выбрать текущую серию. После её загрузки и подготовки плеер откроется автоматически. Если выбрать другие серии, они сохранятся на устройство.</p>}
       <Button disabled={!valid || busy} variant="primary" className="w-full" onClick={() => start(selections)}><ArrowDownTrayIcon className="h-4 w-4 shrink-0"/>Скачать и подготовить</Button>
     </>}
   </section>;

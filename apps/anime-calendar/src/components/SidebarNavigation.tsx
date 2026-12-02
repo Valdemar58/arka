@@ -23,7 +23,13 @@ export function SidebarNavigation({items,labelClass,onOpenChange}:{items:Sidebar
     document.addEventListener("pointerdown",outside);document.addEventListener("keydown",escape);
     return()=>{document.removeEventListener("pointerdown",outside);document.removeEventListener("keydown",escape);};
   },[open]);
-  const count=items.length>slots?Math.max(0,slots-1):items.length;
+  // Group separators use real height and must be included in overflow calculation.
+  let count=0, used=0;
+  for(let i=0;i<items.length;i++) {
+    const height=48+(i>0&&items[i].group!==items[i-1].group?12:0);
+    if(used+height+(i<items.length-1?48:0)>slots*48)break;
+    used+=height;count++;
+  }
   const overflow=items.slice(count);
   const itemLink=(item:SidebarItem,popup=false)=>{
     const Icon=item.icon;
@@ -33,7 +39,7 @@ export function SidebarNavigation({items,labelClass,onOpenChange}:{items:Sidebar
   };
   return <div ref={root} className="relative mt-4 min-h-0 flex-1">
     <nav aria-label="Разделы" className="h-full space-y-1 overflow-hidden px-2">
-      {items.slice(0,count).map(i=>itemLink(i))}
+      {items.slice(0,count).map((item,i)=><div key={item.href}>{i>0&&item.group!==items[i-1].group&&<div role="separator" aria-label={item.group} className="mx-3 flex h-3 items-center"><span className="h-px w-full bg-gray-600/70"/></div>}{itemLink(item)}</div>)}
       {!!overflow.length&&<button ref={trigger} type="button" aria-label="Ещё" aria-expanded={open} aria-controls="sidebar-overflow" onClick={()=>setOpen(!open)} className={cx("flex h-11 w-full items-center gap-3 rounded-md px-3 text-sm focus-visible:outline-2 focus-visible:outline-accent-300",open||overflow.some(i=>i.active)?"tone-accent soft":"text-gray-300 hover:bg-gray-700/60")}><EllipsisHorizontalIcon className="h-6 w-6 shrink-0"/><span className={cx("transition-opacity duration-150",labelClass)}>Ещё</span></button>}
     </nav>
     {open&&!!overflow.length&&<nav id="sidebar-overflow" aria-label="Дополнительные разделы" className="absolute bottom-0 left-full ml-2 max-h-[min(32rem,calc(100dvh-10rem))] w-64 overflow-y-auto overscroll-contain rounded-xl bg-gray-800 p-2 shadow-xl ring-1 ring-gray-600">

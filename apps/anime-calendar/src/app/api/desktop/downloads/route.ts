@@ -46,7 +46,11 @@ export const POST = authed(async (req, user) => {
     setOwnedGrant(user.id, device, b.room, b.title, b.enabled);
     return json({ ok: true });
   }
-  if (b.action === "search") return json(await desktopReleases(device, String(b.query || "")));
+  if (b.action === "search") {
+    const media = Number.isSafeInteger(b.title) ? getMedia(b.title) : null;
+    const aliases = b.automatic && media ? [media.title.romaji, media.title.english, media.title.ru].filter((n): n is string => Boolean(n)) : [];
+    return json(await desktopReleases(device, String(b.query || ""), aliases, media ? media.format === "MOVIE" : true));
+  }
   if (b.action === "inspect") {
     if (!Number.isSafeInteger(b.title) || b.title < 1 || typeof b.titleName !== "string" || b.titleName.length > 250) throw new ApiError(400, "Выберите тайтл");
     const source = await desktopTorrent(device, String(b.release));

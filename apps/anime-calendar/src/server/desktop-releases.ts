@@ -6,10 +6,11 @@ import { ApiError } from "./route";
 
 // Device-scoped handles, never expose Prowlarr URLs/API keys to the client.
 const entries = new Map<string, { device: string; release: ProwlarrRelease; expires: number }>();
-export async function desktopReleases(device: string, query: string) {
+export async function desktopReleases(device: string, query: string, aliases: string[] = [], movie = true) {
   if (query.trim().length < 2 || query.length > 150) throw new ApiError(400, "Введите название раздачи (2–150 символов)");
   if (!env.prowlarrUrl || !env.prowlarrApiKey) throw new ApiError(503, "Поиск раздач не подключён. Добавьте torrent-файл или magnet-ссылку на устройство.");
-  const results = await Promise.allSettled([searchRu(query.trim()), searchOrig(query.trim(), true)]);
+  const queries = [...new Set([query, ...aliases].map(q => q.trim()).filter(q => q.length >= 2 && q.length <= 150))].slice(0, 3);
+  const results = await Promise.allSettled(queries.flatMap(q => [searchRu(q), searchOrig(q, movie)]));
   if (results.every(r => r.status === "rejected")) throw new ApiError(502, "Индексаторы недоступны. Проверьте серверные подключения и повторите поиск.");
   for (const [id, e] of entries) if (e.expires < Date.now()) entries.delete(id);
   const releases = [...new Map(results.flatMap(r => r.status === "fulfilled" ? r.value : []).map(r => [r.guid, r])).values()]
@@ -19,7 +20,7 @@ export async function desktopReleases(device: string, query: string) {
       return { id, title: r.title, size: r.size, seeders: r.seeders ?? 0, indexer: r.indexer };
     });
   while (entries.size > 2000) entries.delete(entries.keys().next().value!);
-  return { releases, warning: results.some(r => r.status === "rejected") ? "Часть индексаторов недоступна. Показаны доступные результаты." : null };
+  return { releases, warning: results.some(r => r.status === "rejected") ? releases.length ? "Часть источников поиска недоступна. Показаны найденные раздачи." : "Раздачи не найдены; часть источников поиска недоступна. Повторите поиск позже или измените запрос." : null };
 }
 
 export async function desktopTorrent(device: string, id: string) {

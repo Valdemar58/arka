@@ -106,7 +106,7 @@ export const ruIndexers = () =>
       getJson<ProwlarrIndexer[]>(env.prowlarrUrl, env.prowlarrApiKey, "/api/v1/indexer", prowlarrLimiter),
     ]);
     const tag = tags.find((t) => t.label === env.ruIndexerTag)?.id;
-    return indexers.filter((i) => i.enable && tag !== undefined && i.tags.includes(tag)).map((i) => ({ id: i.id, name: i.name, definitionName: i.definitionName }));
+    return indexers.filter((i) => i.enable && (/^ru(?:-|$)/i.test(i.language ?? "") || (tag !== undefined && i.tags.includes(tag)))).map((i) => ({ id: i.id, name: i.name, definitionName: i.definitionName }));
   });
 
 /** Поиск на RU-трекерах. Пустой запрос — свежие раздачи (для RSS). */

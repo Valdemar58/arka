@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { ComputerDesktopIcon } from "@heroicons/react/24/outline";
+import { ComputerDesktopIcon, MagnifyingGlassIcon, ArrowPathIcon } from "@heroicons/react/24/outline";
 import { api, useAnime } from "@/lib/client";
 import { TorrentSeriesSelection } from "./TorrentSeriesSelection";
 import { StorageConnectDialog } from "./StorageConnectDialog";
@@ -47,8 +47,13 @@ export function DesktopDownloads({ title, titleName = "", episodeCount, watchEpi
   const stageProgress=watchFile?phase==="download"?watchFile.downloaded/Math.max(1,watchFile.bytes):watchFile.prepareProgress:undefined;
   useEffect(()=>{onWatchStage?.({phase:device?.online?phase:"source",progress:stageProgress});},[phase,stageProgress,onWatchStage,watchEpisode,title,device?.online]);
   const [query, setQuery] = useState(titleName), [releases, setReleases] = useState<Release[]>([]), [warning, setWarning] = useState("");
+  const [editQuery, setEditQuery] = useState(false);
+  const autoSearch = useRef("");
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [message, setMessage] = useState("");
   const callInFlight = useRef(false);
+  const scope = `${title}:${device?.id}`;
+  const activeScope = useRef(scope);
+  activeScope.current = scope;
   const [pickedRelease, setPickedRelease] = useState<Release | null>(null);
   const [inspectCommand, setInspectCommand] = useState("");
   const [selectionHidden, setSelectionHidden] = useState(false);
@@ -65,9 +70,10 @@ export function DesktopDownloads({ title, titleName = "", episodeCount, watchEpi
   const call = async (action: string, body: Record<string, unknown> = {}) => {
     if (!device || callInFlight.current) return;
     callInFlight.current = true;
-    setBusy(true); setError(""); setMessage(action === "inspect" ? "Получаем список файлов раздачи…" : "");
+    setBusy(true); setError(""); if (action === "search") { setWarning(""); setReleases([]); } setMessage(action === "inspect" ? "Получаем список файлов раздачи…" : "");
     try {
-      const result = await api<{ releases?: Release[]; warning?: string; id?: string }>("/api/desktop/downloads", { method: "POST", json: { action, device: device.id,...(["start","inspect"].includes(action)&&selectedVolume?.targetId?{target:selectedVolume.targetId}:{}), ...body } });
+      const result = await api<{ releases?: Release[]; warning?: string; id?: string }>("/api/desktop/downloads", { method: "POST", json: { action, device: device.id,...(action === "search" ? { title } : {}),...(["start","inspect"].includes(action)&&selectedVolume?.targetId?{target:selectedVolume.targetId}:{}), ...body } });
+      if (activeScope.current !== scope) return false;
       if (action === "inspect") { setInspectCommand(result.id || ""); setSelectionHidden(false); }
       if (watchEpisode && (action === "start" || (action === "inspect" && !device.online))) setWatchRequested(true);
       if (action === "search") { setReleases(result.releases || []); setWarning(result.warning || (result.releases?.length ? "" : "Раздачи не найдены. Попробуйте другое название.")); }
@@ -75,6 +81,13 @@ export function DesktopDownloads({ title, titleName = "", episodeCount, watchEpi
       return true;
     } catch (e) { setError((e as Error).message); return false; } finally { callInFlight.current = false; setBusy(false); }
   };
+  useEffect(() => {
+    const key = `${title}:${device?.id}`;
+    if (!title || !titleName || !device || busy || autoSearch.current === key || watchFile?.prepareState === "ready") return;
+    autoSearch.current = key;
+    setEditQuery(false);
+    void call("search", { query: titleName, automatic: true });
+  }, [title, titleName, device?.id, busy]);
   const [activeTitle,setActiveTitle]=useState<number|null>(null);
   const allJobs=data.data?.jobs??[];
   const jobs=allJobs.filter(j=>(!title||j.title===title)&&(!selectedVolume?.targetId||!j.storageId||j.storageId===selectedVolume.targetId));
@@ -106,12 +119,13 @@ export function DesktopDownloads({ title, titleName = "", episodeCount, watchEpi
       {!compact&&!!data.data&&!hasVolumes&&<p className="text-xs text-gray-400">Для подключения дисков и переноса сезонов обновите desktop до 0.5.0-rc.8.</p>}
       {storage?.recoveryError&&<div role="alert" className="space-y-2 text-sm text-amber-300"><p>{storage.recoveryError}</p><Button size="sm" disabled={busy||!device.online} onClick={()=>void call("storage-recover")}>Повторить восстановление</Button></div>}
       {moving&&<div role="status" className="space-y-2 rounded-xl bg-gray-800/50 p-4"><p className="text-sm">Перенос на другой диск · {Math.round(moving.copied/Math.max(1,moving.total)*100)}%</p><progress value={moving.copied} max={Math.max(1,moving.total)} className="h-1.5 w-full accent-accent-400"/><p className="text-xs text-gray-400">{Math.round(moving.copied/1024**2)} из {Math.round(moving.total/1024**2)} МБ · копируем и проверяем файлы</p></div>}
-      {title && <div className="space-y-3"><form className="flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); void call("search", { query }); }}><input aria-label="Название раздачи" value={query} onChange={e => setQuery(e.target.value)} className="min-w-0 flex-1 rounded-lg bg-gray-800 px-3 py-2 ring-1 ring-gray-600" placeholder="Название раздачи" /><Button type="submit" disabled={busy || query.trim().length < 2}>{busy ? "Подождите…" : "Найти раздачи"}</Button></form>
+      {title && <div className="space-y-3"><div className="flex items-center justify-between gap-2"><p role="status" className="text-sm text-gray-300">{busy ? "Ищем раздачи…" : releases.length ? `Найдено: ${releases.length}` : "Поиск раздач"}</p><button type="button" onClick={() => setEditQuery(v => !v)} className="min-h-11 rounded-lg px-2 text-xs text-gray-400 hover:text-white focus-visible:outline-2 focus-visible:outline-accent-300">{editQuery ? "Скрыть запрос" : "Изменить запрос"}</button></div>
+        {editQuery ? <form className="flex items-center gap-2" onSubmit={e => { e.preventDefault(); void call("search", { query }); }}><input aria-label="Название раздачи" value={query} onChange={e => setQuery(e.target.value)} className="h-11 min-w-0 flex-1 rounded-lg bg-gray-800 px-3 text-sm ring-1 ring-gray-600 focus-visible:outline-2 focus-visible:outline-accent-300" placeholder="Название раздачи" /><button type="submit" aria-label="Найти раздачи" title="Найти раздачи" disabled={busy || query.trim().length < 2} className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-gray-700 text-gray-200 hover:bg-gray-600 focus-visible:outline-2 focus-visible:outline-accent-300 disabled:opacity-40">{busy ? <ArrowPathIcon className="h-5 w-5 animate-spin motion-reduce:animate-none"/> : <MagnifyingGlassIcon className="h-5 w-5"/>}</button></form> : <button type="button" disabled={busy} onClick={() => void call("search", { query: titleName, automatic: true })} className="flex min-h-11 items-center gap-2 rounded-lg text-sm text-gray-400 hover:text-white focus-visible:outline-2 focus-visible:outline-accent-300 disabled:opacity-40"><ArrowPathIcon className={`h-4 w-4 ${busy ? "animate-spin motion-reduce:animate-none" : ""}`}/>Повторить поиск</button>}
         {!device.online && <div><h3 className="text-sm font-medium">Какие серии скачать после подключения</h3>{!knownEpisodes && <p className="mt-2 text-sm text-gray-400">Количество серий пока неизвестно. Сначала подключите устройство, чтобы выбрать файлы раздачи.</p>}<div className="mt-2 flex flex-wrap gap-2">{Array.from({ length: Math.min(knownEpisodes, 500) }, (_, i) => i + 1).map(n => <button key={n} aria-pressed={offlineEpisodes.includes(n)} onClick={() => setOfflineEpisodes(v => v.includes(n) ? v.filter(e => e !== n) : [...v, n])} className={cx("min-h-11 min-w-11 rounded-lg px-2 text-sm", offlineEpisodes.includes(n) ? "tone-accent solid" : "bg-gray-800 hover:bg-gray-700")}>{n}</button>)}</div><p className="mt-2 text-xs text-gray-400">Номера будут сверены с файлами раздачи. Если соответствие неоднозначно, потребуется ваше уточнение.</p></div>}
         {warning && <p className="text-sm text-amber-300">{warning}</p>}
         {(selectingJob || (pickedRelease && (busy || pending.some(c => c.kind === "inspect")))) && <div ref={selectionPanel} className="min-w-0 space-y-3">
           <Button size="sm" variant="ghost" disabled={busy || pending.some(c => c.kind === "inspect")} onClick={() => { setSelectionHidden(true); setPickedRelease(null); setInspectCommand(""); }}>К списку раздач</Button>
-          {selectingJob ? <TorrentSeriesSelection key={selectingJob.id} job={selectingJob} busy={busy || !device.online || pending.some(c => c.kind === "start")} episodeCount={knownEpisodes || undefined} start={selections => void call("start", { job: selectingJob.id, selections })}/> : <p role="status" className="text-sm text-gray-300">Получаем список файлов «{pickedRelease?.title}»…</p>}
+          {selectingJob ? <TorrentSeriesSelection key={selectingJob.id} job={selectingJob} busy={busy || !device.online || pending.some(c => c.kind === "start")} episodeCount={knownEpisodes || undefined} preferredEpisode={watchEpisode} start={selections => void call("start", { job: selectingJob.id, selections })}/> : <p role="status" className="text-sm text-gray-300">Получаем список файлов «{pickedRelease?.title}»…</p>}
         </div>}
         {!selectingJob && !pending.some(c => c.kind === "inspect") && <div className="divide-y divide-gray-700/60">{releases.map(r => <div key={r.id} className="flex flex-wrap items-center gap-3 py-4"><div className="min-w-0 flex-1 basis-64"><h3 className="break-words text-sm font-medium">{r.title}</h3><p className="mt-1 text-xs text-gray-400">{size(r.size)} · раздают {r.seeders} · {r.indexer}</p></div><Button size="sm" disabled={busy || (!device.online && (!knownEpisodes || !offlineEpisodes.length))} onClick={async () => { setPickedRelease(r); setInspectCommand(""); setSelectionHidden(false); if (!await call("inspect", { release: r.id, title, titleName, ...(!device.online ? { episodes: offlineEpisodes } : {}) })) setPickedRelease(null); }}>{device.online ? "Выбрать серии" : "Поставить в очередь"}</Button></div>)}</div>}
       </div>}

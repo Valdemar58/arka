@@ -38,6 +38,22 @@ it("partial indexer failure remains usable; total failure is actionable", async 
   mocks.ru.mockRejectedValue(new Error("upstream"));
   await expect(desktopReleases("partial", "Title")).rejects.toThrow(/Индексаторы недоступны/);
 });
+it("tries title aliases automatically, deduplicates results and uses TV categories", async () => {
+  mocks.ru.mockClear(); mocks.orig.mockClear();
+  mocks.ru.mockResolvedValue([]);
+  mocks.orig.mockImplementation(async (q: string) => q === "Original title" ? [{ guid: "same", title: "Original title 01", size: 12, magnetUrl: magnet }] : []);
+  const result = await desktopReleases("aliases", "Русское название", ["Original title", "Original title"], false);
+  expect(result.releases).toHaveLength(1);
+  expect(mocks.orig).toHaveBeenCalledWith("Original title", false);
+  expect(mocks.ru).toHaveBeenCalledTimes(2);
+});
+it("does not claim to show results when partial failure returned no releases", async () => {
+  mocks.ru.mockRejectedValue(new Error("unavailable")); mocks.orig.mockResolvedValue([]);
+  const result = await desktopReleases("empty", "Title");
+  expect(result.releases).toEqual([]);
+  expect(result.warning).toContain("Раздачи не найдены");
+  expect(result.warning).not.toContain("Показаны");
+});
 it("rejects a download URL outside the configured indexer and expired handles", async () => {
   mocks.ru.mockResolvedValue([{ guid: "evil", title: "x", downloadUrl: "http://localhost/secret" }]);
   const result = await desktopReleases("a", "Title");
