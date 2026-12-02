@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownTrayIcon, ChevronLeftIcon, FolderIcon } from "@heroicons/react/24/outline";
 import { Button, cx } from "./ui";
 import { bytes, type DownloadJob } from "./DownloadInventory";
@@ -13,11 +13,31 @@ export function TorrentSeriesSelection({ job, busy, start, episodeCount, preferr
   const [selected, setSelected] = useState<number[]>(() => groups.find(g => g.id === initial)?.files.filter(f => !preferredEpisode || f.episode === preferredEpisode).map(f => f.index) ?? []);
   const [episodes, setEpisodes] = useState<Record<number, string>>(() => Object.fromEntries(job.files.map(f => [f.index, f.episode ? String(f.episode) : job.files.filter(f => f.video).length === 1 && episodeCount === 1 ? "1" : ""])));
   const [confirmed, setConfirmed] = useState(false);
+  const anchor = useRef<number | null>(null);
+  const drag = useRef<{ anchor: number; baseline: number[]; selecting: boolean } | null>(null);
+  const mouseHandled = useRef(false);
+  useEffect(() => {
+    const cancel = () => { drag.current = null; mouseHandled.current = false; };
+    window.addEventListener("blur", cancel);
+    return () => window.removeEventListener("blur", cancel);
+  }, []);
+  useEffect(() => { drag.current = null; mouseHandled.current = false; }, [busy]);
+  function range(to: number, from: number, baseline: number[], selecting = true) {
+    if (!group || busy) return;
+    const a = group.files.findIndex(f => f.index === from), b = group.files.findIndex(f => f.index === to);
+    if (a < 0 || b < 0) return;
+    const next = new Set(baseline);
+    for (const f of group.files.slice(Math.min(a, b), Math.max(a, b) + 1)) {
+      if (selecting) next.add(f.index); else next.delete(f.index);
+    }
+    setSelected(group.files.filter(f => next.has(f.index)).map(f => f.index));
+  }
   const selections = selected.map(index => ({ index, episode: Number(episodes[index]) }));
   const valid = validTorrentSelection(job.files, selections, episodeCount) && (!group?.kind || confirmed);
   function choose(id: string) {
     const next = groups.find(g => g.id === id);
     setGroupId(id); setConfirmed(false);
+    anchor.current = null; drag.current = null; mouseHandled.current = false;
     setSelected(next && !next.kind ? next.files.filter(f => !preferredEpisode || f.episode === preferredEpisode).map(f => f.index) : []);
   }
   return <section className="min-w-0 space-y-3" aria-label={`Выбор серий: ${job.releaseName}`}>
@@ -30,12 +50,39 @@ export function TorrentSeriesSelection({ job, busy, start, episodeCount, preferr
     </> : <>
       <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex min-w-0 items-center gap-2">{groups.length > 1 && <button aria-label="Выбрать другую группу" disabled={busy} onClick={() => choose("")} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-gray-400 hover:bg-gray-700 hover:text-white focus-visible:outline-2 focus-visible:outline-accent-300"><ChevronLeftIcon className="h-4 w-4"/></button>}<p className="min-w-0 break-words text-sm font-medium">{group.label}</p></div><div className="flex flex-wrap gap-1"><Button size="sm" variant="ghost" disabled={busy} onClick={() => setSelected([])}>Сбросить</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => setSelected(group.files.map(f => f.index))}>Отметить все</Button></div></div>
       {group.directory && <p className="break-all text-xs text-gray-400">{group.directory}</p>}
-      <div className="flex flex-wrap gap-2" aria-label="Серии выбранной группы">{group.files.map(f => <button key={f.index} disabled={busy} aria-label={`${f.name}, ${bytes(f.bytes)}`} aria-pressed={selected.includes(f.index)} title={`${f.relativePath || f.name}\n${bytes(f.bytes)}`} onClick={() => setSelected(v => v.includes(f.index) ? v.filter(i => i !== f.index) : [...v, f.index])} className={cx("min-h-11 min-w-11 rounded-lg px-3 text-sm tabular-nums focus-visible:outline-2 focus-visible:outline-accent-300 disabled:opacity-40", selected.includes(f.index) ? "tone-accent solid" : "bg-gray-700 text-gray-200 hover:bg-gray-600")}>{episodes[f.index] || "?"}</button>)}</div>
+      <div className="flex select-none flex-wrap gap-2" aria-label="Серии выбранной группы"
+        onPointerMove={e => {
+          if (!drag.current || e.pointerType !== "mouse") return;
+          if (!(e.buttons & 1)) { drag.current = null; return; }
+          const target = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-torrent-file]");
+          if (target && e.currentTarget.contains(target)) range(Number(target.dataset.torrentFile), drag.current.anchor, drag.current.baseline, drag.current.selecting);
+        }}
+        onPointerUp={e => { drag.current = null; if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); }}
+        onPointerCancel={() => { drag.current = null; mouseHandled.current = false; }}
+        onLostPointerCapture={() => { drag.current = null; }}>
+        {group.files.map(f => <button key={f.index} type="button" data-torrent-file={f.index} disabled={busy} aria-label={`${f.name}, ${bytes(f.bytes)}`} aria-pressed={selected.includes(f.index)} title={`${f.relativePath || f.name}\n${bytes(f.bytes)}`}
+          onPointerDown={e => {
+            mouseHandled.current = false;
+            if (e.pointerType !== "mouse" || e.button !== 0) return;
+            e.preventDefault(); e.currentTarget.focus(); mouseHandled.current = true;
+            const from = e.shiftKey && anchor.current !== null ? anchor.current : f.index;
+            drag.current = { anchor: from, baseline: [...selected], selecting: e.shiftKey || !selected.includes(f.index) };
+            anchor.current = from;
+            e.currentTarget.parentElement!.setPointerCapture(e.pointerId);
+            range(f.index, from, drag.current.baseline, drag.current.selecting);
+          }}
+          onClick={e => {
+            if (e.detail > 0 && mouseHandled.current) { mouseHandled.current = false; return; }
+            if (e.shiftKey && anchor.current !== null) range(f.index, anchor.current, selected);
+            else { anchor.current = f.index; setSelected(v => v.includes(f.index) ? v.filter(i => i !== f.index) : [...v, f.index]); }
+          }}
+          className={cx("min-h-11 min-w-11 rounded-lg px-3 text-sm tabular-nums focus-visible:outline-2 focus-visible:outline-accent-300 disabled:opacity-40", selected.includes(f.index) ? "tone-accent solid" : "bg-gray-700 text-gray-200 hover:bg-gray-600")}>{episodes[f.index] || "?"}</button>)}
+      </div>
       <p className="text-xs tabular-nums text-gray-400">Выбрано {selected.length} · {bytes(group.files.filter(f => selected.includes(f.index)).reduce((n, f) => n + f.bytes, 0))}{episodeCount ? ` · в тайтле ${episodeCount} серий` : ""}</p>
       {selected.length > 0 && <details open={!validTorrentSelection(job.files, selections, episodeCount)}><summary className="cursor-pointer rounded text-xs text-gray-300 focus-visible:outline-2 focus-visible:outline-accent-300">Проверить файлы и номера серий</summary><div className="mt-2 divide-y divide-gray-700/60">{group.files.filter(f => selected.includes(f.index)).map(f => <label key={f.index} className="flex min-w-0 items-center gap-3 py-2 text-xs"><span className="min-w-0 flex-1 break-all text-gray-300">{f.name}<span className="mt-1 block text-gray-400">{bytes(f.bytes)}</span></span><input aria-label={`Номер серии: ${f.name}`} disabled={busy} className="w-16 shrink-0 rounded-lg bg-gray-900 px-2 py-2 ring-1 ring-gray-600 focus-visible:outline-2 focus-visible:outline-accent-300" type="number" min={1} max={episodeCount || 10000} value={episodes[f.index] ?? ""} onChange={e => setEpisodes(v => ({ ...v, [f.index]: e.target.value }))}/></label>)}</div></details>}
       {selected.length > 0 && !validTorrentSelection(job.files, selections, episodeCount) && <p role="status" className="text-xs text-amber-300">Проверьте номера: они должны быть уникальными{episodeCount ? ` и от 1 до ${episodeCount}` : ""}. Неизвестные номера укажите вручную.</p>}
       {!!group.kind && <label className="flex items-start gap-2 text-xs text-gray-300"><input type="checkbox" checked={confirmed} disabled={busy} onChange={e => setConfirmed(e.target.checked)} className="mt-0.5 accent-accent-400"/><span>Это серии тайтла «{job.titleName}», а не отдельный выпуск или дополнительные материалы.</span></label>}
-      {preferredEpisode && <p className="text-xs leading-relaxed text-gray-400">Для просмотра достаточно выбрать текущую серию. Она станет доступна после загрузки и подготовки — ждать весь сезон не нужно.</p>}
+      {preferredEpisode && <p className="text-xs leading-relaxed text-gray-400">Скачаются и подготовятся только выбранные серии. Текущую можно смотреть после её подготовки — ждать остальные не нужно.</p>}
       <Button disabled={!valid || busy} variant="primary" className="w-full" onClick={() => start(selections)}><ArrowDownTrayIcon className="h-4 w-4 shrink-0"/>Скачать и подготовить</Button>
     </>}
   </section>;
