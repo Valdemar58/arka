@@ -88,6 +88,18 @@ export function DesktopDownloads({ title, titleName = "", episodeCount, watchEpi
     {id:"en",label:"EN",value:names?.english||""},
   ].filter(a=>a.value.length>=2);
   if(!aliases.length&&titleName.length>=2)aliases.push({id:"title",label:titleName,value:titleName});
+  const needsReleaseDetails=jobs.some(j=>j.state!=="cancelled"&&j.files.some(f=>f.selected)&&j.release?.seeders===undefined);
+  const releaseDetails=useQuery({
+    queryKey:["saved-release-details",device?.id,title],
+    enabled:Boolean(device&&title&&titleName.length>=2&&needsReleaseDetails),
+    staleTime:15*60_000,retry:false,
+    queryFn:()=>api<{releases:Release[]}>("/api/desktop/downloads",{method:"POST",json:{action:"search",device:device!.id,title,query:titleName,automatic:true}}),
+  });
+  const sourcedJobs=jobs.map(job=>{
+    if(job.release?.seeders!==undefined)return job;
+    const match=releaseDetails.data?.releases.find(r=>r.title===job.releaseName&&r.size===job.release?.size);
+    return match?{...job,release:match}:job;
+  });
   const [activeTitle,setActiveTitle]=useState<number|null>(null);
   const library=(data.data?.library??[]).filter(f=>!selectedVolume||jobs.some(j=>j.title===f.title)||selectedVolume.titles.some(t=>t.id===f.title));
   const canMove=(id:number)=>{
@@ -113,7 +125,7 @@ export function DesktopDownloads({ title, titleName = "", episodeCount, watchEpi
       {!compact&&!!data.data&&!hasVolumes&&<p className="text-xs text-gray-400">Для подключения дисков и переноса сезонов обновите desktop до 0.5.0-rc.8.</p>}
       {storage?.recoveryError&&<div role="alert" className="space-y-2 text-sm text-amber-300"><p>{storage.recoveryError}</p><Button size="sm" disabled={busy||!device.online} onClick={()=>void call("storage-recover")}>Повторить восстановление</Button></div>}
       {moving&&<div role="status" className="space-y-2 rounded-xl bg-gray-800/50 p-4"><p className="text-sm">Перенос на другой диск · {Math.round(moving.copied/Math.max(1,moving.total)*100)}%</p><progress value={moving.copied} max={Math.max(1,moving.total)} className="h-1.5 w-full accent-accent-400"/><p className="text-xs text-gray-400">{Math.round(moving.copied/1024**2)} из {Math.round(moving.total/1024**2)} МБ · копируем и проверяем файлы</p></div>}
-      {title&&data.data&&<ReleaseSource key={scope} jobs={jobs} commands={data.data.commands} aliases={aliases} title={title} titleName={titleName} knownEpisodes={knownEpisodes} episode={watchEpisode} ready={watchFile?.prepareState==="ready"}
+      {title&&data.data&&<ReleaseSource key={scope} jobs={sourcedJobs} commands={data.data.commands} aliases={aliases} title={title} titleName={titleName} knownEpisodes={knownEpisodes} episode={watchEpisode} ready={watchFile?.prepareState==="ready"}
         active={releaseId} onActive={id=>{setLocalRelease(id);try{if(id)localStorage.setItem(releaseKey,id);else localStorage.removeItem(releaseKey);}catch{}onRelease?.(device.id,id);}} onWatch={onReady?()=>onReady(device.id,releaseId):undefined}
         online={device.online} busy={busy} supported={supported} canExtend={canExtend} call={call}/>}
       {compact&&watchFile?.error&&<ErrorBox error={watchFile.error}/>}

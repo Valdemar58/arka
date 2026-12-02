@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, useAnime, useEpisodeStatus, useList, usePlot, useMe } from "@/lib/client";
+import { api, useAnime, useEpisodeStatus, useList, usePlot } from "@/lib/client";
 import { FORMAT_LABELS, label, STATUS_LABELS } from "@/lib/labels";
 import { playable, waitText, type EpisodeStatus } from "@/lib/playback";
 import type { PlayInfo } from "@/lib/player";
@@ -14,7 +14,6 @@ import { positionAt, type RoomView } from "@/lib/room";
 import { displayTitle } from "@/lib/schedule";
 import { useAlert } from "../Dialogs";
 import { EpisodePanels, WatchStep, WatchTabs, type WatchPhase } from "./WatchExperience";
-import { VoicesButton } from "../VoicesButton";
 import { EpisodeAlerts } from "../EpisodeAlerts";
 
 import { Img } from "../Img";
@@ -44,7 +43,6 @@ import type { DesktopDiagnostics } from "@/lib/desktop-transport";
 const SPOILERS_KEY = "episodes-show-all";
 
 export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: number }) {
-  const { data: me } = useMe();
   const [connectionMedia, setConnectionMedia] = useState<DesktopDiagnostics | null>(null);
   const [id, setId] = useState(initialId);
   useEffect(() => setId(initialId), [initialId]);
@@ -258,7 +256,6 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
             {inRoom ? <RoomDownloadSource data={rm.room?.groupId ? desktopSources.data : {selected:null,active:null,hosts:[]}} ep={ep} loading={!!rm.room?.groupId && desktopSources.isPending} error={!!rm.room?.groupId && desktopSources.isError} retry={()=>void desktopSources.refetch()} canControl={rm.canControl && !!rm.room?.groupId} manage={()=>{setSideTab("room");document.getElementById("watch-tools-room")?.focus();}}>
               {a && <DesktopDownloads compact title={id} titleName={name} episodeCount={a.episodes??undefined}/>}
             </RoomDownloadSource> : a && <DesktopDownloads compact title={id} titleName={name} episodeCount={a.episodes??undefined} watchEpisode={ep} onWatchStage={setDownloadStage} activeRelease={personalRelease??""} onRelease={(device,release)=>{const query=new URLSearchParams(params.toString());query.set("device",device);if(release){query.set("release",release);query.set("play","1");}else{query.delete("release");query.delete("play");}showEp(ep,query,true);}} onReady={(device,release)=>{const query=new URLSearchParams({device,play:"1"});if(release)query.set("release",release);showEp(ep,query,true);}} />}
-            {a && (me?.ru.stream || me?.ru.serverDownload) && <details><summary className="cursor-pointer py-3 text-sm text-gray-300">Серверная библиотека</summary><VoicesButton watchEpisode={ep} media={a} size="sm" onSubs={()=>controls.current?.reload()}/></details>}
             {a && <WatchSidebar media={a} mode="audio" info={player.info} sub={player.sub} subs={player.subs} signs={player.signs} signsState={player.signsState} controls={controls}/>}
           </div>
           <div hidden={sideTab!=="sub"} role="tabpanel" id="watch-tools-panel-sub" aria-labelledby="watch-tools-sub" className="watch-panel">{a&&<WatchSidebar media={a} mode="sub" info={player.info} sub={player.sub} subs={player.subs} signs={player.signs} signsState={player.signsState} controls={controls}/>}</div>

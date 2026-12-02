@@ -10,6 +10,10 @@ export type Release = ReleaseDetails & { id: string; title: string };
 export type DownloadAction = (action: string, body?: Record<string, unknown>, options?: {quiet?: boolean}) => Promise<{id?:string;releases?:Release[];warning?:string|null} | false | undefined>;
 type Command = {id:string;kind:string;state:string;result:{job?:string;bytes?:number;error?:string}};
 type Option = {id:string;label:string;value:string};
+type View =
+  | {mode:"saved"; selected?:string|null}
+  | {mode:"search"}
+  | {mode:"inspect"; command:string};
 
 const iconButton = "grid size-9 shrink-0 place-items-center rounded-lg text-gray-400 hover:bg-gray-700 hover:text-gray-100 focus-visible:outline-2 focus-visible:outline-accent-300 disabled:opacity-40";
 const languageNames: Record<string,string> = { RU:"Русский", JP:"Японский", EN:"Английский" };
@@ -65,7 +69,7 @@ function ReleaseCardText({name, release, expanded=false, footer}: {name:string;r
 }
 
 function Stats({size,seeders}: {size:string;seeders?:number}) {
-  return <><span>{size}</span>{seeders!==undefined&&<span>· {seeders} раздают</span>}</>;
+  return <><span>{size}</span><span>{seeders===undefined?"· Нет данных о раздающих":`· ${seeders} раздают`}</span></>;
 }
 
 function RemoveRelease({job,quote,busy,onClose,onRemove}: {job:DownloadJob;quote:Command|undefined;busy:boolean;onClose:()=>void;onRemove:()=>void}) {
@@ -89,9 +93,8 @@ export function ReleaseSource({jobs, commands, aliases, title, titleName, knownE
   jobs:DownloadJob[];commands:Command[];aliases:Option[];title:number;titleName:string;knownEpisodes:number;episode?:number;ready?:boolean;
   active:string;onActive:(id:string)=>void;onWatch?:()=>void;online:boolean;busy:boolean;supported:boolean;canExtend:boolean;call:DownloadAction;
 }) {
-  const [search,setSearch]=useState(false);
-  const [editing,setEditing]=useState<{command:string;title:string}|null>(null);
-  const [selectionCommand,setSelectionCommand]=useState("");
+  const [view,setView]=useState<View>({mode:"saved"});
+  const [selectionCommand,setSelectionCommand]=useState<{id:string;origin:View}|null>(null);
   const [removing,setRemoving]=useState<{job:DownloadJob;quote:string}|null>(null);
   const [custom,setCustom]=useState<Option[]>([]);
   const [enabledAliases,setEnabledAliases]=useState<string[]|null>(null);
@@ -106,13 +109,13 @@ export function ReleaseSource({jobs, commands, aliases, title, titleName, knownE
   const lastPrefetch=useRef("");
   const latestCall=useRef(call); latestCall.current=call;
   const saved=jobs.filter(j=>j.files.some(f=>f.selected)&&j.state!=="cancelled");
-  const activeJob=saved.find(j=>j.id===active);
-  const inspect=commands.find(c=>c.id===editing?.command);
+  const activeJob=view.mode==="saved"?saved.find(j=>j.id===(view.selected===undefined?active:view.selected)):undefined;
+  const inspect=commands.find(c=>view.mode==="inspect"&&c.id===view.command);
   const inspected=jobs.find(j=>j.id===inspect?.result.job);
-  const saving=commands.find(c=>c.id===selectionCommand);
+  const saving=commands.find(c=>c.id===selectionCommand?.id);
   const actionResult=commands.find(c=>c.id===actionCommand);
-  const edited=inspected??(!search?activeJob:undefined);
-  const showSearch=(!saved.length||search)&&!editing;
+  const edited=inspected??activeJob;
+  const showSearch=view.mode==="search"||(view.mode==="saved"&&!saved.length);
   const options=[...aliases,...custom];
   const selectedAliases=enabledAliases??aliases.map(a=>a.id);
   const query=JSON.stringify([...new Set(options.filter(o=>selectedAliases.includes(o.id)).map(o=>o.value))]);
@@ -134,16 +137,23 @@ export function ReleaseSource({jobs, commands, aliases, title, titleName, knownE
   },[showSearch,query,busy,retry]);
   useEffect(()=>{
     if(saving?.state!=="done")return;
+    if(selectionCommand?.origin!==view){setSelectionCommand(null);return;}
     const job=jobs.find(j=>j.id===saving.result.job);
     if(!job)return;
-    if(job.files.some(f=>f.selected)){onActive(job.id);setSearch(false);setEditing(null);}
-    else if(job.mapping?.length&&editing)onActive(job.id);
-    setSelectionCommand("");
-  },[saving?.state,jobs,onActive,saving?.result.job]);
+    if(view.mode==="inspect"&&job.files.some(f=>f.selected)){
+      setView({mode:"saved",selected:job.id});
+      if(active!==job.id)onActive(job.id);
+    }else if(view.mode==="inspect"&&job.mapping?.length&&active!==job.id)onActive(job.id);
+    setSelectionCommand(null);
+  },[saving?.state,jobs,onActive,saving?.result.job,selectionCommand,view,active]);
   useEffect(()=>{
     if(actionResult?.kind==="remove-release"&&actionResult.state==="done"&&actionResult.result.job===active)onActive("");
   },[actionResult?.kind,actionResult?.state,actionResult?.result.job,active,onActive]);
-  const toggleRelease=(id:string)=>{setEditing(null);setSearch(false);onActive(active===id?"":id);};
+  const toggleRelease=(id:string)=>{
+    const selected=activeJob?.id===id?null:id;
+    setView({mode:"saved",selected});
+    if((selected??"")!==active)onActive(selected??"");
+  };
   const shown=releases.filter(r=>!languages.length||r.audio?.some(l=>languages.includes(l)));
   const working=busy||saving?.state==="queued"||commands.some(c=>c.state==="queued"&&c.kind==="configure-release");
   const next=episode===undefined?undefined:activeJob?.mapping?.find(f=>f.episode===episode+1);
@@ -157,9 +167,10 @@ export function ReleaseSource({jobs, commands, aliases, title, titleName, knownE
     void latestCall.current("prefetch-release",{job:activeJob?.id,episode},{quiet:true});
   },[canPrefetch,activeJob?.id,episode,working,searching]);
   const chooseRelease=async(r:Release)=>{
-    if(online)setEditing({command:"",title:r.title});
+    const pending:View={mode:"inspect",command:""};
+    if(online)setView(pending);
     const result=await call("inspect",{release:r.id,title,titleName,...(!online?{episodes:offlineEpisodes}:{})},{quiet:online});
-    if(online)setEditing(result&&result.id?{command:result.id,title:r.title}:null);
+    if(online)setView(current=>current!==pending?current:result&&result.id?{mode:"inspect",command:result.id}:{mode:"search"});
   };
   const applyAction=async(action:string,job:string)=>{
     const result=await call(action,{job},{quiet:true});
@@ -171,17 +182,20 @@ export function ReleaseSource({jobs, commands, aliases, title, titleName, knownE
       const result=supported&&configuration
         ?await call("configure-release",{job:edited.id,...configuration},{quiet:true})
         :await call(edited.state==="selecting"?"start":"extend",{job:edited.id,selections},{quiet:true});
-      if(result&&result.id)setSelectionCommand(result.id);
+      if(result&&result.id)setSelectionCommand({id:result.id,origin:view});
     }} management={supported}/>;
   return <div className="min-w-0 space-y-3">
     {!!saved.length&&<section aria-label="Добавленные раздачи" className="space-y-2">
+      <div className="flex items-center justify-between gap-2 text-xs font-medium text-gray-400">
+        <h3>Добавленные</h3><span className="tabular-nums">{saved.length}</span>
+      </div>
       {saved.map(j=>{
-        const selected=j.id===active;
+        const selected=j.id===activeJob?.id;
         const paused=j.state==="paused"||j.state==="error";
         const downloading=j.files.some(f=>f.selected&&!f.libraryId&&f.downloaded<f.bytes);
-        return <div key={j.id} className={cx("min-w-0 rounded-xl bg-gray-800/55 ring-1",selected?"ring-accent-400/70":"ring-gray-700/65")}>
-          <div className="flex items-start gap-1 p-2.5">
-            <button type="button" aria-pressed={selected} onClick={()=>toggleRelease(j.id)} className="block min-w-0 flex-1 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-accent-300">
+        return <div key={j.id} className="min-w-0 border-b border-gray-700/60 pb-2 last:border-b-0">
+          <div className={cx("flex items-center gap-1 rounded-xl p-2.5",selected?"bg-accent-400/10 ring-1 ring-inset ring-accent-400/50":"hover:bg-gray-800/55")}>
+            <button type="button" aria-pressed={selected} aria-expanded={selected} onClick={()=>toggleRelease(j.id)} className="block min-w-0 flex-1 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-accent-300">
               <ReleaseCardText name={j.releaseName} release={j.release} footer={<Stats size={bytes(j.release?.size??j.files.reduce((n,f)=>n+f.bytes,0))} seeders={j.release?.seeders}/>}/>
             </button>
             <div className="-mr-1 flex items-center">
@@ -189,19 +203,22 @@ export function ReleaseSource({jobs, commands, aliases, title, titleName, knownE
               <button type="button" className={iconButton} disabled={working||!online||!supported} title={supported?"Удалить раздачу":"Обновите desktop, чтобы удалить раздачу"} aria-label="Удалить раздачу" onClick={async()=>{const result=await call("quote-release",{job:j.id},{quiet:true});if(result&&result.id)setRemoving({job:j,quote:result.id});}}><TrashIcon className="size-4"/></button>
             </div>
           </div>
-          {selected&&!editing&&!search&&editor&&<div className="border-t border-gray-700/70 p-2.5">{editor}{ready&&onWatch&&<Button size="sm" className="mt-2 w-full" onClick={onWatch}>Смотреть серию {episode}</Button>}</div>}
+          {selected&&editor&&<div className="px-2.5 pb-1 pt-2">{editor}{ready&&onWatch&&<Button size="sm" className="mt-2 w-full" onClick={onWatch}>Смотреть серию {episode}</Button>}</div>}
         </div>;
       })}
-      {!search&&!editing&&<button type="button" onClick={()=>setSearch(true)} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-2 text-sm text-gray-300 hover:bg-gray-800 focus-visible:outline-2 focus-visible:outline-accent-300"><PlusIcon className="size-4"/>Добавить раздачу</button>}
+      {view.mode==="saved"&&<button type="button" onClick={()=>setView({mode:"search"})} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-2 text-sm text-gray-300 hover:bg-gray-800 focus-visible:outline-2 focus-visible:outline-accent-300"><PlusIcon className="size-4"/>Добавить раздачу</button>}
     </section>}
-    {editing&&<div className="space-y-2">
-      <button type="button" disabled={working} className="min-h-9 rounded-md px-1 text-xs text-gray-300 hover:text-accent-300 focus-visible:outline-2 focus-visible:outline-accent-300" onClick={()=>setEditing(null)}>← К результатам</button>
+    {view.mode==="inspect"&&<div className="space-y-2">
+      <button type="button" disabled={working} className="min-h-9 rounded-md px-1 text-xs text-gray-300 hover:text-accent-300 focus-visible:outline-2 focus-visible:outline-accent-300" onClick={()=>setView({mode:"search"})}>← К результатам</button>
       {inspect?.state==="error"?<p role="alert" className="text-sm text-rose-300">{inspect.result.error}</p>:inspected?editor:<p role="status" className="text-sm text-gray-400">Получаем список файлов…</p>}
     </div>}
     {saving?.state==="error"&&<p role="alert" className="text-sm text-rose-300">{saving.result.error}</p>}
     {actionResult?.state==="error"&&<p role="alert" className="text-sm text-rose-300">{actionResult.result.error}</p>}
     {showSearch&&<>
-      {!!saved.length&&<button type="button" onClick={()=>setSearch(false)} className="min-h-9 rounded-md px-1 text-xs text-gray-300 hover:text-accent-300 focus-visible:outline-2 focus-visible:outline-accent-300">← К добавленным раздачам</button>}
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">Найти раздачу</h3>
+        {!!saved.length&&<Button size="sm" variant="ghost" onClick={()=>setView({mode:"saved",selected:null})}>Назад</Button>}
+      </div>
       <div className="@container">
         <div className="relative grid grid-cols-1 gap-2 @min-[23rem]:grid-cols-2">
           <Chips label="Озвучка" emptyLabel="Любая" options={Object.entries(languageNames).map(([id,value])=>({id,label:id,value}))} chosen={languages} onChange={setLanguages}/>

@@ -4,6 +4,7 @@ import { db, now } from "./db";
 import { ApiError } from "./route";
 import { hostRooms, grantsFor } from "./desktop";
 import { downloadContext } from "./download-context";
+import { savedReleaseDetails } from "./desktop-releases";
 
 type Command = { id: string; device_id: string; kind: string; payload: string; state: string; result: string; created_at: number };
 export function ownedDevice(user: number, device: string) {
@@ -50,7 +51,21 @@ export function deviceDownloads(user: number, device: string) {
   ownedDevice(user, device);
   const snapshot = db.prepare<[string], { snapshot: string; updated_at: number }>("SELECT snapshot,updated_at FROM desktop_download_state WHERE device_id=?").get(device);
   const value=JSON.parse(snapshot?.snapshot || "[]");
-  const jobs=Array.isArray(value)?value:value.jobs??[], library=Array.isArray(value)?[]:value.library??[];
+  const jobs=(Array.isArray(value)?value:value.jobs??[]).map((job:{
+    releaseName?:string;
+    release?:{audio?:string[];voices?:string[];size?:number;quality?:string|null;source?:string|null};
+    files?:{bytes?:number}[];
+  })=>{
+    if(typeof job?.releaseName!=="string"||!Array.isArray(job.files)||(job.release?.audio?.length&&job.release?.voices?.length))return job;
+    const detected=savedReleaseDetails(job.releaseName,job.release?.size??job.files.reduce((sum,f)=>sum+(Number(f?.bytes)||0),0));
+    return {...job,release:{
+      ...job.release,...detected,
+      audio: job.release?.audio?.length?job.release.audio:detected.audio,
+      voices: job.release?.voices?.length?job.release.voices:detected.voices,
+      quality: job.release?.quality??detected.quality,
+      source: job.release?.source??detected.source,
+    }};
+  }), library=Array.isArray(value)?[]:value.library??[];
   const titles=[...new Set<number>([...jobs,...library].map((j:{title:number})=>j.title).filter((id:number)=>Number.isSafeInteger(id)&&id>0))];
   return { jobs, storage:Array.isArray(value)?null:value.storage,library,capabilities:Array.isArray(value)?[]:value.capabilities,context:downloadContext(user,titles), updatedAt: snapshot?.updated_at ?? null, rooms: hostRooms(user), grants: grantsFor(device),
     commands: db.prepare<[string], Command>("SELECT id,kind,state,result,created_at FROM desktop_commands WHERE device_id=? ORDER BY created_at DESC,id DESC LIMIT 100").all(device).map(c => ({ id: c.id, kind: c.kind, state: c.state, result: JSON.parse(c.result) })) };

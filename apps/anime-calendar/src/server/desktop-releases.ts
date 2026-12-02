@@ -78,6 +78,10 @@ function describeRelease(title: string, episodeCount?: number | null) {
     reasons: [...score.matched, ...(audio.includes("RU") ? ["Русская озвучка указана"] : []), ...(complete ? ["Покрывает заявленные серии сезона"] : []), ...(["1080p", "720p"].includes(quality ?? "") ? [quality!] : [])],
   };
 }
+export function savedReleaseDetails(title: string, bytes: number) {
+  const { audio, voices, quality, source } = describeRelease(title);
+  return { audio, voices, quality, source, size:bytes };
+}
 function infoHash(release: ProwlarrRelease) {
   const valid = /^(?:[a-f0-9]{40}|[a-z2-7]{32})$/i;
   let hash = release.infoHash?.trim().toLowerCase();

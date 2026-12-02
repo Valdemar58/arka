@@ -8,7 +8,7 @@ import { useConfirm } from "./Dialogs";
 import { cx } from "./ui";
 
 export type DownloadFile={index:number;name:string;relativePath?:string;bytes:number;video:boolean;episode:number|null;selected:boolean;downloaded:number;libraryId?:string;preparedBytes?:number;inUse?:boolean;prepareState?:string;prepareProgress:number;error?:string};
-export type ReleaseDetails={size:number;seeders:number;indexer:string;audio?:string[];voices?:string[];quality?:string|null;source?:string|null};
+export type ReleaseDetails={size:number;seeders?:number;indexer?:string;audio?:string[];voices?:string[];quality?:string|null;source?:string|null};
 export type DownloadJob={id:string;title:number;titleName:string;releaseName:string;state:string;error?:string;files:DownloadFile[];speed:number;createdAt?:number;peers?:number;storageId?:string;release?:ReleaseDetails;mapping?:{index:number;episode:number}[];prefetch?:boolean};
 export type LibraryFile={id:string;title:number;titleName:string;ep:number;bytes:number;preparedBytes:number;state:string;progress:number;inUse:boolean};
 export type StorageVolume={id:string;targetId?:string;label:string;total:number;free:number;mediaBytes:number;online?:boolean;default?:boolean;folderName?:string;canDisconnect?:boolean;titles:{id:number;name:string;bytes:number}[]};
