@@ -17,8 +17,8 @@ const releaseSize = (value:number) => value >= 1024**3
   ? `${new Intl.NumberFormat("ru",{maximumFractionDigits:2}).format(value/1024**3)} ГБ`
   : bytes(value);
 
-function Chips({label, options, chosen, onChange, onCustom}: {
-  label:string; options:Option[]; chosen:string[]; onChange:(ids:string[])=>void; onCustom?:(name:string)=>void;
+function Chips({label, emptyLabel, options, chosen, onChange, onCustom}: {
+  label:string; emptyLabel:string; options:Option[]; chosen:string[]; onChange:(ids:string[])=>void; onCustom?:(name:string)=>void;
 }) {
   const details = useRef<HTMLDetailsElement>(null);
   const [custom,setCustom] = useState("");
@@ -29,16 +29,20 @@ function Chips({label, options, chosen, onChange, onCustom}: {
     document.addEventListener("pointerdown",closeOutside);
     return () => document.removeEventListener("pointerdown",closeOutside);
   }, []);
-  return <details ref={details} className="relative min-w-0" onKeyDown={e=>{if(e.key==="Escape"&&details.current?.open){e.stopPropagation();details.current.open=false;details.current.querySelector("summary")?.focus();}}}>
-    <summary className="flex min-h-10 cursor-pointer list-none flex-wrap items-center gap-1.5 rounded-lg bg-gray-800 px-2.5 py-1.5 text-xs focus-visible:outline-2 focus-visible:outline-accent-300 [&::-webkit-details-marker]:hidden">
-      <span className="text-gray-300">{label}</span>
-      {options.filter(o=>chosen.includes(o.id)).map(o=><span key={o.id} title={o.value} className="max-w-24 truncate rounded bg-accent-400/15 px-1.5 py-0.5 text-accent-300">{o.label}</span>)}
-      <ChevronDownIcon className="ml-auto size-3.5 text-gray-400" />
+  const selected = options.filter(o=>chosen.includes(o.id));
+  return <details ref={details} className="min-w-0" onKeyDown={e=>{if(e.key==="Escape"&&details.current?.open){e.stopPropagation();details.current.open=false;details.current.querySelector("summary")?.focus();}}}>
+    <summary className="grid min-h-14 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-lg bg-gray-800 px-2.5 py-2 text-xs hover:bg-gray-700 focus-visible:outline-2 focus-visible:outline-accent-300 [&::-webkit-details-marker]:hidden">
+      <span className="truncate text-gray-300">{label}</span>
+      <ChevronDownIcon aria-hidden="true" className="size-3.5 text-gray-400" />
+      <span className="col-span-2 flex min-w-0 items-center gap-1">
+        {selected.length?selected.slice(0,3).map(o=><span key={o.id} title={o.value} className="min-w-0 max-w-24 truncate rounded bg-accent-400/15 px-1.5 py-0.5 text-accent-300">{o.label}</span>):<span className="truncate text-gray-400">{emptyLabel}</span>}
+        {selected.length>3&&<span className="shrink-0 text-gray-400" title={selected.slice(3).map(o=>o.value).join(", ")}>+{selected.length-3}</span>}
+      </span>
     </summary>
     <div className="absolute inset-x-0 top-full z-30 mt-1 min-w-0 rounded-lg bg-gray-800 p-1.5 shadow-xl ring-1 ring-gray-700">
       <fieldset aria-label={label} className="max-h-52 overflow-auto">
         {options.map(o=><label key={o.id} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-xs hover:bg-gray-700">
-          <input type="checkbox" className="accent-accent-400" checked={chosen.includes(o.id)} onChange={()=>onChange(chosen.includes(o.id)?chosen.filter(id=>id!==o.id):[...chosen,o.id])} />
+          <input type="checkbox" className="shrink-0 accent-accent-400" checked={chosen.includes(o.id)} onChange={()=>onChange(chosen.includes(o.id)?chosen.filter(id=>id!==o.id):[...chosen,o.id])} />
           <span className="min-w-0 break-words">{o.label!==o.value&&<><span className="mr-1 font-medium text-accent-300">{o.label}</span>{" "}</>}{o.value}</span>
         </label>)}
       </fieldset>
@@ -198,9 +202,11 @@ export function ReleaseSource({jobs, commands, aliases, title, titleName, knownE
     {actionResult?.state==="error"&&<p role="alert" className="text-sm text-rose-300">{actionResult.result.error}</p>}
     {showSearch&&<>
       {!!saved.length&&<button type="button" onClick={()=>setSearch(false)} className="min-h-9 rounded-md px-1 text-xs text-gray-300 hover:text-accent-300 focus-visible:outline-2 focus-visible:outline-accent-300">← К добавленным раздачам</button>}
-      <div className="grid items-start gap-2 sm:grid-cols-2">
-        <Chips label="Озвучка" options={Object.entries(languageNames).map(([id,value])=>({id,label:id,value}))} chosen={languages} onChange={setLanguages}/>
-        <Chips label="Названия для поиска" options={options} chosen={selectedAliases} onChange={setEnabledAliases} onCustom={value=>{const match=options.find(o=>o.value.toLowerCase()===value.toLowerCase());const id=match?.id??value;if(!match)setCustom(items=>[...items,{id,label:value,value}]);setEnabledAliases([...new Set([...selectedAliases,id])]);}}/>
+      <div className="@container">
+        <div className="relative grid grid-cols-1 gap-2 @min-[23rem]:grid-cols-2">
+          <Chips label="Озвучка" emptyLabel="Любая" options={Object.entries(languageNames).map(([id,value])=>({id,label:id,value}))} chosen={languages} onChange={setLanguages}/>
+          <Chips label="Названия для поиска" emptyLabel="Выберите название" options={options} chosen={selectedAliases} onChange={setEnabledAliases} onCustom={value=>{const match=options.find(o=>o.value.toLowerCase()===value.toLowerCase());const id=match?.id??value;if(!match)setCustom(items=>[...items,{id,label:value,value}]);setEnabledAliases([...new Set([...selectedAliases,id])]);}}/>
+        </div>
       </div>
       {searching?<p role="status" className="text-xs text-gray-400">Ищем раздачи…</p>:warning?<p role="status" className="text-xs text-gray-400">{warning} <button type="button" className="underline hover:text-gray-100" onClick={()=>{lastSearch.current="";setRetry(x=>x+1);}}>Повторить</button></p>:null}
       {!searching&&releases.length>0&&!shown.length&&<p className="text-xs text-gray-400">Нет раздач с выбранной озвучкой.</p>}
