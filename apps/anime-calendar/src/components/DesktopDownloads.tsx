@@ -66,7 +66,7 @@ export function DesktopDownloads({ title, titleName = "", episodeCount, watchEpi
       setWatchRequested(false); onReady?.(device.id);
     }
   }, [watchRequested, device, data.data, title, watchEpisode, onReady]);
-  useEffect(() => { setQuery(titleName); setReleases([]); }, [titleName, device?.id]);
+  useEffect(() => { setQuery(titleName); setReleases([]); setWarning(""); setError(""); }, [titleName, device?.id]);
   const call = async (action: string, body: Record<string, unknown> = {}) => {
     if (!device || callInFlight.current) return;
     callInFlight.current = true;
@@ -79,7 +79,7 @@ export function DesktopDownloads({ title, titleName = "", episodeCount, watchEpi
       if (action === "search") { setReleases(result.releases || []); setWarning(result.warning || (result.releases?.length ? "" : "Раздачи не найдены. Попробуйте другое название.")); }
       else { setMessage(action === "grant" ? "Доступ комнаты обновлён." : device.online ? "Задание передано устройству. Прогресс появится ниже." : "Задание сохранено. Оно начнётся, когда приложение на компьютере подключится."); await data.refetch(); }
       return true;
-    } catch (e) { setError((e as Error).message); return false; } finally { callInFlight.current = false; setBusy(false); }
+    } catch (e) { if (activeScope.current === scope) setError((e as Error).message); return false; } finally { callInFlight.current = false; setBusy(false); }
   };
   useEffect(() => {
     const key = `${title}:${device?.id}`;
