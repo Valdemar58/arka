@@ -21,7 +21,7 @@ export class RemoteDownloads {
       try{this.storage=await storageSnapshot(this.downloads,this.folder(),this.options.locations?.locations.map(l=>({...l,default:l.id===this.options.locations.defaultId,online:!l.volumeId||volumeFor(l.folder,this.options.locations.detected)?.id===l.volumeId})));}catch{this.storage={error:"Не удалось прочитать место на диске",volumes:[]};}
       if(this.options.locations)for(const volume of this.storage.volumes)if(volume.targetId)volume.canDisconnect=await this.options.locations.canDisconnect(volume.targetId);
     }
-    return {jobs:this.snapshot(),storage:{...this.storage,available:await this.options.locations?.available(),scanError:this.options.locations?.scanError,move:this.options.locations?.progress,recoveryError:this.options.locations?.recoveryError},capabilities:["episode-delete-v1","episode-prepare-v1",...(this.options.locations?["storage-volumes-v1","storage-discovery-v1"]:[])],library:this.downloads.library.files.map(f=>({id:f.id,title:f.title,titleName:f.titleName||`Тайтл ${f.title}`,ep:f.ep,bytes:f.bytes,preparedBytes:f.preparedBytes||0,state:f.state,progress:f.progress||0,inUse:!!this.downloads.options.isInUse?.(f.id)}))};
+    return {jobs:this.snapshot(),storage:{...this.storage,available:await this.options.locations?.available(),scanError:this.options.locations?.scanError,move:this.options.locations?.progress,recoveryError:this.options.locations?.recoveryError},capabilities:["episode-delete-v1","episode-prepare-v1","extend-download-v1",...(this.options.locations?["storage-volumes-v1","storage-discovery-v1"]:[])],library:this.downloads.library.files.map(f=>({id:f.id,title:f.title,titleName:f.titleName||`Тайтл ${f.title}`,ep:f.ep,bytes:f.bytes,preparedBytes:f.preparedBytes||0,state:f.state,progress:f.progress||0,inUse:!!this.downloads.options.isInUse?.(f.id)}))};
   }
   async execute(c) {
     const p = c.payload, d = this.downloads;
@@ -73,7 +73,8 @@ export class RemoteDownloads {
       if (j.state === "selecting") {if(this.options.locations)j.storageId=p.target||this.options.locations.defaultId;await d.start(j.id,p.selections,this.options.locations?await this.options.locations.checkedRoot(p.target):this.folder(),true);}
       // A start may have persisted selections before the process stopped.
       else if (j.state === "paused" && j.folder) await d.resume(j.id);
-    } else if (c.kind === "pause") { if (j.state !== "paused" && j.state !== "cancelled") await d.pause(j.id); }
+    } else if (c.kind === "extend") { await d.extend(j.id, p.selections); }
+    else if (c.kind === "pause") { if (j.state !== "paused" && j.state !== "cancelled") await d.pause(j.id); }
     else if (c.kind === "resume") { if (["paused", "error"].includes(j.state)) await d.resume(j.id); }
     else if (c.kind === "cancel") { if (j.state !== "cancelled") await d.cancel(j.id); }
     else throw new Error("Неизвестное действие очереди");

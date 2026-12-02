@@ -8,9 +8,19 @@ import { identifyFile } from "./file-identity.mjs";
 import { atomicWrite } from "./atomic-file.mjs";
 
 export function episodeGuess(name) {
-  const base = path.basename(name).replace(/\.[^.]+$/, "");
-  const match = base.match(/(?:S\d{1,2}E|\bEP?\s*)(\d{1,3})(?!\d)/i) || base.match(/(?:^|\s-\s|\[)(\d{1,3})(?:\]|\s|$)/);
-  return match && Number(match[1]) > 0 ? Number(match[1]) : null;
+  const base = name.replaceAll("\\", "/").split("/").at(-1).replace(/\.[^.]+$/, "");
+  const extra = /(?:^|[\s._()[\]-])(?:S\d{1,2})?(?:NCOP|NCED|OP|ED|OAD|OVA|SP|SPECIAL|PV|CM|SAMPLE)(?=$|[\s._()[\]\d-])/i;
+  if (extra.test(base)) return null;
+  const explicit = base.match(/(?:^|[\s._()[\]-])(?:S\d{1,2}[ ._-]*E|EP?(?:ISODE)?[ ._-]*|СЕРИЯ[ ._-]*)(\d{1,4})(?:v\d+)?(?=$|[\s._()[\]-])/iu);
+  if (explicit) return Number(explicit[1]) || null;
+  const untagged = base
+    .replace(/^\[[^\]]+\][ ._-]*/, "")
+    .replace(/\[([^\]]*)\]/g, (_, tag) => /^\d{1,3}(?:v\d+)?$/i.test(tag) ? `[${tag}]` : " ")
+    .replace(/(?:^|[\s._(])(?:2160|1080|720|576|480)p\b.*$/i, "")
+    .trim();
+  const match = untagged.match(/(?:^|\s[-–]\s|\[)(\d{1,3})(?:v\d+)?(?!\.\d)(?=$|[\s._()[\]])/i)
+    ?? untagged.match(/(?:^|[\s._])(0\d{1,2})(?:v\d+)?[\s._-]*$/i);
+  return Number(match?.[1]) || null;
 }
 export async function inspectTorrent(bytes) {
   if (!bytes.length || bytes.length > 8 * 1024 * 1024) throw new Error("Некорректный размер torrent-файла");
@@ -33,7 +43,7 @@ export class Downloads {
     this.directory = directory; this.library = library; this.prepare = prepare;
     this.jobs = []; this.active = new Map(); this.writes = Promise.resolve(); this.busy = false; this.closed = false;
     this.operations = Promise.resolve();
-    for (const name of ["inspect", "start", "resume", "pause", "cancel", "forget", "removeEpisode", "removeLibrary", "close"]) {
+    for (const name of ["inspect", "start", "extend", "resume", "pause", "cancel", "forget", "removeEpisode", "removeLibrary", "close"]) {
       const operation = this[name].bind(this);
       this[name] = (...args) => this.serial(() => operation(...args));
     }
@@ -49,6 +59,9 @@ export class Downloads {
   async load() {
     await mkdir(this.directory, { recursive: true });
     try { this.jobs = JSON.parse(await readFile(path.join(this.directory, "downloads.json"), "utf8")); } catch (e) { if (e.code !== "ENOENT") throw e; }
+    for (const job of this.jobs) for (const file of job.files) {
+      if (file.video && file.episode == null) file.episode = episodeGuess(file.name);
+    }
     // Resume is explicit after a process restart; partial files are verified on resume.
     for (const j of this.jobs) if (["downloading", "verifying", "preparing"].includes(j.state)) j.state = "paused";
     this.timer = setInterval(() => void this.tick().catch(() => {}), 700); this.timer.unref();
@@ -117,6 +130,32 @@ export class Downloads {
     j.state = "paused"; await this.save(); await this._resume(id);
   }
   async resume(id) { return this._resume(id); }
+  async extend(id, selections) {
+    const job = this.get(id);
+    if (!job.folder || job.removing || ["selecting", "cancelled"].includes(job.state)) throw new Error("Эту раздачу нельзя дополнить");
+    const byIndex = new Map(job.selected.map(file => [file.index, file]));
+    const occupied = new Set(job.selected.map(file => file.episode));
+    const additions = [];
+    for (const { index, episode } of selections) {
+      if (!Number.isSafeInteger(index) || !job.files[index]?.video || !Number.isSafeInteger(episode) || episode < 1 || episode > 10000) throw new Error("Проверьте номера и файлы серий");
+      if (byIndex.get(index)?.episode === episode) continue;
+      if (byIndex.has(index) || occupied.has(episode)) throw new Error("Серия уже связана с другим файлом");
+      const file = { index, episode, downloaded: 0 };
+      additions.push(file); byIndex.set(index, file); occupied.add(episode);
+    }
+    if (!additions.length) return;
+    if (byIndex.size > 500) throw new Error("Выберите до 500 серий");
+    await this.options.validateFolder?.(job.folder, job.storageId);
+    const disk = await statfs(job.folder);
+    const needed = [...byIndex.values()].reduce((sum, file) => sum + Math.max(0, job.files[file.index].bytes - (file.downloaded || 0)), 0);
+    if (disk.bavail * disk.bsize < needed + 256 * 1024 * 1024) throw new Error("Недостаточно места для выбранных серий");
+    if (!this.active.has(id) && this.active.size >= 2) throw new Error("Уже скачиваются две раздачи. Приостановите одну из них.");
+    await this.detach(job);
+    job.selected.push(...additions);
+    job.state = "paused";
+    await this.save();
+    await this._resume(id);
+  }
   async _resume(id) {
     const j = this.get(id);
     if(j.folder)await this.options.validateFolder?.(j.folder,j.storageId);

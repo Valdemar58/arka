@@ -4,7 +4,7 @@ const extra = /(?:^|[\s._\-\[\]()/])(?:S\d{1,2})?(NCOP|NCED|OP|ED|OADS?|OVAS?|SP
 const seasonPattern = /(?:^|[\s._\-\[\]()])(?:S(?:EASON)?\s*0*(\d{1,2})(?=E\d|OAD|OVA|SP|\b|[._-])|(?:СЕЗОН)\s*0*(\d{1,2}))|(?:^|[\s._\-])(\d{1,2})[\s._-]*СЕЗОН\b/i;
 function seasonOf(value: string) { const m = value.match(seasonPattern); return m ? Number(m[1] ?? m[2] ?? m[3]) : null; }
 function titlePrefix(name: string) {
-  return name.replace(/\.[^.]+$/, "").split(/(?:S\d{1,2}(?:E\d|OAD|OVA|SP)|\bEP?\s*\d|\s-\s\d|\[\d{1,3}\]|^\d{1,3}(?:\b|_)|\b(?:NCOP|NCED|OP|ED|OAD|OVA|SP|SPECIALS?|EXTRAS?|PV|CM)\s*\d*)/i)[0]
+  return name.replace(/\.[^.]+$/, "").replace(/^\[[^\]]+\]\s*/, "").split(/(?:S\d{1,2}(?:E\d|OAD|OVA|SP)|\bEP?(?:ISODE)?[ ._-]*\d|\s-\s\d|\[\d{1,3}\]|^\d{1,3}(?:\b|_)|[ ._]0\d{1,2}(?:v\d+)?(?=[ ._]*(?:\d{3,4}p\b|$))|\b(?:NCOP|NCED|OP|ED|OAD|OVA|SP|SPECIALS?|EXTRAS?|PV|CM)\s*\d*)/i)[0]
     .replace(/\[[^\]]*\]/g, "").replace(/[._-]+/g, " ").trim();
 }
 /** Conservative presentation groups, never a claim that a folder belongs to an AniList title. */

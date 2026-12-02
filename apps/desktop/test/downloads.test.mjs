@@ -5,12 +5,25 @@ import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebTorrent from "webtorrent";
-import { Downloads, inspectTorrent } from "../src/downloads.mjs";
+import { Downloads, episodeGuess, inspectTorrent } from "../src/downloads.mjs";
 import { Library } from "../src/library.mjs";
 import { resolveMagnet } from "../src/magnet.mjs";
 import { storageSnapshot } from "../src/storage.mjs";
 
 const options = { dht: false, tracker: false, lsd: false, utp: false, natUpnp: false, natPmp: false };
+test("recognizes episodic filenames without assigning OP, OAD or quality labels to episodes", () => {
+  for (const [file, episode] of [
+    ["[Group] Show - 01v2 (1080p).mkv", 1],
+    ["Show.02.1080p.mkv", 2],
+    ["Season 1\\03_Title.mkv", 3],
+    ["Show Episode 04.mkv", 4],
+    ["Show S02E05.mkv", 5],
+    ["Show S01OAD01.mkv", null],
+    ["Show NCOP 01.mkv", null],
+    ["Show 1080p.mkv", null],
+    ["Show 2022.mkv", null],
+  ]) assert.equal(episodeGuess(file), episode, file);
+});
 test("successful preparation clears a persisted import failure without masking an unprepared episode", async () => {
   const dir = await mkdtemp(join(tmpdir(), "download-recovery-"));
   const library = { files: [{ id: "one", state: "ready" }, { id: "two", state: "imported" }] };
@@ -63,6 +76,19 @@ for (const source of ["torrent", "magnet"]) test(`${source}: selected episodes d
     // The ready state is assigned before the periodic tick finishes persisting it.
     // Wait for that operation before simulating a separate manual retry.
     await manager.operations;
+    if (source === "torrent") {
+      const originalIds = library.files.map(f => f.id);
+      const folder = manager.get(job.id).folder;
+      await manager.extend(job.id, [{ index: 1, episode: 2 }]);
+      manager.active.get(job.id).addPeer(`127.0.0.1:${seed.torrentPort}`);
+      await until(() => manager.get(job.id).state === "ready");
+      await manager.operations;
+      assert.deepEqual(library.files.map(f => f.ep).sort(), [1, 2, 3]);
+      assert(originalIds.every(id => library.files.some(f => f.id === id)));
+      assert.equal(manager.get(job.id).folder, folder);
+      await manager.extend(job.id, [{ index: 1, episode: 2 }]);
+      assert.equal(manager.get(job.id).selected.length, 3);
+    }
     const failedImport = manager.get(job.id).selected[0];
     delete failedImport.libraryId;
     failedImport.error = "EPERM while saving import";
@@ -74,13 +100,13 @@ for (const source of ["torrent", "magnet"]) test(`${source}: selected episodes d
     await manager.operations;
     assert(failedImport.libraryId);
     assert.equal(failedImport.error, undefined);
-    assert.equal(library.files.length, 2);
+    assert.equal(library.files.length, source === "torrent" ? 3 : 2);
     manager.get(job.id).state = "error";
     manager.get(job.id).error = "Preparation was retried manually";
     await manager.tick();
     assert.equal(manager.get(job.id).state, "ready");
     assert.equal(manager.get(job.id).error, undefined);
-    const excluded = manager.snapshot()[0].files[1]; assert.equal(excluded.selected, false);
+    const additional = manager.snapshot()[0].files[1]; assert.equal(additional.selected, source === "torrent");
     await manager.close(); manager = new Downloads(join(dir, "state"), library, prepare, options); await manager.load();
     assert.equal(manager.get(job.id).state, "ready");
     const stored=await storageSnapshot(manager,join(dir,"target"));
@@ -97,7 +123,7 @@ for (const source of ["torrent", "magnet"]) test(`${source}: selected episodes d
     assert.equal(manager.snapshot()[0].files[0].selected,false);
     assert.equal(manager.snapshot()[0].files[2].selected,true);
     await manager.cancel(job.id); await manager.forget(job.id);
-    assert.deepEqual(await readFile(library.files[0].path), contents[2]);
+    assert.deepEqual(await readFile(kept.path), contents[2]);
     assert.deepEqual(await readFile(paths[0]), contents[0]);
   } finally { await manager?.close(); await new Promise(r => seed.destroy(r)); await rm(dir, { recursive: true, force: true }); }
 });

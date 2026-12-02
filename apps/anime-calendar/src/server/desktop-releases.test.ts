@@ -44,8 +44,17 @@ it("tries title aliases automatically, deduplicates results and uses TV categori
   mocks.orig.mockImplementation(async (q: string) => q === "Original title" ? [{ guid: "same", title: "Original title 01", size: 12, magnetUrl: magnet }] : []);
   const result = await desktopReleases("aliases", "Русское название", ["Original title", "Original title"], false);
   expect(result.releases).toHaveLength(1);
+  expect(result.queries).toEqual(["Русское название", "Original title"]);
   expect(mocks.orig).toHaveBeenCalledWith("Original title", false, 10_000);
   expect(mocks.ru).toHaveBeenCalledTimes(2);
+});
+it("ranks available releases with explicit audio and keeps subtitle language separate", async () => {
+  mocks.ru.mockResolvedValue([
+    { guid: "subs", title: "Русское название · RUS Subs · 1080p", seeders: 90, magnetUrl: magnet },
+    { guid: "dub", title: "Show · Russian Dub · 1080p", seeders: 8, magnetUrl: magnet },
+  ]);
+  const { releases } = await desktopReleases("ranked", "Title");
+  expect(releases.map(r => [r.audio, r.subtitles])).toEqual([[["RU"], []], [[], ["RU"]]]);
 });
 it("keeps season packs and excludes explicit other seasons, movies, extras and absolute later episodes", () => {
   const target = { season: 1, episodes: 24, format: "TV" };
