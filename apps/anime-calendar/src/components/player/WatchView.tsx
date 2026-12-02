@@ -1,5 +1,6 @@
 "use client";
 import { DesktopDownloads } from "../DesktopDownloads";
+import { usePlayerScrollSnap } from "./usePlayerScrollSnap";
 import type { DownloadJob, LibraryFile } from "../DownloadInventory";
 import { CheckIcon, EyeIcon, EyeSlashIcon, ChevronLeftIcon, ChevronRightIcon, LockClosedIcon } from "@heroicons/react/24/outline";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -55,6 +56,7 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
   const [autoPlay, setAutoPlay] = useState(params.get("play") === "1");
   useEffect(() => setEp(initialEp), [initialEp]);
   const stage = useRef<HTMLDivElement>(null);
+  usePlayerScrollSnap(stage);
   const showEp = useCallback((n: number, query: URLSearchParams, replace = false) => {
     setEp(n);
     setAutoPlay(query.get("play") === "1");

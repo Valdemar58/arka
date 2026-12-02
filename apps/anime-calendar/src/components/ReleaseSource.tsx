@@ -99,6 +99,7 @@ export function ReleaseSource({jobs, commands, aliases, title, titleName, knownE
   const [custom,setCustom]=useState<Option[]>([]);
   const [enabledAliases,setEnabledAliases]=useState<string[]|null>(null);
   const [languages,setLanguages]=useState<string[]>([]);
+  const [includeUnseeded,setIncludeUnseeded]=useState(false);
   const [releases,setReleases]=useState<Release[]>([]);
   const [warning,setWarning]=useState("");
   const [searching,setSearching]=useState(false);
@@ -154,7 +155,9 @@ export function ReleaseSource({jobs, commands, aliases, title, titleName, knownE
     setView({mode:"saved",selected});
     if((selected??"")!==active)onActive(selected??"");
   };
-  const shown=releases.filter(r=>!languages.length||r.audio?.some(l=>languages.includes(l)));
+  const matching=releases.filter(r=>!languages.length||r.audio?.some(l=>languages.includes(l)));
+  const unseeded=matching.filter(r=>r.seeders===0).length;
+  const shown=includeUnseeded?matching:matching.filter(r=>r.seeders!==0);
   const working=busy||saving?.state==="queued"||commands.some(c=>c.state==="queued"&&c.kind==="configure-release");
   const next=episode===undefined?undefined:activeJob?.mapping?.find(f=>f.episode===episode+1);
   const canPrefetch=Boolean(supported&&online&&ready&&activeJob?.prefetch&&next&&(!knownEpisodes||next.episode<=knownEpisodes)&&
@@ -226,7 +229,11 @@ export function ReleaseSource({jobs, commands, aliases, title, titleName, knownE
         </div>
       </div>
       {searching?<p role="status" className="text-xs text-gray-400">Ищем раздачи…</p>:warning?<p role="status" className="text-xs text-gray-400">{warning} <button type="button" className="underline hover:text-gray-100" onClick={()=>{lastSearch.current="";setRetry(x=>x+1);}}>Повторить</button></p>:null}
-      {!searching&&releases.length>0&&!shown.length&&<p className="text-xs text-gray-400">Нет раздач с выбранной озвучкой.</p>}
+      {!searching&&unseeded>0&&<label className="flex min-h-9 w-fit cursor-pointer items-center gap-2 text-xs text-gray-300">
+        <input type="checkbox" checked={includeUnseeded} onChange={e=>setIncludeUnseeded(e.target.checked)} className="accent-accent-400"/>
+        Показать без раздающих ({unseeded})
+      </label>}
+      {!searching&&releases.length>0&&!shown.length&&<p className="text-xs text-gray-400">{matching.length?"Нет раздач с активными раздающими.":"Нет раздач с выбранной озвучкой."}</p>}
       {!online&&(knownEpisodes?<div className="space-y-2"><p className="text-xs text-gray-300">Серии для загрузки после подключения</p><div className="flex flex-wrap gap-1">{Array.from({length:Math.min(knownEpisodes,500)},(_,i)=>i+1).map(n=><button key={n} type="button" aria-pressed={offlineEpisodes.includes(n)} className="size-9 rounded-lg bg-gray-900 text-xs aria-pressed:ring-1 aria-pressed:ring-accent-300" onClick={()=>setOfflineEpisodes(old=>old.includes(n)?old.filter(x=>x!==n):[...old,n])}>{n}</button>)}</div></div>:<p className="text-xs text-gray-400">Подключите компьютер для выбора файлов раздачи.</p>)}
       <div role="region" aria-label="Найденные раздачи" tabIndex={0} className="max-h-[min(60dvh,36rem)] space-y-2 overflow-auto overscroll-contain p-px focus-visible:outline-2 focus-visible:outline-accent-300">
         {shown.map(r=><button type="button" key={r.id} disabled={working||(!online&&!offlineEpisodes.length)} onClick={()=>void chooseRelease(r)} className="block w-full min-w-0 rounded-xl bg-gray-800/55 p-2.5 text-left ring-1 ring-gray-700/65 hover:bg-gray-800 focus-visible:outline-2 focus-visible:outline-accent-300 disabled:opacity-60">
