@@ -11,6 +11,8 @@ export function episodeGuess(name) {
   const base = name.replaceAll("\\", "/").split("/").at(-1).replace(/\.[^.]+$/, "");
   const extra = /(?:^|[\s._()[\]-])(?:S\d{1,2})?(?:NCOP|NCED|OP|ED|OAD|OVA|SP|SPECIAL|PV|CM|SAMPLE)(?=$|[\s._()[\]\d-])/i;
   if (extra.test(base)) return null;
+  const numbered = base.match(/^(\d{1,3})\.\s+\p{L}/u);
+  if (numbered) return Number(numbered[1]) || null;
   const explicit = base.match(/(?:^|[\s._()[\]-])(?:S\d{1,2}[ ._-]*E|EP?(?:ISODE)?[ ._-]*|СЕРИЯ[ ._-]*)(\d{1,4})(?:v\d+)?(?=$|[\s._()[\]-])/iu);
   if (explicit) return Number(explicit[1]) || null;
   const untagged = base

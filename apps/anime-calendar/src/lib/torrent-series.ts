@@ -3,6 +3,10 @@ export type TorrentGroup<T extends TorrentVideo = TorrentVideo> = { id: string; 
 const extra = /(?:^|[\s._\-\[\]()/])(?:S\d{1,2})?(NCOP|NCED|OP|ED|OADS?|OVAS?|SP|SPECIALS?|EXTRAS?|TRAILERS?|PV|CM|SAMPLE|ОПЕНИНГ|ЭНДИНГ|ТРЕЙЛЕР|СПЕШЛ)(?=$|[\s._\-\[\]()/\d])/i;
 const seasonPattern = /(?:^|[\s._\-\[\]()])(?:S(?:EASON)?\s*0*(\d{1,2})(?=E\d|OAD|OVA|SP|\b|[._-])|(?:СЕЗОН)\s*0*(\d{1,2}))|(?:^|[\s._\-])(\d{1,2})[\s._-]*СЕЗОН\b/i;
 function seasonOf(value: string) { const m = value.match(seasonPattern); return m ? Number(m[1] ?? m[2] ?? m[3]) : null; }
+export function numberedFilename(name: string) {
+  const match = name.match(/^(\d{1,3})\.\s+\p{L}/u);
+  return Number(match?.[1]) || null;
+}
 function titlePrefix(name: string) {
   return name.replace(/\.[^.]+$/, "").replace(/^\[[^\]]+\]\s*/, "").split(/(?:S\d{1,2}(?:E\d|OAD|OVA|SP)|\bEP?(?:ISODE)?[ ._-]*\d|\s-\s\d|\[\d{1,3}\]|^\d{1,3}(?:\b|_)|[ ._]0\d{1,2}(?:v\d+)?(?=[ ._]*(?:\d{3,4}p\b|$))|\b(?:NCOP|NCED|OP|ED|OAD|OVA|SP|SPECIALS?|EXTRAS?|PV|CM)\s*\d*)/i)[0]
     .replace(/\[[^\]]*\]/g, "").replace(/[._-]+/g, " ").trim();

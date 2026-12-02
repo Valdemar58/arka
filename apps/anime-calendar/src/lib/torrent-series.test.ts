@@ -1,5 +1,11 @@
 import { expect, it } from "vitest";
-import { initialTorrentGroup, torrentGroups, validTorrentSelection, type TorrentVideo } from "./torrent-series";
+import { initialTorrentGroup, numberedFilename, torrentGroups, validTorrentSelection, type TorrentVideo } from "./torrent-series";
+it("recognizes numbered Russian names from legacy desktop snapshots", () => {
+  expect(numberedFilename("01. Название серии.mkv")).toBe(1);
+  expect(numberedFilename("24. Последняя серия.mkv")).toBe(24);
+  expect(numberedFilename("2022. Название.mkv")).toBeNull();
+  expect(numberedFilename("01.5. Спецвыпуск.mkv")).toBeNull();
+});
 const file = (index: number, name: string, episode: number | null, relativePath?: string): TorrentVideo => ({ index, name, relativePath, episode, video: true, bytes: 1024 });
 it("separates seasons, spin-offs and OAD without selecting a multi-season batch by default", () => {
   const files = [file(0, "Slime S01E01.mkv", 1), file(1, "Slime S01E02.mkv", 2), file(2, "Slime S02E01.mkv", 1), file(3, "Tensura Nikki S01E01.mkv", 1), file(4, "Slime OAD 01.mkv", 1)];
