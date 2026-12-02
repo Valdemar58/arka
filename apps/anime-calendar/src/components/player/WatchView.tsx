@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, useAnime, useEpisodeStatus, useList, usePlot } from "@/lib/client";
+import { api, useAnime, useEpisodeStatus, useList, usePlot, useMe } from "@/lib/client";
 import { FORMAT_LABELS, label, STATUS_LABELS } from "@/lib/labels";
 import { playable, waitText, type EpisodeStatus } from "@/lib/playback";
 import type { PlayInfo } from "@/lib/player";
@@ -43,6 +43,7 @@ import type { DesktopDiagnostics } from "@/lib/desktop-transport";
 const SPOILERS_KEY = "episodes-show-all";
 
 export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: number }) {
+  const { data: me } = useMe();
   const [connectionMedia, setConnectionMedia] = useState<DesktopDiagnostics | null>(null);
   const [id, setId] = useState(initialId);
   useEffect(() => setId(initialId), [initialId]);
@@ -200,7 +201,7 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-4">
         <div ref={stage} className="relative min-w-0 self-start bg-black">
-        {inRoom && rm.room?.groupId && desktopSources.isError && !desktopSources.data ? <div className="grid aspect-video place-content-center gap-3 p-6"><ErrorBox error={desktopSources.error} /><Button onClick={() => void desktopSources.refetch()}>Повторить подключение к комнате</Button></div> : sourcePending ? <div className="grid aspect-video place-items-center text-sm text-gray-400" role="status">Подключаемся к источнику комнаты…</div> : !canPlay ? <div className="grid aspect-video place-content-center gap-4 rounded-xl bg-gray-950 px-6 text-center"><p className="text-lg font-medium">{unavailable?"Серия ещё не вышла":phase==="download"?"Скачиваем серию":phase==="prepare"?"Подготавливаем серию":"Выберите источник для этой серии"}</p><p className="max-w-sm text-sm text-gray-400">{unavailable?(a?.schedule.find(s=>s.episode===ep)?.airingAt?new Date(a.schedule.find(s=>s.episode===ep)!.airingAt*1000).toLocaleString("ru-RU"):"Дата выхода пока не объявлена") : "Подготовка и загрузка доступны здесь, в разделе «Раздачи»."}</p>{!unavailable&&<Button onClick={()=>{setSideTab("releases");document.getElementById("watch-tools-releases")?.focus();}}>Выбрать источник</Button>}</div> : <Player key={`${id}:${ep}:${desktopDevice || params.get("device") || "server"}`} anilistId={id} ep={ep} desktopRoom={inRoom ? (desktopDevice ? rid! : undefined) : params.get("device") ? `device:${params.get("device")}` : undefined} source={params.get("source") ?? undefined} autoPlay={autoPlay || Boolean(desktopDevice)} fullscreenRoot={stage}
+        {inRoom && rm.room?.groupId && desktopSources.isError && !desktopSources.data ? <div className="grid aspect-video place-content-center gap-3 p-6"><ErrorBox error={desktopSources.error} /><Button onClick={() => void desktopSources.refetch()}>Повторить подключение к комнате</Button></div> : sourcePending ? <div className="grid aspect-video place-items-center text-sm text-gray-400" role="status">Подключаемся к источнику комнаты…</div> : !canPlay ? <div className="grid aspect-video place-content-center gap-4 rounded-xl bg-gray-950 px-6 text-center"><p className="text-lg font-medium">{unavailable?"Серия ещё не вышла":phase==="download"?"Скачиваем серию":phase==="prepare"?"Подготавливаем серию":"Выберите источник для этой серии"}</p><p className="max-w-sm text-sm text-gray-400">{unavailable?(a?.schedule.find(s=>s.episode===ep)?.airingAt?new Date(a.schedule.find(s=>s.episode===ep)!.airingAt*1000).toLocaleString("ru-RU"):"Дата выхода пока не объявлена") : "Выберите раздачу для загрузки на своё устройство. Подготовка серии начнётся автоматически."}</p>{!unavailable&&<Button onClick={()=>{setSideTab("releases");document.getElementById("watch-tools-releases")?.focus();}}>Выбрать источник</Button>}</div> : <Player key={`${id}:${ep}:${desktopDevice || params.get("device") || "server"}`} anilistId={id} ep={ep} desktopRoom={inRoom ? (desktopDevice ? rid! : undefined) : params.get("device") ? `device:${params.get("device")}` : undefined} source={params.get("source") ?? undefined} autoPlay={autoPlay || Boolean(desktopDevice)} fullscreenRoot={stage}
           title={`${name} · ${ep} серия${!spoiler && info?.title ? ` · ${info.title}` : ""}`}
           preview={{ still: spoiler?null:info?.still ?? null, heading: `${ep} серия${!spoiler && info?.title ? ` · ${info.title}` : ""}`, text: spoiler ? null : info?.overview ?? null }}
           next={session ? (plannedNext && rm.canControl ? { label: `${plannedNext.anilistId !== id ? nextTitle + " · " : ""}${plannedNext.ep} серия`, go: () => { void rm.act({ action: "session-next", revision: session.revision }).catch(e => alert({ title: "Не удалось перейти", text: String(e.message) })); } } : null) : nextEp && (!inRoom || rm.canControl) ? { label: `${nextEp.ep} серия`, go: () => pickEp(nextEp.ep, true) } : null}
@@ -223,16 +224,15 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
       )}
         </div>
         <aside className="min-w-0 self-start space-y-4">
-          <WatchTabs id="watch-tools" value={sideTab} onChange={setSideTab} items={[["releases","Раздачи"],["sub","Субтитры"],["online","Онлайн"],["room","Комната"]]}/>
+          <WatchTabs id="watch-tools" value={sideTab} onChange={setSideTab} items={[["releases","Источник"],["sub","Субтитры"],["room","Комната"]]}/>
           <div hidden={sideTab!=="releases"} role="tabpanel" id="watch-tools-panel-releases" aria-labelledby="watch-tools-releases" className="watch-panel space-y-4">
             {inRoom ? <RoomDownloadSource data={rm.room?.groupId ? desktopSources.data : {selected:null,active:null,hosts:[]}} ep={ep} loading={!!rm.room?.groupId && desktopSources.isPending} error={!!rm.room?.groupId && desktopSources.isError} retry={()=>void desktopSources.refetch()} canControl={rm.canControl && !!rm.room?.groupId} manage={()=>{setSideTab("room");document.getElementById("watch-tools-room")?.focus();}}>
               {a && <DesktopDownloads compact title={id} titleName={name} episodeCount={a.episodes??undefined}/>}
             </RoomDownloadSource> : a && <DesktopDownloads compact title={id} titleName={name} episodeCount={a.episodes??undefined} watchEpisode={ep} onWatchStage={setDownloadStage} onReady={device=>router.replace(`/anime/${id}/watch/${ep}?device=${device}&play=1`)} />}
-            {a && <details><summary className="cursor-pointer py-3 text-sm text-gray-300">Раздачи на медиасервере</summary><VoicesButton watchEpisode={ep} media={a} size="sm" onSubs={()=>controls.current?.reload()}/></details>}
+            {a && (me?.ru.stream || me?.ru.serverDownload) && <details><summary className="cursor-pointer py-3 text-sm text-gray-300">Серверная библиотека</summary><VoicesButton watchEpisode={ep} media={a} size="sm" onSubs={()=>controls.current?.reload()}/></details>}
             {a && <WatchSidebar media={a} mode="audio" info={player.info} sub={player.sub} subs={player.subs} signs={player.signs} signsState={player.signsState} controls={controls}/>}
           </div>
           <div hidden={sideTab!=="sub"} role="tabpanel" id="watch-tools-panel-sub" aria-labelledby="watch-tools-sub" className="watch-panel">{a&&<WatchSidebar media={a} mode="sub" info={player.info} sub={player.sub} subs={player.subs} signs={player.signs} signsState={player.signsState} controls={controls}/>}</div>
-          <div hidden={sideTab!=="online"} role="tabpanel" id="watch-tools-panel-online" aria-labelledby="watch-tools-online" className="watch-panel space-y-3 text-sm text-gray-400"><p>Просмотр через медиасервер с загрузкой по мере воспроизведения.</p>{a&&<VoicesButton watchEpisode={ep} media={a}/ >}{personalDevice&&<Button onClick={()=>router.replace(`/anime/${id}/watch/${ep}`)}>Перейти на медиасервер</Button>}<p className="text-xs">Внешние онлайн-плееры пока не подключены.</p></div>
           <div hidden={sideTab!=="room"} role="tabpanel" id="watch-tools-panel-room" aria-labelledby="watch-tools-room" className="watch-panel space-y-4">
             {inRoom&&rm.room?.groupId&&<DesktopSource room={rid!} ep={ep} data={desktopSources.data} canControl={rm.canControl} refresh={()=>{void desktopSources.refetch();}}/>}
           <RoomPanel handle={rm} friends={rooms?.friends ?? []} groups={rooms?.groups ?? []}

@@ -3,23 +3,46 @@ import { createHash } from "node:crypto";
 import { searchOrig, searchRu, type ProwlarrRelease } from "./ru/arr";
 import { env } from "./env";
 import { ApiError } from "./route";
+import { parseScene } from "./ru/parse-scene";
+import { parseRelease } from "./ru/parse";
+
+type Target = { season: number | null; episodes?: number | null; format: string | null };
+/** Exclude explicit conflicts only; season packs still need file-level confirmation. */
+export function matchesDesktopTitle(title: string, target?: Target) {
+  if (!target) return true;
+  const parsed = parseRelease(title) ?? parseScene(title);
+  const range = title.match(/\bS0*(\d{1,2})\s*[-–]\s*S?0*(\d{1,2})\b/i);
+  const seasons = [...title.matchAll(/\bS0*(\d{1,2})(?=E\d|\b)/gi)].map(m => Number(m[1]));
+  const pack = Boolean(range || new Set(seasons).size > 1);
+  if (target.season !== null && range) return target.season >= Number(range[1]) && target.season <= Number(range[2]);
+  if (target.season !== null && pack) return seasons.includes(target.season);
+  const tv = ["TV", "TV_SHORT"].includes(target.format ?? "");
+  const withExtras = /\bS\d{1,2}\s*\+\s*(?:SP|OVA|Special)/i.test(title);
+  if (tv && !pack && !withExtras && (parsed?.kind === "Movie" || parsed?.kind === "OVA" || parsed?.kind === "Special" || /\bmovie\b|\bgekijouban\b/i.test(title))) return false;
+  if (target.season !== null && parsed?.season != null && parsed.season !== target.season) return false;
+  if (target.season !== null && parsed?.episodes && target.episodes && parsed.episodes.from > target.episodes) return false;
+  return true;
+}
 
 // Device-scoped handles, never expose Prowlarr URLs/API keys to the client.
 const entries = new Map<string, { device: string; release: ProwlarrRelease; expires: number }>();
-export async function desktopReleases(device: string, query: string) {
+export async function desktopReleases(device: string, query: string, aliases: string[] = [], movie = true, target?: Target) {
   if (query.trim().length < 2 || query.length > 150) throw new ApiError(400, "Введите название раздачи (2–150 символов)");
   if (!env.prowlarrUrl || !env.prowlarrApiKey) throw new ApiError(503, "Поиск раздач не подключён. Добавьте torrent-файл или magnet-ссылку на устройство.");
-  const results = await Promise.allSettled([searchRu(query.trim()), searchOrig(query.trim(), true)]);
+  const latin = aliases.find(q => /^[\x20-\x7e]+$/.test(q));
+  const targeted = target?.season != null && latin ? [`${latin} S${String(target.season).padStart(2, "0")}`] : [];
+  const queries = [...new Set([query, ...aliases, ...targeted].map(q => q.trim()).filter(q => q.length >= 2 && q.length <= 150))].slice(0, 4);
+  const results = await Promise.allSettled(queries.flatMap(q => [searchRu(q, 10_000), searchOrig(q, movie, 10_000)]));
   if (results.every(r => r.status === "rejected")) throw new ApiError(502, "Индексаторы недоступны. Проверьте серверные подключения и повторите поиск.");
   for (const [id, e] of entries) if (e.expires < Date.now()) entries.delete(id);
   const releases = [...new Map(results.flatMap(r => r.status === "fulfilled" ? r.value : []).map(r => [r.guid, r])).values()]
-    .filter(r => r.downloadUrl || r.magnetUrl).sort((a, b) => (b.seeders ?? 0) - (a.seeders ?? 0)).slice(0, 100).map(r => {
+    .filter(r => (r.downloadUrl || r.magnetUrl) && matchesDesktopTitle(r.title, target)).sort((a, b) => (b.seeders ?? 0) - (a.seeders ?? 0)).slice(0, 100).map(r => {
       const id = createHash("sha256").update(`${device}\0${r.guid}`).digest("hex");
       entries.set(id, { device, release: r, expires: Date.now() + 30 * 60_000 });
       return { id, title: r.title, size: r.size, seeders: r.seeders ?? 0, indexer: r.indexer };
     });
   while (entries.size > 2000) entries.delete(entries.keys().next().value!);
-  return { releases, warning: results.some(r => r.status === "rejected") ? "Часть индексаторов недоступна. Показаны доступные результаты." : null };
+  return { releases, warning: results.some(r => r.status === "rejected") ? releases.length ? "Часть источников поиска недоступна. Показаны найденные раздачи." : "Раздачи не найдены; часть источников поиска недоступна. Повторите поиск позже или измените запрос." : null };
 }
 
 export async function desktopTorrent(device: string, id: string) {

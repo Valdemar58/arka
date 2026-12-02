@@ -5,7 +5,9 @@ vi.mock("@/server/desktop-commands", () => ({ deviceDownloads: mocks.snapshot, o
 vi.mock("@/server/desktop-releases", () => ({ desktopReleases: vi.fn(), desktopTorrent: vi.fn() }));
 vi.mock("@/server/desktop", () => ({ setOwnedGrant: vi.fn() }));
 vi.mock("@/server/lists", () => ({ getMedia: mocks.media }));
+vi.mock("@/server/idmap", () => ({ mappingForAnilist: vi.fn(async () => ({ season: 1 })) }));
 import { POST } from "./route";
+import { desktopReleases } from "@/server/desktop-releases";
 const job = "00000000-0000-4000-8000-000000000114";
 const files = ["Show S01E01.mkv", "Show S01E02.mkv", "Show S02E01.mkv"].map((name, index) => ({ name, index, video: true, episode: index === 1 ? 2 : 1, bytes: 100 }));
 const start = (selections: {index: number; episode: number}[]) => (POST as unknown as (req: Request, user: { id: number }) => Promise<Response>)(new Request("https://example.test/api/desktop/downloads", { method: "POST", headers: { origin: "https://example.test", host: "example.test" }, body: JSON.stringify({ action: "start", device: "device", job, selections }) }), { id: 1 });
@@ -13,6 +15,15 @@ beforeEach(() => { mocks.enqueue.mockClear(); mocks.snapshot.mockReturnValue({ j
 it("queues a specific subset of one season without changing file indices", async () => {
   expect((await start([{ index: 1, episode: 2 }])).status).toBe(200);
   expect(mocks.enqueue).toHaveBeenCalledWith(1, "device", "start", expect.objectContaining({ job, selections: [{ index: 1, episode: 2 }] }));
+});
+it("uses cached title names for automatic search, while a custom query stays explicit", async () => {
+  vi.mocked(mocks.media).mockReturnValueOnce({ episodes: 24, title: { romaji: "Original", english: "English", ru: "Название" }, format: "TV" } as never);
+  const search = (automatic: boolean) => (POST as unknown as (req: Request, user: { id: number }) => Promise<Response>)(new Request("https://example.test/api/desktop/downloads", { method: "POST", headers: { origin: "https://example.test", host: "example.test" }, body: JSON.stringify({ action: "search", device: "device", title: 42, query: "Название", automatic }) }), { id: 1 });
+  vi.mocked(desktopReleases).mockResolvedValue({ releases: [], warning: null });
+  await search(true);
+  expect(desktopReleases).toHaveBeenLastCalledWith("device", "Название", ["Original", "English", "Название"], false, { season: 1, episodes: 24, format: "TV" });
+  await search(false);
+  expect(desktopReleases).toHaveBeenLastCalledWith("device", "Название", [], false, undefined);
 });
 it("refuses mixed seasons even when the caller renumbers them to hide duplicate episode numbers", async () => {
   await expect(start([{ index: 0, episode: 1 }, { index: 2, episode: 2 }])).rejects.toMatchObject({ status: 400 });

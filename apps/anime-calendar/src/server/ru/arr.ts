@@ -88,14 +88,14 @@ export const origIndexers = () =>
       .filter((i) => i.enable && !/^ru/i.test(i.language ?? "")).map((i) => ({ id: i.id, name: i.name })));
 
 /** Поиск на нерусских трекерах: аниме (5070) и ТВ (5000), для фильма — ещё фильмы (2000). */
-export async function searchOrig(query: string, movie = false): Promise<ProwlarrRelease[]> {
+export async function searchOrig(query: string, movie = false, timeoutMs = 120_000): Promise<ProwlarrRelease[]> {
   const indexers = await origIndexers();
   if (!indexers.length) return [];
   const params = new URLSearchParams({ query, type: "search", limit: "100" });
   for (const i of indexers) params.append("indexerIds", String(i.id));
   for (const c of movie ? ["5070", "2000"] : ["5070", "5000"]) params.append("categories", c);
   return cached(`orig:search:${params}`, (r: ProwlarrRelease[]) => (r.length ? 15 * 60 : 60), () =>
-    getJson<ProwlarrRelease[]>(env.prowlarrUrl, env.prowlarrApiKey, `/api/v1/search?${params}`, prowlarrLimiter, 120_000));
+    getJson<ProwlarrRelease[]>(env.prowlarrUrl, env.prowlarrApiKey, `/api/v1/search?${params}`, prowlarrLimiter, timeoutMs));
 }
 
 /** Индексаторы Prowlarr с тегом ru (RuTracker, Kinozal...). */
@@ -106,11 +106,11 @@ export const ruIndexers = () =>
       getJson<ProwlarrIndexer[]>(env.prowlarrUrl, env.prowlarrApiKey, "/api/v1/indexer", prowlarrLimiter),
     ]);
     const tag = tags.find((t) => t.label === env.ruIndexerTag)?.id;
-    return indexers.filter((i) => i.enable && tag !== undefined && i.tags.includes(tag)).map((i) => ({ id: i.id, name: i.name, definitionName: i.definitionName }));
+    return indexers.filter((i) => i.enable && (/^ru(?:-|$)/i.test(i.language ?? "") || (tag !== undefined && i.tags.includes(tag)))).map((i) => ({ id: i.id, name: i.name, definitionName: i.definitionName }));
   });
 
 /** Поиск на RU-трекерах. Пустой запрос — свежие раздачи (для RSS). */
-export async function searchRu(query: string): Promise<ProwlarrRelease[]> {
+export async function searchRu(query: string, timeoutMs = 120_000): Promise<ProwlarrRelease[]> {
   const indexers = await ruIndexers();
   if (!indexers.length) return [];
   // RuTor maps its anime releases to Other (8000), not TV/Anime.
@@ -121,7 +121,7 @@ export async function searchRu(query: string): Promise<ProwlarrRelease[]> {
     for (const i of group) params.append("indexerIds", String(i.id));
     for (const category of group[0].definitionName === "rutor" ? [5000, 5070, 8000] : [5000, 5070]) params.append("categories", String(category));
     return cached(`ru:search:${params}`, (r: ProwlarrRelease[]) => (r.length ? 15 * 60 : 60), () =>
-      getJson<ProwlarrRelease[]>(env.prowlarrUrl, env.prowlarrApiKey, `/api/v1/search?${params}`, prowlarrLimiter, 120_000));
+      getJson<ProwlarrRelease[]>(env.prowlarrUrl, env.prowlarrApiKey, `/api/v1/search?${params}`, prowlarrLimiter, timeoutMs));
   }));
   if (results.every(r => r.status === "rejected")) throw (results[0] as PromiseRejectedResult).reason;
   return results.flatMap(r => r.status === "fulfilled" ? r.value : []);

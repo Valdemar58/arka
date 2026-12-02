@@ -13,7 +13,7 @@ beforeEach(() => {
     const url = new URL(raw);
     if (url.pathname.endsWith("/tag")) return Response.json([{ id: 7, label: "ru" }]);
     if (url.pathname.endsWith("/indexer")) return Response.json([
-      { id: 1, name: "Renamed public tracker", definitionName: "rutor", enable: true, tags: [7] },
+      { id: 1, name: "Renamed public tracker", definitionName: "rutor", enable: true, tags: [], language: "ru-RU" },
       { id: 2, name: "Other Russian tracker", definitionName: "rutracker-ru", enable: true, tags: [7] },
       { id: 3, name: "Disabled", definitionName: "rutor", enable: false, tags: [7] },
     ]);
