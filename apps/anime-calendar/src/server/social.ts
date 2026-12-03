@@ -1,6 +1,6 @@
 import "server-only";
 import { canSee, friendState, VISIBILITIES, watchMinutes, type FriendState, type Visibility } from "@/lib/social-rules";
-import type { FriendPick, FriendOpinion, ListEntryWithMedia, ListStatus, Person, ProfileStats, TasteMatch } from "@/lib/types";
+import type { FriendPick, FriendOpinion, ListEntryWithMedia, ListStatus, PeoplePage, Person, ProfileStats, TasteMatch } from "@/lib/types";
 import { db, now } from "./db";
 import { getMedia, getRows, listWithMedia } from "./lists";
 import { notify, resolveActions } from "./notifications";
@@ -10,7 +10,7 @@ import { ApiError } from "./route";
 // Друзья: заявки, видимость профилей и списков, статистика профиля.
 // Видимость проверяется только здесь (visibleTo) — маршруты не решают это сами.
 
-type UserRow = { id: number; name: string; visibility: Visibility; jellyfin_id: string; is_admin?: number; is_moderator?: number };
+type UserRow = { id: number; name: string; visibility: Visibility; jellyfin_id: string; is_admin?: number; is_moderator?: number; blocked?: number; login?: string | null };
 type FriendRow = { from_id: number; to_id: number; status: string; created_at: number };
 
 const userRow = (id: number) =>
@@ -89,14 +89,36 @@ export async function tasteWith(meId: number, otherId: number): Promise<TasteMat
 }
 
 /** Все пользователи сервера глазами me: состояние дружбы, видно ли профиль, совпадение вкусов. */
-export async function people(meId: number): Promise<Person[]> {
-  const users = db.prepare<[number], UserRow>("SELECT id, name, visibility, jellyfin_id, is_admin, is_moderator FROM users WHERE id != ? AND blocked = 0 ORDER BY name").all(meId);
+const directory = `SELECT u.id, u.name, u.visibility, u.jellyfin_id, u.is_admin, u.is_moderator, u.blocked, a.login
+  FROM users u LEFT JOIN local_accounts a ON a.user_id = u.id`;
+const listed = "u.blocked = 0 AND (a.access IS NULL OR a.access = 'approved')";
+
+export function people(meId: number): Promise<Person[]> {
+  const users = db.prepare<[number], UserRow>(`${directory} WHERE u.id != ? AND ${listed} ORDER BY u.name, u.id`).all(meId);
+  return describePeople(meId, users);
+}
+
+export async function searchPeople(meId: number, admin: boolean, search: string, page: number): Promise<PeoplePage> {
+  const size = 20;
+  const query = search.trim().replace(/^@/, "").toLocaleLowerCase();
+  const users = admin
+    ? db.prepare<[], UserRow>(`${directory} ORDER BY u.name, u.id`).all()
+    : db.prepare<[number], UserRow>(`${directory} WHERE u.id != ? AND ${listed} ORDER BY u.name, u.id`).all(meId);
+  const matches = users.filter(u => !query || [u.name, u.login].some(value => value?.toLocaleLowerCase().includes(query)));
+  const pages = Math.max(1, Math.ceil(matches.length / size));
+  const current = Math.min(page, pages);
+  const people = await describePeople(meId, matches.slice((current - 1) * size, current * size));
+  return { people, page: current, pages, total: matches.length };
+}
+
+async function describePeople(meId: number, users: UserRow[]): Promise<Person[]> {
   const rows = db.prepare<[number, number], FriendRow>("SELECT * FROM friendships WHERE from_id = ? OR to_id = ?").all(meId, meId);
   const out: Person[] = [];
   for (const u of users) {
     const state = friendState(meId, rows.filter((r) => r.from_id === u.id || r.to_id === u.id));
-    const visible = canSee(meId, u, state);
-    out.push({ id: u.id, name: u.name, state, visible, role: u.is_admin ? "admin" : u.is_moderator ? "moderator" : undefined, taste: visible ? ((await tasteWith(meId, u.id))?.percent ?? null) : null });
+    const visible = !u.blocked && canSee(meId, u, state);
+    out.push({ id: u.id, name: u.name, login: u.login, blocked: Boolean(u.blocked), state, visible, role: u.is_admin ? "admin" : u.is_moderator ? "moderator" : undefined,
+      taste: visible && meId !== u.id ? ((await tasteWith(meId, u.id))?.percent ?? null) : null });
   }
   return out;
 }

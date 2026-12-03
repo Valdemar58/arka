@@ -317,7 +317,7 @@ async function openApp(room, destination) {
     const query=new URLSearchParams();
     if(config.deviceId)query.set("device",config.deviceId);
     if(Number.isSafeInteger(title)&&title>0)query.set("title",String(title));
-    const destination=!token?"/devices":"/downloads"+(query.size?"?"+query:"");
+    const destination=!token?"/settings#devices":"/downloads"+(query.size?"?"+query:"");
     void openApp(undefined,destination).catch(error=>{networkError=error.message;});
   });
   ipcMain.removeAllListeners("desktop-chrome-layout");
@@ -427,7 +427,7 @@ async function action(kind, data = {}) {
   if (kind === "download-cancel") return downloads.cancel(String(data.id));
   if (kind === "download-forget") return downloads.forget(String(data.id));
   if (kind === "pair") {
-    await openApp(undefined,"/devices");
+    await openApp(undefined,"/settings#devices");
     return snapshot();
   }
 

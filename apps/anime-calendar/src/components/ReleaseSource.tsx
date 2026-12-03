@@ -6,7 +6,7 @@ import { bytes, type DownloadJob, type ReleaseDetails } from "./DownloadInventor
 import { TorrentSeriesSelection } from "./TorrentSeriesSelection";
 import { Button, cx } from "./ui";
 
-export type Release = ReleaseDetails & { id: string; title: string };
+export type Release = ReleaseDetails & { id: string; title: string; infoHash?: string | null };
 export type DownloadAction = (action: string, body?: Record<string, unknown>, options?: {quiet?: boolean}) => Promise<{id?:string;releases?:Release[];warning?:string|null} | false | undefined>;
 type Command = {id:string;kind:string;state:string;result:{job?:string;bytes?:number;error?:string}};
 type Option = {id:string;label:string;value:string};
@@ -69,7 +69,7 @@ function ReleaseCardText({name, release, expanded=false, footer}: {name:string;r
 }
 
 function Stats({size,seeders}: {size:string;seeders?:number}) {
-  return <><span>{size}</span>{seeders !== undefined && <span>· {seeders} раздают</span>}</>;
+  return <><span>{size}</span>{seeders !== undefined && <span title="По последним данным индексатора">· {seeders} раздают</span>}</>;
 }
 
 function RemoveRelease({job,quote,busy,onClose,onRemove}: {job:DownloadJob;quote:Command|undefined;busy:boolean;onClose:()=>void;onRemove:()=>void}) {

@@ -52,7 +52,7 @@ export function useAccountManagement() {
         location.href = "/login";
         return;
       }
-      await Promise.all([qc.invalidateQueries({ queryKey: ["accounts"] }), qc.invalidateQueries({ queryKey: ["people"] })]);
+      await Promise.all([qc.invalidateQueries({ queryKey: ["accounts"] }), qc.invalidateQueries({ queryKey: ["people"] }), qc.invalidateQueries({ queryKey: ["people-search"] })]);
     } catch (e) {
       setFailure(e);
     } finally {
@@ -67,7 +67,7 @@ export function useAccountManagement() {
         method: "POST",
         json: { approve },
       });
-      await Promise.all([qc.invalidateQueries({ queryKey: ["accounts"] }), qc.invalidateQueries({ queryKey: ["people"] })]);
+      await Promise.all([qc.invalidateQueries({ queryKey: ["accounts"] }), qc.invalidateQueries({ queryKey: ["people"] }), qc.invalidateQueries({ queryKey: ["people-search"] })]);
     } catch (e) {
       setFailure(e);
     } finally {

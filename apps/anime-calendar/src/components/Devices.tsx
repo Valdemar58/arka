@@ -53,9 +53,8 @@ export function Devices() {
     }
   }
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <h1 className="text-2xl font-bold">Мои устройства</h1>
-      {desktop && !pair && binding?.status==='other-account' && <section className="space-y-3 rounded-xl bg-gray-800 p-4">
+    <div className="space-y-4">
+      {desktop && !pair && binding?.status==='other-account' && <section className="space-y-3 border-b border-gray-700 pb-4">
         <h2 className="text-lg font-semibold">Этот компьютер</h2>
           <p className="text-sm text-amber-300">Компьютер подключён к другому аккаунту. Сначала отвяжите его: прежний аккаунт потеряет доступ к загрузкам и раздаче на этом устройстве. Файлы сохранятся.</p>
           <Button disabled={busy || !binding} onClick={async () => {
@@ -76,7 +75,7 @@ export function Devices() {
         <ErrorBox error={error || devices.error} />
       )}
       {pair && !done && (
-        <section className="space-y-3 rounded-xl bg-gray-800 p-4">
+        <section className="space-y-3 border-b border-gray-700 pb-4">
           <h2 className="text-lg font-semibold">Подключить устройство</h2>
           {request.error && <ErrorBox error={request.error} />}
           {request.data && (
@@ -126,7 +125,7 @@ export function Devices() {
       </div>
       {devices.data?.length === 0 && !pair && (
         <p className="text-gray-400">
-          Пока нет устройств. В desktop-приложении откройте «Мои устройства» и выберите «Подключить этот компьютер».
+          Пока нет устройств. Откройте настройки в desktop-приложении и нажмите «Подключить».
         </p>
       )}
     </div>

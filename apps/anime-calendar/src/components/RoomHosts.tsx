@@ -42,7 +42,7 @@ export function RoomHosts({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold">Хосты</h2>
         <Link
-          href="/devices"
+          href="/settings#devices"
           className="text-sm text-gray-400 hover:text-white"
         >
           Мои устройства

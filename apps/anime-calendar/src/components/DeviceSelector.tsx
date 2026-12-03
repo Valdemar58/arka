@@ -141,7 +141,7 @@ export function DeviceSelector({ sidebar, labelClass, inline, onOpenChange, onMa
       finally { setConnecting(false); }
     }}>{connecting ? "Подключаем…" : "Подключить этот компьютер"}</button>}
     {!available.length && !needsBinding && !devices.isError && <p className="px-2.5 py-2 text-sm text-gray-400">{devices.isFetching ? "Загружаем устройства…" : "Пока нет подключённых устройств."}</p>}
-    <Link href="/devices" onClick={() => { show(false); onManageDevices?.(); }} className="block rounded-md px-2.5 py-2 text-sm text-gray-300 hover:bg-gray-800">Мои устройства</Link>
+    <Link href="/settings#devices" onClick={() => { show(false); onManageDevices?.(); }} className="block rounded-md px-2.5 py-2 text-sm text-gray-300 hover:bg-gray-800">Мои устройства</Link>
     {error && <p role="alert" className="break-words px-2.5 py-2 text-xs text-amber-300">{error}</p>}
   </div> : null;
 

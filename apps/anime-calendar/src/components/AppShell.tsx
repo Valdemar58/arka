@@ -27,7 +27,6 @@ import { Avatar } from "./Avatar";
 import { HoverCardHost } from "./HoverCard";
 import { ModeProvider, ModeSwitch, sectionHref, sectionOf, useMode, type Section } from "./Mode";
 import { Notifications } from "./Notifications";
-import { CurrentDesktopDevice } from "./CurrentDesktopDevice";
 import { DeviceSelectionProvider, DeviceSelector } from "./DeviceSelector";
 import { SearchBox } from "./SearchBox";
 import { Drawer } from "./Drawer";
@@ -44,7 +43,7 @@ const NAV: { href: string; label: string; icon: typeof CalendarDaysIcon; section
   { href: "/lists", label: "Мои списки", icon: QueueListIcon, section: "lists" },
   { href: "/recommendations", label: "Для тебя", icon: SparklesIcon, section: "picks" },
   { href: "/graph", label: "Карта", icon: MapIcon },
-  { href: "/friends", label: "Люди", icon: UsersIcon },
+  { href: "/friends", label: "Друзья", icon: UsersIcon },
   { href: "/groups", label: "Группы", icon: UserGroupIcon },
   { href: "/downloads", label: "Загрузки", icon: ArrowDownTrayIcon },
   { href: "/settings", label: "Настройки", icon: Cog6ToothIcon },
@@ -202,7 +201,7 @@ function Shell({ userName, sidebar = "collapsed", children }: ShellProps) {
 
         {/* На телефоне режимы — отдельной строкой под шапкой */}
         <div className="relative z-10 bg-gray-900 px-4 pt-3 md:hidden"><ModeSwitch wide /></div>
-        <main className="app-main min-w-0 px-4 pb-24 pt-4 md:pb-10 md:pt-6 lg:px-8">{pathname==="/devices"&&<CurrentDesktopDevice />}<MaintenanceNotice /><StaleBanner /><HoverCardHost>{children}</HoverCardHost></main>
+        <main className="app-main min-w-0 px-4 pb-24 pt-4 md:pb-10 md:pt-6 lg:px-8"><MaintenanceNotice /><StaleBanner /><HoverCardHost>{children}</HoverCardHost></main>
       </div>
 
       <Drawer open={mobileMenu} onClose={() => setMobileMenu(false)} title="Меню">

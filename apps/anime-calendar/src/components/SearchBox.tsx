@@ -1,5 +1,5 @@
 "use client";
-import { MagnifyingGlassIcon } from "@heroicons/react/24/outline";
+import { MagnifyingGlassIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -35,6 +35,7 @@ export function SearchBox() {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const box = useRef<HTMLFormElement>(null);
+  const field = useRef<HTMLInputElement>(null);
   const dq = useDebounced(q.trim(), 350);
   const mode = useMode(true) ?? "anime";
 
@@ -67,11 +68,16 @@ export function SearchBox() {
   }, []);
 
   const close = () => { setOpen(false); setActive(-1); };
-  const go = (href: string) => { close(); router.push(href); };
+  const clear = () => { setQ(""); close(); };
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (active >= 0 && items[active]) return go(items[active].href);
-    if (q.trim()) go(mode === "anime" ? `/browse?q=${encodeURIComponent(q.trim())}` : `/manga?kind=${mode}&q=${encodeURIComponent(q.trim())}`);
+    if (active >= 0 && items[active]) {
+      clear();
+      router.push(items[active].href);
+    } else if (q.trim()) {
+      close();
+      router.push(mode === "anime" ? `/browse?q=${encodeURIComponent(q.trim())}` : `/manga?kind=${mode}&q=${encodeURIComponent(q.trim())}`);
+    }
   };
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") return close();
@@ -84,9 +90,10 @@ export function SearchBox() {
   const show = open && q.trim().length >= 2;
   return (
     <form ref={box} onSubmit={submit} role="search" className="relative order-last w-full min-w-0 md:order-none md:ml-auto md:max-w-md lg:ml-0">
-      <label className="relative block">
+      <div className="relative block">
         <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-500" />
         <input
+          ref={field}
           value={q}
           onChange={(e) => { setQ(e.target.value); setOpen(true); setActive(-1); }}
           onFocus={() => setOpen(true)}
@@ -96,10 +103,14 @@ export function SearchBox() {
           aria-label={mode === "anime" ? "Поиск аниме" : mode === "novel" ? "Поиск ранобэ" : "Поиск манги"}
           aria-expanded={show}
           aria-controls="search-suggest"
-          className="w-full rounded-full border border-gray-700 bg-gray-800/80 py-2 pl-10 pr-9 text-sm text-white placeholder-gray-500 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+          className="w-full rounded-full border border-gray-700 bg-gray-800/80 py-2 pl-10 pr-16 text-sm text-white placeholder-gray-500 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
         />
-        {isFetching && q.trim().length >= 2 && <Spinner className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2" />}
-      </label>
+        {isFetching && q.trim().length >= 2 && <Spinner className="absolute right-10 top-1/2 h-4 w-4 -translate-y-1/2" />}
+        {q && <button type="button" aria-label="Очистить поиск" onClick={() => { field.current?.focus(); clear(); }}
+          className="absolute right-1 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-full text-gray-400 hover:bg-gray-700 hover:text-gray-100 focus-visible:outline-2 focus-visible:outline-accent-300">
+          <XMarkIcon className="size-4" />
+        </button>}
+      </div>
 
       {show && (
         <div id="search-suggest" role="listbox"
@@ -112,7 +123,7 @@ export function SearchBox() {
               const alt = m.alt;
               return (
                 <Link key={m.id} href={m.href} role="option" aria-selected={i === active}
-                  onClick={close} onMouseEnter={() => setActive(i)}
+                  onNavigate={clear} onMouseEnter={() => setActive(i)}
                   className={cx("flex items-center gap-3 px-3 py-2", i === active && "bg-gray-700/70")}>
                   <span className="h-14 w-10 shrink-0 overflow-hidden rounded bg-gray-700" style={{ backgroundColor: m.color ?? undefined }}>
                     {m.cover && (

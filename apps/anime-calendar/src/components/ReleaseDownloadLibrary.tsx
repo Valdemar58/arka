@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowDownTrayIcon, CheckIcon, ChevronDownIcon, EllipsisHorizontalIcon, ExclamationTriangleIcon, FolderArrowDownIcon, FolderIcon, ListBulletIcon, MinusIcon, PauseIcon, PlayIcon, PlusIcon, ShieldCheckIcon, TrashIcon } from "@heroicons/react/24/outline";
+import { ArrowTopRightOnSquareIcon, ArrowDownTrayIcon, CheckIcon, ChevronDownIcon, EllipsisHorizontalIcon, ExclamationTriangleIcon, FolderArrowDownIcon, FolderIcon, ListBulletIcon, MinusIcon, PauseIcon, PlayIcon, PlusIcon, ShieldCheckIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { useState, type ReactNode } from "react";
 import { Button, cx } from "./ui";
 import { bytes, DownloadProgress, downloadTitleIds, type DownloadContext, type DownloadFile, type DownloadJob, type LibraryFile, type StorageVolume } from "./DownloadInventory";
@@ -103,7 +103,12 @@ export function ReleaseDownloadLibrary({jobs,library,context,volumes,device,onli
           {context[id]?.cover&&<div className="h-12 w-9 shrink-0 overflow-hidden rounded bg-gray-800">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={context[id].cover!} alt="" className="size-full object-cover"/></div>}
           <div className="min-w-0 flex-1"><h3 className="truncate font-semibold" title={title}>{title}</h3><span className="text-xs text-gray-400">Раздачи · {batch.length}</span></div>
           <div className="hidden w-28 sm:block"><DownloadProgress download={planned.reduce((sum,file)=>sum+Math.min(file.downloaded,file.bytes),0)/Math.max(1,total)} prepare={planned.reduce((sum,file)=>sum+file.bytes*(file.prepareState==="ready"?1:file.prepareProgress||0),0)/Math.max(1,total)} label={title}/></div>
-          <span className="shrink-0 text-xs tabular-nums text-gray-400">{bytes(storedBytes)}</span><ChevronDownIcon className="size-4 shrink-0 text-gray-400 group-open/title:rotate-180"/>
+          <span className="shrink-0 text-xs tabular-nums text-gray-400">{bytes(storedBytes)}</span>
+          <Link href={`/anime/${id}`} aria-label={`Открыть страницу «${title}»`} title="Открыть страницу тайтла"
+            onClick={event => event.stopPropagation()} className="grid size-8 shrink-0 place-items-center rounded-md text-gray-400 hover:bg-gray-700 hover:text-gray-100 focus-visible:outline-2 focus-visible:outline-accent-300">
+            <ArrowTopRightOnSquareIcon className="size-4" />
+          </Link>
+          <ChevronDownIcon className="size-4 shrink-0 text-gray-400 group-open/title:rotate-180"/>
         </summary>
         <div className="divide-y divide-gray-700/70 px-3">{batch.map(job=>{
           const disk=volumes.find(volume=>volume.targetId===job.storageId);

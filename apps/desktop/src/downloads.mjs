@@ -106,7 +106,7 @@ export class Downloads {
   cancelMetadata() { this.metadataAbort?.abort(); }
   view(j) {
     const t = this.active.get(j.id);
-    return { id: j.id, title: j.title, titleName: j.titleName, releaseName: j.releaseName, state: j.state, error: j.error, folder: j.folder, storageId:j.storageId, autoPrepare: j.autoPrepare, release: j.release, mapping: j.mapping, prefetch: j.prefetch, protected:!!j.protected,
+    return { id: j.id, infoHash: j.hash, title: j.title, titleName: j.titleName, releaseName: j.releaseName, state: j.state, error: j.error, folder: j.folder, storageId:j.storageId, autoPrepare: j.autoPrepare, release: j.release, mapping: j.mapping, prefetch: j.prefetch, protected:!!j.protected,
       speed: t?.downloadSpeed || 0, peers: t?.numPeers || 0, files: j.files.map(f => {
         const selection = j.selected.find(s => s.index === f.index), lib = this.library.files.find(l => l.id === selection?.libraryId);
         return { ...f, selected: !!selection, episode: selection?.episode ?? f.episode, downloaded: t?.files[f.index]?.downloaded ?? selection?.downloaded ?? 0, libraryId: lib?.id, preparedBytes:lib?.preparedBytes||0, inUse:!!this.options.isInUse?.(lib?.id), prepareState: lib?.state, prepareProgress: lib?.progress || 0, error: selection?.error || lib?.error };

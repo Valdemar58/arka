@@ -147,7 +147,7 @@ export const cancelAutoTask = (kind: string, key: string | number) =>
   navigator.sendBeacon("/api/tasks/cancel", JSON.stringify({ kind, key: String(key) }));
 
 /** Уведомления: опрос раз в 15 с (новые показывает тостом Notifications). */
-export const usePeople = () => useQuery({ queryKey: ["people"], queryFn: () => api<Person[]>("/api/friends"), staleTime: 30_000 });
+export const usePeople = (enabled = true) => useQuery({ queryKey: ["people"], queryFn: () => api<Person[]>("/api/friends"), staleTime: 30_000, enabled });
 export const useProfile = (id: number) =>
   useQuery({ queryKey: ["profile", id], queryFn: () => api<Profile>(`/api/users/${id}`), staleTime: 30_000 });
 export const useUserList = (id: number, enabled = true) =>

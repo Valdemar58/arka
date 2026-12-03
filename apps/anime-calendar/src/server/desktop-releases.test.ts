@@ -83,7 +83,7 @@ it("keeps the most seeded equivalent and preserves releases of equal size with d
     {guid:"alternative", title:"Grand Blue [JPN]", size:200, seeders:9, downloadUrl:source},
   ]);
   const {releases}=await desktopReleases("duplicate","Grand Blue");
-  expect(releases.map(r=>r.seeders).sort((a,b)=>a-b)).toEqual([9,13,25]);
+  expect(releases.map(r=>r.seeders).sort((a,b)=>(a ?? -1)-(b ?? -1))).toEqual([9,13,25]);
   expect(releases.map(r=>r.title)).toContain("Grand Blue [JPN]");
 });
 it("keeps season packs and excludes explicit other seasons, movies, extras and absolute later episodes", () => {
