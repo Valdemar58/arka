@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, useTogether } from "@/lib/client";
 import { episodesRange } from "@/lib/together-rules";
 import type { MediaLite, TogetherEvent } from "@/lib/types";
-import { UserAvatar, PersonPreview } from "./PersonPreview";
+import { PersonIdentity, PersonPreview } from "./PersonPreview";
 import { Button, ErrorBox, MENU_ITEM_CLASS, Modal, cx } from "./ui";
 import { WatchTogetherDialog } from "./WatchTogetherDialog";
 
@@ -141,8 +141,7 @@ function SessionModal({ media, open, onClose, friends, current, onDone }: {
               <label className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-gray-700/40">
                 <input type="checkbox" checked={picked.has(f.id)} className="h-4 w-4 accent-indigo-500"
                   onChange={() => setPicked((s) => { const n = new Set(s); if (n.has(f.id)) n.delete(f.id); else n.add(f.id); return n; })} />
-                <UserAvatar user={f} hoverOnly />
-                <PersonPreview user={f} hoverOnly className="text-sm" />
+                <PersonIdentity user={f} hoverOnly />
               </label>
             </li>
           ))}

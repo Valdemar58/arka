@@ -6,7 +6,7 @@ import { api } from "@/lib/client";
 import { LIST_LABELS } from "@/lib/labels";
 import { episodesRange, togetherChange } from "@/lib/together-rules";
 import type { CoWatcher, MediaLite, TogetherState } from "@/lib/types";
-import { UserAvatar, PersonPreview } from "./PersonPreview";
+import { PersonIdentity } from "./PersonPreview";
 import { Button, Modal, cx } from "./ui";
 
 // «Посмотрели вместе»: одна общая отметка «до серии N» + галочки участников.
@@ -73,8 +73,7 @@ export function WatchTogetherDialog({ media, state, open, onClose, initialUpTo }
     return (
       <li key={p.id} className={cx("flex items-center gap-3 rounded-lg px-2 py-1.5", on ? "bg-gray-700/40" : "opacity-70")}>
         <input type="checkbox" checked={on} onChange={toggle} className="h-4 w-4 accent-indigo-500" aria-label={p.name} />
-        <UserAvatar user={p} hoverOnly />
-        <PersonPreview user={p} hoverOnly className="min-w-0 flex-1 truncate text-sm">{p.me ? "Вы" : p.name}</PersonPreview>
+        <PersonIdentity user={p} className="flex-1">{p.me ? "Вы" : p.name}</PersonIdentity>
         <span className="flex items-center gap-1.5 text-sm tabular-nums text-gray-400">
           {p.status === "completed" ? <span className="text-xs">{LIST_LABELS.completed.toLowerCase()}</span> : (
             <>

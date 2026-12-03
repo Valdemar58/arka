@@ -11,7 +11,7 @@ import { Badge, Button, EmptyState, ErrorBox, Modal, Skel } from "./ui";
 import { useAlert, useConfirm } from "./Dialogs";
 import { InvitePanel } from "./InvitePanel";
 import { AccountFeedback, AccountRequests, useAccountManagement } from "./AccountsView";
-import { PersonPreview, PersonProfileLink, UserAvatar } from "./PersonPreview";
+import { PersonPreview, PersonIdentity } from "./PersonPreview";
 import { RoomInvitePreview } from "./RoomInvitePreview";
 
 type Action = "request" | "accept" | "decline" | "cancel" | "remove";
@@ -174,7 +174,7 @@ function AssignRole({ account, onClose, act }: { account: Account; onClose: () =
 function PersonRow({ person, account, self, management, showAttribution }: {
   person: Person; account?: Account; self: boolean; management: ReturnType<typeof useAccountManagement>; showAttribution: boolean;
 }) {
-  const { id, name, login, state, visible, role } = person;
+  const { id, name, state, visible, role } = person;
   const mutation = useFriendAction();
   const confirm = useConfirm();
   const alert = useAlert();
@@ -207,16 +207,10 @@ function PersonRow({ person, account, self, management, showAttribution }: {
     if (!self && account.linked) adminAction(account.blocked ? "Вернуть доступ" : "Заблокировать", account.blocked ? "unblock" : "block", !account.blocked);
   }
   const roleBadge = role ? <Badge>{role === "admin" ? "Администратор" : "Модератор"}</Badge> : null;
-  const identity = <><span className="block truncate font-medium">{name}</span>{login && <span className="block truncate text-xs text-gray-400" title={`@${login}`}>@{login}</span>}</>;
   return <li className="rounded-xl bg-gray-800/55 px-3 py-2.5 ring-1 ring-gray-700">
     <div className="flex items-center gap-2 sm:gap-3">
     <div className="min-w-0 flex-1">
-      <div className="inline-flex max-w-full items-center gap-3 align-middle">
-        <UserAvatar user={person} className="size-9 text-sm" />
-        {visible ? <PersonProfileLink user={person} aria-label={`Открыть профиль ${name}`}
-          className="min-w-0 rounded-md hover:text-accent-200 focus-visible:outline-2 focus-visible:outline-accent-300">{identity}</PersonProfileLink>
-          : <PersonPreview user={person} hoverOnly className="min-w-0">{identity}</PersonPreview>}
-      </div>
+      <PersonIdentity user={person} link={visible} />
     </div>
     <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-2">
       {roleBadge}

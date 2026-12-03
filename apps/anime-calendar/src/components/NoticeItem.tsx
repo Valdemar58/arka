@@ -12,7 +12,7 @@ import { ago } from "@/lib/time";
 import type { Notice, NoticeAction } from "@/lib/types";
 import { achievementDef, GROUP_SHAPE, type Tier } from "@/lib/achievements";
 import { AchievementBadge } from "./AchievementBadge";
-import { UserAvatar, PersonPreview } from "./PersonPreview";
+import { UserAvatar, PersonPreview, PersonIdentity } from "./PersonPreview";
 import { Img } from "./Img";
 import { TONE_CLASS, cx } from "./ui";
 
@@ -78,6 +78,7 @@ export function NoticeItem({ n, onNavigate, toast }: { n: Notice; onNavigate?: (
   const tone = TONE_CLASS[info.tone];
   const Icon = ICONS[info.icon];
   const subject = n.media?.title ?? n.actor?.name ?? n.subject;
+  const personOnly = !n.media && !n.achievement && n.actor;
   const open = () => {
     if (!n.read) void act.read([n.id]);
     onNavigate?.();
@@ -98,9 +99,7 @@ export function NoticeItem({ n, onNavigate, toast }: { n: Notice; onNavigate?: (
           </div>
           {n.actor && <span className="absolute -bottom-1.5 -right-1.5 flex rounded-full ring-2 ring-gray-800"><UserAvatar user={n.actor} className="h-6 w-6 text-[10px]" /></span>}
         </div>
-      ) : n.actor ? (
-        <UserAvatar user={n.actor} className="h-11 w-11 text-base" />
-      ) : (
+      ) : !personOnly && (
         <span className={cx("flex h-11 w-11 shrink-0 items-center justify-center rounded-full soft", tone)}><Icon className="h-5 w-5" /></span>
       )}
 
@@ -110,7 +109,8 @@ export function NoticeItem({ n, onNavigate, toast }: { n: Notice; onNavigate?: (
           <span className={cx("inline-flex items-center gap-1 font-medium tone-text", tone)}><Icon className="h-3.5 w-3.5" />{info.label}</span>
           <span className="whitespace-nowrap text-gray-400" title={new Date(n.createdAt * 1000).toLocaleString("ru-RU")}>· {ago(n.createdAt)}</span>
         </div>
-        {subject && <p className={cx("mt-0.5 truncate text-sm", n.read ? "font-medium text-gray-200" : "font-semibold text-white")}>{!n.media && n.actor ? <PersonPreview user={n.actor} hoverOnly={!n.achievement} /> : subject}</p>}
+        {personOnly ? <PersonIdentity user={personOnly} className="mt-1 mb-0.5" />
+          : subject && <p className={cx("mt-0.5 truncate text-sm", n.read ? "font-medium text-gray-200" : "font-semibold text-white")}>{!n.media && n.actor ? <PersonPreview user={n.actor} /> : subject}</p>}
         <p className={cx("text-sm leading-snug", subject ? "text-gray-300" : "font-semibold text-white", "line-clamp-2")}>{n.title}</p>
         {/* Подробности и действия — одной строкой (кнопки маленькие и не добавляют высоты) */}
         {(n.body || n.actions.length > 0) && (

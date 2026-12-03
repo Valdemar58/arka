@@ -22,7 +22,7 @@ const auth = await import("./local-accounts");
 const { env } = await import("./env");
 const { currentUser, authenticatedUser } = await import("./session");
 const { deviceByToken } = await import("./desktop");
-const { searchPeople } = await import("./social");
+const { peopleLogins, searchPeople } = await import("./social");
 const { tokenHash } = await import("../../database/account-security.mjs");
 let owner: import("./session").User;
 const password = "a long synthetic password";
@@ -80,6 +80,7 @@ it("paginates the directory and searches approved users by their distinct login"
     .toMatchObject([{id:member.id,name:"Тихий кадр",login:"blue.frame"}]);
   expect((await searchPeople(owner.id, false, "@pending.frame", 1)).total).toBe(0);
   expect((await searchPeople(owner.id, true, "@pending.frame", 1)).people.map(row => row.id)).toEqual([pending.id]);
+  expect(peopleLogins()).toEqual({ [member.id]: "blue.frame" });
 });
 it("returns public identity without private stats in the shared person preview", async () => {
   const viewer = await auth.register({ login: "preview.viewer", name: "Viewer", password });

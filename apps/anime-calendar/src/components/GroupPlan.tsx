@@ -15,7 +15,7 @@ import type { MediaLite, SharedListDetail } from "@/lib/types";
 import { SessionEditor } from "./SessionEditor";
 import { episodeLabel, legacyBlocks, sessionTimeline } from "@/lib/session-plan";
 import { RoomMemberStack } from "./RoomMemberStack";
-import { UserAvatar, PersonPreview } from "./PersonPreview";
+import { PersonIdentity } from "./PersonPreview";
 import { useConfirm } from "./Dialogs";
 import { Img } from "./Img";
 import { Badge, Button, cx, ErrorBox } from "./ui";
@@ -317,7 +317,7 @@ function Control({ plan, list, me, act }: { plan: Plan; list: SharedListDetail; 
     </div>
     {plan.legacyPermissions && owner && <details><summary className="cursor-pointer text-sm text-gray-400">Прежний пресет и персональные пульты</summary>
       <div className="mt-3 space-y-2"><div className="flex gap-2">{(["equal", "host"] as const).map(preset => <Button key={preset} size="sm" disabled={plan.preset === preset} onClick={() => act({ action: "preset", preset })}>{preset === "equal" ? "Все управляют" : "Организатор"}</Button>)}</div>
-      {plan.preset === "host" && list.members.filter(m => m.status === "member" && m.id !== list.ownerId).map(m => <div key={m.id} className="flex items-center gap-2"><UserAvatar user={m} className="h-6 w-6 text-xs" /><PersonPreview user={m} hoverOnly className="flex-1 text-sm" /><Button size="sm" onClick={() => act({ action: "grant", userId: m.id, control: !plan.control.includes(m.id) })}>{plan.control.includes(m.id) ? "Забрать пульт" : "Дать пульт"}</Button></div>)}</div>
+      {plan.preset === "host" && list.members.filter(m => m.status === "member" && m.id !== list.ownerId).map(m => <div key={m.id} className="flex items-center gap-2"><PersonIdentity user={m} className="flex-1" /><Button size="sm" onClick={() => act({ action: "grant", userId: m.id, control: !plan.control.includes(m.id) })}>{plan.control.includes(m.id) ? "Забрать пульт" : "Дать пульт"}</Button></div>)}</div>
     </details>}
     <p className="text-xs text-gray-400">Создание и завершение голосований, изменение прав — у организатора. Разрешение хостинга не включает раздачу чужих файлов.</p>
     {owner && <Button size="sm" disabled={saving} onClick={async () => { setSaving(true); try { if (await act({ action: "permissions", permissions: draft ?? plan.permissions })) setDraft(null); } finally { setSaving(false); } }}>{saving ? "Сохраняем…" : "Сохранить права"}</Button>}

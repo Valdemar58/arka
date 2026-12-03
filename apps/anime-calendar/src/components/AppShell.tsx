@@ -23,9 +23,8 @@ import { useEffect, useRef, useState } from "react";
 import { api, useMe } from "@/lib/client";
 import { SIDEBAR_COOKIE, type SidebarMode } from "@/lib/sidebar";
 import { SidebarNavigation } from "./SidebarNavigation";
-import { Avatar } from "./Avatar";
 import { HoverCardHost } from "./HoverCard";
-import { PersonProfileLink, UserAvatar } from "./PersonPreview";
+import { PersonIdentity, PersonProfileLink } from "./PersonPreview";
 import { ModeProvider, ModeSwitch, sectionHref, sectionOf, useMode, type Section } from "./Mode";
 import { Notifications } from "./Notifications";
 import { DeviceSelectionProvider, DeviceSelector } from "./DeviceSelector";
@@ -176,8 +175,8 @@ function Shell({ userName, sidebar = "collapsed", children }: ShellProps) {
           {/* Ширина постоянная: при сворачивании ничего не переносится, правое просто уходит за край */}
           <div className="flex w-60 items-center justify-between gap-2 rounded-md px-1 py-2">
             {me ? <PersonProfileLink user={me} title="Мой профиль" className="flex min-w-0 items-center gap-2 rounded-md hover:text-indigo-300">
-              <Avatar user={me} />
-              <span className={cx("truncate whitespace-nowrap text-sm font-medium transition-opacity duration-150", bar.label)}>{userName}</span>
+              <PersonIdentity user={me} hoverOnly avatarClass="size-8 text-sm"
+                textClass={cx("transition-opacity duration-150", bar.label)}>{userName}</PersonIdentity>
             </PersonProfileLink> : <span className="h-8 w-8 shrink-0 rounded-full bg-gray-700" />}
             <button onClick={logout} title="Выйти" className={cx("rounded p-1.5 text-gray-400 transition-opacity hover:bg-gray-700 hover:text-white", bar.label)}>
               <ArrowRightStartOnRectangleIcon className="h-5 w-5" />
@@ -215,7 +214,7 @@ function Shell({ userName, sidebar = "collapsed", children }: ShellProps) {
               <Icon className="h-6 w-6 shrink-0" />{label}
             </Link>
           ))}
-          {me && <div className="flex items-center gap-3 rounded-lg px-3 py-3 hover:bg-gray-800"><UserAvatar user={me} /><PersonProfileLink user={me} onClick={() => setMobileMenu(false)}>Мой профиль</PersonProfileLink></div>}
+          {me && <div className="rounded-lg px-3 py-3 hover:bg-gray-800"><PersonIdentity user={me} link onProfileClick={() => setMobileMenu(false)} /></div>}
 
           <button onClick={logout} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-gray-400 hover:bg-gray-800"><ArrowRightStartOnRectangleIcon className="h-5 w-5" />Выйти</button>
         </nav>
