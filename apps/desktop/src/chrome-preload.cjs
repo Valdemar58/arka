@@ -34,18 +34,20 @@ window.addEventListener("DOMContentLoaded", () => {
     #download-panel h2{font-size:14px;font-weight:600}
     #download-panel h3{display:flex;justify-content:space-between;gap:8px;color:#a8b5cc;font-size:12px;font-weight:500}
     #download-panel header,#download-panel section,#download-panel footer{padding:9px 11px}
+    #download-panel header{display:flex;align-items:center;justify-content:space-between;gap:8px}
     #download-panel header p,#download-panel small,#download-panel .queue-empty{color:#a8b5cc;font-size:12px}
     #download-panel section,#download-panel footer{border-top:1px solid #303c53}
-    .queue-row{display:grid;gap:4px;width:100%;height:auto;min-height:42px;box-sizing:border-box;margin-top:3px;padding:5px 3px;text-align:left;white-space:normal}
+    .queue-row{display:grid;gap:4px;width:100%;height:auto;min-height:42px;box-sizing:border-box;margin-top:5px;padding:5px 6px;text-align:left;white-space:normal}
     .queue-row strong,.queue-row small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    .queue-meter{display:flex;height:5px;border-radius:6px;overflow:hidden;background:#29364d}
-    .queue-meter span{display:flex}
-    .queue-meter span:first-child{width:80%}
-    .queue-meter span:last-child{width:20%;margin-left:2px}
+    .queue-track{display:grid;grid-template-columns:58px minmax(0,1fr) 44px;align-items:center;gap:7px;padding:4px 6px;border-radius:5px;background:#111827}
+    .queue-track small:last-child{display:flex;justify-content:flex-end;align-items:center;gap:3px;font-variant-numeric:tabular-nums}
+    .queue-track small svg{width:12px;height:12px;flex-shrink:0}
+    .queue-meter{display:grid;grid-template-columns:4fr 1fr;gap:2px;height:5px}
+    .queue-meter span{display:flex;overflow:hidden;border-radius:6px;background:#29364d}
     .queue-meter b{display:block;background:#8b82f4}
     .queue-meter span:last-child b{background:#80d9b0}
     #download-panel footer{display:flex;justify-content:flex-end}
-    #download-panel footer button{color:#b9b4ff}
+    #download-panel footer button{width:100%;background:#243148;color:#c6c2ff}
   </style><nav aria-label="Навигация приложения"><button id="back" aria-label="Назад" title="Назад (Alt+←)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button><button id="menu" aria-label="Выбрать сервер" aria-haspopup="menu"><span id="server">home_theater</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button><button id="download-queue" aria-label="Очередь загрузок этого компьютера" title="Очередь загрузок этого компьютера" aria-expanded="false" aria-controls="download-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="download-count" aria-hidden="true" hidden></span></button></nav><section id="download-panel" aria-label="Очередь загрузок" hidden></section>`;
   root.querySelector("#menu").addEventListener("click",()=>{closeQueue();ipcRenderer.send("desktop-menu");});
   ipcRenderer.on("desktop-picker-state",(_event,state)=>{const menu=root.querySelector("#menu");menu.setAttribute("aria-expanded",String(!!state.open));if(state.focus)menu.focus();});
@@ -61,6 +63,23 @@ window.addEventListener("DOMContentLoaded", () => {
     if(text)node.textContent=text;
     if(className)node.className=className;
     return node;
+  };
+  const queueIcon = state => {
+    const namespace="http://www.w3.org/2000/svg";
+    const svg=document.createElementNS(namespace,"svg");
+    const mark=document.createElementNS(namespace,"path");
+    svg.setAttribute("viewBox","0 0 24 24");
+    svg.setAttribute("aria-hidden","true");
+    mark.setAttribute("stroke-linecap","round");
+    mark.setAttribute("stroke-linejoin","round");
+    mark.setAttribute("d",{
+      downloading:"M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4",
+      preparing:"M6 3h12M6 21h12M7 3v3c0 3 2 4.5 5 6-3 1.5-5 3-5 6v3m10-18v3c0 3-2 4.5-5 6 3 1.5 5 3 5 6v3",
+      paused:"M9 5v14m6-14v14",
+      error:"M12 7v5m0 4h.01M3 19h18L12 3Z",
+    }[state]||"M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01");
+    svg.append(mark);
+    return svg;
   };
   let queueModel = null, queueRequest=false;
   function closeQueue(focus=false){
@@ -83,17 +102,25 @@ window.addEventListener("DOMContentLoaded", () => {
       const row=element("button",null,"queue-row");
       row.type="button";row.dataset.focus=item.id;row.title=item.name;
       const episodes=item.episodes.length===1?`Серия ${item.episodes[0]} · `:item.episodes.length?`Серий: ${item.episodes.length} · `:"";
-      const phase=queueStates[item.state]||"В очереди";
-      const percent=item.state==="downloading"?` ${item.download}%`:item.state==="preparing"?` ${item.preparation}%`:"";
-      row.append(element("strong",item.name),element("small",episodes+phase+percent+(item.speed>0?` · ${rate(item.speed)}`:"")));
-      if(active){
+      row.append(element("strong",item.name));
+      const tracks=item.tracks?.length?item.tracks:active?[item]:[];
+      if(!tracks.length)row.append(element("small",episodes+(queueStates[item.state]||"В очереди")));
+      for(const entry of tracks){
+        const phase=queueStates[entry.state]||"В очереди";
+        const trackRow=element("span",null,"queue-track");
+        const label=Number.isSafeInteger(entry.episode)?`Серия ${entry.episode}`:"Раздача";
         const meter=element("div",null,"queue-meter");
         meter.setAttribute("role","img");
-        meter.setAttribute("aria-label",`Скачано ${item.download}%, подготовлено ${item.preparation}%`);
-        for(const value of [item.download,item.preparation]){
+        meter.setAttribute("aria-label",`Скачано ${entry.download}%, подготовлено ${entry.preparation}%`);
+        for(const value of [entry.download,entry.preparation]){
           const track=element("span"),fill=element("b");fill.style.width=value+"%";track.append(fill);meter.append(track);
         }
-        row.append(meter);
+        const percent=entry.state==="preparing"?entry.preparation:entry.state==="downloading"?entry.download:null;
+        const status=element("small",percent===null?null:`${percent}%`);
+        status.prepend(queueIcon(entry.state));
+        trackRow.title=phase;
+        trackRow.setAttribute("aria-label",`${label} · ${phase}`);
+        trackRow.append(element("small",label),meter,status);row.append(trackRow);
       }
       row.onclick=()=>navigateQueue(item.title);
       section.append(row);
@@ -109,7 +136,7 @@ window.addEventListener("DOMContentLoaded", () => {
     const focus=root.activeElement?.dataset.focus;
     const scroll=queuePanel.scrollTop;
     const header=element("header"),footer=element("footer");
-    header.append(element("h2","Загрузки"),element("p",queueModel?.label ? `Этот компьютер · ${queueModel.label}` : "Этот компьютер"));
+    header.append(element("h2","Текущие загрузки"),element("p",queueModel?.label || "Этот компьютер"));
     const button=element("button",queueModel&&!queueModel.deviceId?"Подключить устройство":queueModel&&!queueModel.hasStorage?"Настроить хранилище":"Все загрузки");
     button.type="button";button.dataset.focus="footer";button.onclick=()=>navigateQueue();footer.append(button);
     queuePanel.replaceChildren(header);

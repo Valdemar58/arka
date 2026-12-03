@@ -358,16 +358,16 @@ function snapshot() {
     downloadFolder: storageLocations?.defaultId ? storageLocations.root() : config.downloadFolder || join(app.getPath("videos"), "home_theater"),
   };
 }
-async function addStorageLocation(volume) {
+async function addStorageLocation(volume,name) {
   const disk=(await storageLocations.scan(true)).find(v=>v.id===volume&&v.online);
   if(!disk)throw new Error("Выберите доступный диск в разделе Загрузки");
-  const registered=storageLocations.locations.find(l=>l.volumeId===disk.id);
+  const registered=process.platform==="win32"&&storageLocations.locations.find(l=>l.volumeId===disk.id);
   if(registered)return {id:registered.id,alreadyConnected:true};
   const parent=window;
   window.show();
   const result=await dialog.showOpenDialog(window,{title:`Папка медиатеки на ${disk.label}`,defaultPath:disk.root,properties:["openDirectory","createDirectory"]});
   if(result.canceled)return {cancelled:true};
-  const location=await storageLocations.add(result.filePaths[0],disk.id);
+  const location=await storageLocations.downloads.serial(()=>storageLocations.add(result.filePaths[0],disk.id,name));
   if(remoteDownloads)remoteDownloads.storageAt=0;
   return {id:location.id,label:location.label};
 }

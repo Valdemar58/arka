@@ -8,8 +8,8 @@ import { initialTorrentGroup, missingTorrentFolders, numberedFilename, torrentGr
 type Entry = {index:number;episode:number};
 type Configuration = {mapping:Entry[];selections:number[];prefetch:boolean};
 
-export function TorrentSeriesSelection({job,busy,start,episodeCount,preferredEpisode,management=false}: {
-  job:DownloadJob;busy:boolean;episodeCount?:number;preferredEpisode?:number;management?:boolean;
+export function TorrentSeriesSelection({job,busy,start,episodeCount,preferredEpisode,management=false,mappingOnly=false}: {
+  job:DownloadJob;busy:boolean;episodeCount?:number;preferredEpisode?:number;management?:boolean;mappingOnly?:boolean;
   start:(selections:Entry[],configuration?:Configuration)=>void;
 }) {
   const groups=useMemo(()=>torrentGroups(job.files),[job.files]);
@@ -120,7 +120,7 @@ export function TorrentSeriesSelection({job,busy,start,episodeCount,preferredEpi
     start(additions);
   };
   const unknown=parsed.some(x=>!x.value&&primary.has(x.f.index));
-  const showMapping=mappingExpanded??(!mappingSaved&&unknown);
+  const showMapping=mappingOnly||(mappingExpanded??(!mappingSaved&&unknown));
   const valid=management?(!errors.size&&(!regex||!!matcher)&&(extending?changed:choices.length>0)):validTorrentSelection(job.files,[...baseline.map(f=>({index:f.index,episode:f.episode??0})),...additions],episodeCount)&&additions.length>0;
 
   return <section className="min-w-0 space-y-3" aria-label="Серии раздачи">
@@ -130,7 +130,7 @@ export function TorrentSeriesSelection({job,busy,start,episodeCount,preferredEpi
     </div>:<>
       {groups.filter(g=>!g.kind).length>1&&!extending&&<button type="button" className="flex min-h-9 items-center gap-1 text-xs text-gray-300 hover:text-accent-300" onClick={()=>switchGroup("")}><ChevronLeftIcon className="size-4"/> {group.label}</button>}
       <div>
-        <button type="button" className="flex min-h-9 w-full items-center justify-between gap-2 rounded-md text-left text-xs font-medium text-gray-300 hover:text-accent-300 focus-visible:outline-2 focus-visible:outline-accent-300" aria-expanded={showMapping} onClick={()=>setMappingExpanded(!showMapping)}>Указать номера серий<ChevronDownIcon className={cx("size-3.5 transition-transform motion-reduce:transition-none",showMapping&&"rotate-180")}/></button>
+        {!mappingOnly&&<button type="button" className="flex min-h-9 w-full items-center justify-between gap-2 rounded-md text-left text-xs font-medium text-gray-300 hover:text-accent-300 focus-visible:outline-2 focus-visible:outline-accent-300" aria-expanded={showMapping} onClick={()=>setMappingExpanded(!showMapping)}>Указать номера серий<ChevronDownIcon className={cx("size-3.5 transition-transform motion-reduce:transition-none",showMapping&&"rotate-180")}/></button>}
         {showMapping&&<div className="space-y-1.5 rounded-lg bg-gray-900/65 p-2">
           {management&&<input aria-label="Регулярное выражение для номера серии" aria-invalid={Boolean(regex&&!matcher)} value={regex} placeholder={'Regex · Выпуск (\\d+)'} maxLength={150} onChange={e=>{setMappingExpanded(true);setRegex(e.target.value);setOverrides({});}} className="h-9 w-full rounded-md bg-gray-800 px-2 font-mono text-xs focus-visible:outline-2 focus-visible:outline-accent-300 aria-invalid:ring-1 aria-invalid:ring-rose-400"/>}
           <div className="max-h-56 divide-y divide-gray-700/60 overflow-auto">{parsed.map(({f,span,value,immutable})=><label key={f.index} className="grid min-w-0 grid-cols-[minmax(0,1fr)_2rem] items-center gap-1.5 py-1 text-xs">
@@ -140,7 +140,7 @@ export function TorrentSeriesSelection({job,busy,start,episodeCount,preferredEpi
           {management&&<div className="flex justify-end"><Button size="sm" disabled={busy||!!errors.size||Boolean(regex&&!matcher)} onClick={()=>save(true)}>Сохранить</Button></div>}
         </div>}
       </div>
-      <div className="flex select-none flex-wrap gap-1.5" aria-label="Серии выбранной группы"
+      {!mappingOnly&&<><div className="flex select-none flex-wrap gap-1.5" aria-label="Серии выбранной группы"
         onPointerMove={e=>{const d=drag.current;if(!d||e.pointerType!=="mouse")return;if(!(e.buttons&1)){drag.current=null;return;}const target=document.elementFromPoint(e.clientX,e.clientY)?.closest<HTMLElement>("[data-torrent-file]");if(target&&e.currentTarget.contains(target))updateSelection(Number(target.dataset.torrentFile),d.anchor,d.baseline,d.selecting);}}
         onPointerUp={e=>{drag.current=null;if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);}}
         onPointerCancel={()=>{drag.current=null;mouseHandled.current=false;}} onLostPointerCapture={()=>{drag.current=null;}}>
@@ -168,7 +168,7 @@ export function TorrentSeriesSelection({job,busy,start,episodeCount,preferredEpi
       </label>}
       <p className="flex flex-wrap gap-1.5 text-xs tabular-nums text-gray-400"><span>Всего {bytes(total)}</span>{delta!==0&&<span className={delta<0?"text-rose-300":"text-emerald-300"}>{delta<0?"−":"+"}{bytes(Math.abs(delta))}</span>}</p>
       {!!group.kind&&<label className="flex gap-2 text-xs text-gray-300"><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)} className="accent-accent-400"/>Использовать эту группу для тайтла</label>}
-      <Button disabled={!valid||busy||Boolean(group.kind&&!confirmed)} variant="primary" className="w-full" onClick={()=>save()}><ArrowDownTrayIcon className="size-4 shrink-0"/>{extending?"Сохранить очередь":"Скачать и подготовить"}</Button>
+      <Button disabled={!valid||busy||Boolean(group.kind&&!confirmed)} variant="primary" className="w-full" onClick={()=>save()}><ArrowDownTrayIcon className="size-4 shrink-0"/>{extending?"Сохранить очередь":"Скачать и подготовить"}</Button></>}
     </>}
   </section>;
 }

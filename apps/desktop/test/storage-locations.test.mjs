@@ -53,6 +53,37 @@ test("moves complete seasons and prepared copies, preserves IDs/content and safe
   }finally{await f.cleanup();}
 });
 
+test("moves only the selected release when another copy of the title shares its disc",async()=>{
+  const f=await fixture();try {
+    const chosen=f.downloads.jobs[0];
+    const other=path.join(f.source,randomUUID());
+    await mkdir(other);
+    await writeFile(path.join(other,"kept.mkv"),"other release");
+    f.downloads.jobs.push({id:path.basename(other),title:42,folder:other,selected:[{episode:2}],state:"downloading"});
+    await f.manager.moveTitles([{title:42}],"b","single",chosen.id);
+    assert.equal(chosen.folder,path.join(f.target,chosen.id));
+    assert.equal(await readFile(path.join(other,"kept.mkv"),"utf8"),"other release");
+  }finally{await f.cleanup();}
+});
+
+test("removing a storage registration requires the current release list and retains unrelated files",async()=>{
+  const f=await fixture();try {
+    const id=f.downloads.jobs[0].id;
+    const personal=path.join(f.source,"personal.txt");
+    await writeFile(personal,"keep");
+    const deleted=[];
+    f.downloads._removeRelease=async job=>deleted.push(job);
+    await assert.rejects(f.manager.removeLocation("a",[]),/список раздач/i);
+    assert.deepEqual(deleted,[]);
+    await f.manager.removeLocation("a",[id]);
+    assert.deepEqual(deleted,[id]);
+    assert.equal(f.manager.defaultId,"b");
+    assert.equal(await readFile(personal,"utf8"),"keep");
+    await f.manager.removeLocation("a",[id]);
+    assert.deepEqual(deleted,[id]);
+  }finally{await f.cleanup();}
+});
+
 test("refuses incomplete seasons, active playback and collisions without altering originals",async()=>{
   const f=await fixture();try {
     await assert.rejects(f.manager.moveTitles([{title:42,episodes:3}],"b"),/всех серий/);

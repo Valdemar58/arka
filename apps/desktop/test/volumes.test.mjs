@@ -27,12 +27,13 @@ test("one folder per stable volume, frozen until empty; disconnect survives rest
     const disk=path.join(dir,"disk"),first=path.join(disk,"library"),second=path.join(disk,"another");await mkdir(disk);
     const downloads={jobs:[],library:{files:[]},save:async()=>{},serial:fn=>fn()};
     let id="physical-a";
-    const detect=async()=>[{id,root:disk,online:true,label:"Disk",total:1000,free:500}];
+    const detect=async()=>[{id,root:disk,online:true,label:"Disk",total:1000,free:500,physical:process.platform==="linux"?["physical"]:undefined}];
     const manager=new StorageLocations(path.join(dir,"state"),downloads,{detect});await manager.load(first);
     const original=manager.locations[0];
     assert.equal((await manager.available())[0].registered,original.id);
     await writeFile(path.join(first,"keep"),"user data");
-    assert.equal((await manager.add(second,"physical-a")).id,original.id);
+    if(process.platform==="linux")await assert.rejects(manager.add(second,"physical-a"),/физическом диске/);
+    else assert.equal((await manager.add(second,"physical-a")).id,original.id);
     assert.equal(manager.root(),first);await assert.rejects(access(second),{code:"ENOENT"});
     assert.equal(await manager.canDisconnect(original.id),false);
     await assert.rejects(manager.disconnect(original.id),/непустая/);
@@ -49,4 +50,16 @@ test("one folder per stable volume, frozen until empty; disconnect survives rest
     assert.equal(restored.locations.length,0);assert.equal(restored.defaultId,"");
     const connected=await restored.add(second,"physical-a");assert.equal(connected.folder,second);assert.notEqual(connected.id,original.id);
   } finally {assert.ok(path.resolve(dir).startsWith(await realpath(tmpdir())+path.sep));await rm(dir,{recursive:true,force:true});}
+});
+
+test("Linux partitions and encrypted volumes inherit their physical disk",()=>{
+  const [first,second,third]=linuxVolumes({blockdevices:[
+    {name:"nvme0n1",type:"disk",children:[
+      {name:"nvme0n1p1",type:"part",uuid:"111",mountpoints:["/one"]},
+      {name:"nvme0n1p2",type:"part",children:[{name:"media",type:"crypt",uuid:"222",mountpoints:["/two"]}]}
+    ]},
+    {name:"nvme1n1",type:"disk",children:[{name:"nvme1n1p1",type:"part",uuid:"333",mountpoints:["/three"]}]}
+  ]});
+  assert.deepEqual(first.physical,second.physical);
+  assert.notDeepEqual(first.physical,third.physical);
 });

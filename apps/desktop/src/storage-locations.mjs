@@ -78,7 +78,7 @@ export class StorageLocations {
   }
   async available() {
     await this.scan();
-    return this.detected.map(({root,dev,...v})=>({...v,registered:this.locations.find(l=>l.volumeId===v.id)?.id}));
+    return this.detected.map(({root,dev,physical,...v})=>({...v,registered:this.locations.find(l=>l.volumeId===v.id)?.id}));
   }
   async disconnect(id) {
     return this.downloads.serial(async()=>{
@@ -95,12 +95,14 @@ export class StorageLocations {
       return !await exists(this.journal)&&!(await readdir(folder)).length&&!this.downloads.library.files.some(f=>inside(folder,f.path)||f.output&&inside(folder,f.output));
     }catch{return false;}
   }
-  async add(folder,expectedVolume) {
+  async add(folder,expectedVolume,name) {
     await noLinks(folder);await this.scan();
     const chosen=volumeFor(path.resolve(folder),this.detected);
     if(expectedVolume&&chosen?.id!==expectedVolume)throw new Error("Выберите папку только на выбранном томе");
+    if(expectedVolume&&process.platform==="linux"&&!chosen?.physical?.length)throw new Error("Не удалось определить физический диск выбранной папки");
     const registered=chosen&&this.locations.find(l=>l.volumeId===chosen.id);
-    if(registered)return registered;
+    if(registered&&(!chosen.physical?.length||registered.folder===path.resolve(folder)))return registered;
+    if(chosen?.physical?.length&&this.locations.some(old=>this.detected.find(v=>v.id===old.volumeId)?.physical?.some(id=>chosen.physical.includes(id))))throw new Error("На этом физическом диске уже есть подключённая папка");
     await mkdir(folder,{recursive:true});
     const canonical=await realpath(folder),s=await stat(canonical),fs=await statfs(canonical);
     await this.scan();const disk=volumeFor(canonical,this.detected);
@@ -108,6 +110,13 @@ export class StorageLocations {
     if(!s.isDirectory()||fs.bavail*fs.bsize<1)throw new Error("Хранилище недоступно для записи");
     // One registered storage root per filesystem prevents double-counting its capacity.
     for(const old of this.locations) {
+      if(disk?.physical?.length) {
+        const previous=this.detected.find(v=>v.id===old.volumeId);
+        if(old.volumeId===disk.id||previous?.physical?.some(id=>disk.physical.includes(id))) {
+          if(old.folder===canonical)return old;
+          throw new Error("На этом физическом диске уже есть подключённая папка");
+        }
+      }
       if(old.volumeId&&disk){if(old.volumeId===disk.id)return old;continue;}
       try {if(String((await stat(old.folder)).dev)===String(s.dev))return old;}
       catch(e){if(e.code!=="ENOENT")throw e;}
@@ -115,11 +124,36 @@ export class StorageLocations {
     const probe=path.join(canonical,`.home-theater-${randomUUID()}`);
     await writeFile(probe,"",{flag:"wx",mode:0o600});await unlink(probe);
     const label=process.platform==="win32"?path.parse(canonical).root.replace(/[\\/]+$/,""):path.basename(canonical)||"/";
-    const location={id:randomUUID(),folder:canonical,label,volumeId:disk?.id,volumeRoot:disk?.root};this.locations.push(location);
+    const location={id:randomUUID(),folder:canonical,label:name||label,driveLetter:process.platform==="win32"?label:undefined,volumeId:disk?.id,volumeRoot:disk?.root};this.locations.push(location);
     if(!this.defaultId)this.defaultId=location.id;
     await this.save();return location;
   }
   async setDefault(id) {await this.checkedRoot(id);this.defaultId=id;await this.save();}
+  async renameLocation(id,label) {
+    return this.downloads.serial(async()=>{
+      const location=this.locations.find(item=>item.id===id);
+      if(!location)throw new Error("Хранилище не найдено");
+      location.label=label;
+      await this.save();
+      return {renamed:true};
+    });
+  }
+  async removeLocation(id,ids) {
+    return this.downloads.serial(async()=>{
+      if(!this.locations.some(location=>location.id===id))return {disconnected:true};
+      const folder=await this.checkedRoot(id);
+      if(await exists(this.journal))throw new Error("Сначала завершите перенос файлов");
+      const jobs=this.downloads.jobs.filter(job=>job.storageId===id||job.folder&&inside(folder,job.folder));
+      if(jobs.some(job=>!ids.includes(job.id)))throw new Error("Список раздач на диске изменился. Проверьте его и повторите удаление");
+      if(jobs.some(job=>job.storageId&&job.storageId!==id||job.folder&&!inside(folder,job.folder)))throw new Error("Раздача относится к другому хранилищу");
+      for(const job of jobs)for(const file of job.selected)this.downloads.checkRemoval(this.downloads.library.files.find(item=>item.id===file.libraryId));
+      for(const job of jobs)await this.downloads._removeRelease(job.id);
+      this.locations=this.locations.filter(location=>location.id!==id);
+      if(this.defaultId===id)this.defaultId=this.locations[0]?.id||"";
+      await this.save();
+      return {disconnected:true};
+    });
+  }
   async publicLocations() {
     return Promise.all(this.locations.map(async l=>{
       try {await noLinks(l.folder);const [s,fs]=await Promise.all([stat(l.folder),statfs(l.folder)]);return {id:l.id,label:l.label,volumeId:String(s.dev),total:fs.blocks*fs.bsize,free:fs.bavail*fs.bsize,default:l.id===this.defaultId,online:true};}
@@ -132,7 +166,7 @@ export class StorageLocations {
     for(const j of jobs)for(const l of this.locations)if(inside(l.folder,j.folder))roots.add(l.id);
     return [...roots];
   }
-  async moveTitles(requests,targetId,commandId=randomUUID()) {
+  async moveTitles(requests,targetId,commandId=randomUUID(),releaseId) {
     const d=this.downloads;
     return d.serial(async()=>{
       if(await exists(this.journal))await this.recover();
@@ -141,11 +175,11 @@ export class StorageLocations {
       const plans=[],jobs=[],files=[],sources=new Set(),titles=new Set();
       for(const request of requests) {
         if(titles.has(request.title))throw new Error("Тайтл выбран дважды");titles.add(request.title);
-        const batch=d.jobs.filter(j=>j.title===request.title&&j.selected.length);
+        const batch=d.jobs.filter(j=>j.title===request.title&&j.selected.length&&(!releaseId||j.id===releaseId));
         const already=batch.length&&batch.every(j=>inside(target,j.folder));
         if(already)continue; // Safe replay after an acknowledged move or lost receipt.
         const watched=new Set(batch.flatMap(j=>j.selected.map(s=>s.episode)));
-        if(!Number.isSafeInteger(request.episodes)||request.episodes<1||request.episodes>10000||!Array.from({length:request.episodes},(_,i)=>i+1).every(n=>watched.has(n)))throw new Error("Перенос доступен только после скачивания всех серий сезона");
+        if(!releaseId&&(!Number.isSafeInteger(request.episodes)||request.episodes<1||request.episodes>10000||!Array.from({length:request.episodes},(_,i)=>i+1).every(n=>watched.has(n))))throw new Error("Перенос доступен только после скачивания всех серий сезона");
         if(!batch.length)throw new Error("Нет скачанных файлов для переноса");
         for(const j of batch.filter(j=>!inside(target,j.folder))) {
           if(j.removing||["selecting","downloading","verifying","preparing"].includes(j.state)||d.active.has(j.id))throw new Error("Дождитесь скачивания и подготовки сезона");

@@ -1,4 +1,5 @@
 import { readFile, writeFile, rename } from "node:fs/promises";
+import path from "node:path";
 import { storageSnapshot } from "./storage.mjs";
 import { volumeFor } from "./volumes.mjs";
 // Commands may be delivered again after a lost acknowledgement. Persist receipts
@@ -12,16 +13,36 @@ export class RemoteDownloads {
     try { this.receipts = JSON.parse(await readFile(this.file, "utf8")); } catch (e) { if (e.code !== "ENOENT") throw e; }
   }
   snapshot() {
-    return this.downloads.snapshot().map(({ folder, ...j }) => ({ ...j,storageId:j.storageId||(folder?this.options.locations?.locationFor(folder)?.id:undefined), files: j.files.map(({ path, ...f }) => ({ ...f, relativePath: path })) }));
+    const snapshot=this.downloads.snapshot();
+    const links=new Map();
+    for(const job of snapshot)for(const file of job.files)if(file.libraryId)links.set(file.libraryId,(links.get(file.libraryId)||0)+1);
+    const allocations=this.allocations;
+    return snapshot.map(({folder,...job})=>{
+      const location=folder&&this.options.locations?.locationFor(folder);
+      const files=job.files.map(({path:relativePath,...file})=>{
+        if(!allocations||!folder||typeof relativePath!=="string")return {...file,relativePath};
+        const source=path.resolve(folder,relativePath);
+        const output=file.libraryId&&links.get(file.libraryId)===1?this.downloads.library.files.find(item=>item.id===file.libraryId)?.output:undefined;
+        const prepared=output&&path.resolve(output);
+        const paths=[source,...(prepared&&prepared!==source?[prepared]:[])];
+        const present=paths.filter(candidate=>allocations.has(candidate));
+        return {...file,relativePath,removalBytes:present.reduce((sum,candidate)=>sum+allocations.get(candidate),0),removalCount:present.length};
+      });
+      return {...job,storageId:job.storageId||location?.id,files};
+    });
   }
   async report() {
     await this.options.locations?.scan();
     if(!this.storageAt || Date.now()-this.storageAt>30000) {
     this.storageAt=Date.now();
-      try{this.storage=await storageSnapshot(this.downloads,this.folder(),this.options.locations?.locations.map(l=>({...l,default:l.id===this.options.locations.defaultId,online:!l.volumeId||volumeFor(l.folder,this.options.locations.detected)?.id===l.volumeId})));}catch{this.storage={error:"Не удалось прочитать место на диске",volumes:[]};}
+      try{
+        const allocations=new Map();
+        this.storage=await storageSnapshot(this.downloads,this.folder(),this.options.locations?.locations.map(l=>({...l,default:l.id===this.options.locations.defaultId,online:!l.volumeId||volumeFor(l.folder,this.options.locations.detected)?.id===l.volumeId})),allocations);
+        this.allocations=allocations;
+      }catch{this.allocations=undefined;this.storage={error:"Не удалось прочитать место на диске",volumes:[]};}
       if(this.options.locations)for(const volume of this.storage.volumes)if(volume.targetId)volume.canDisconnect=await this.options.locations.canDisconnect(volume.targetId);
     }
-    return {jobs:this.snapshot(),storage:{...this.storage,available:await this.options.locations?.available(),scanError:this.options.locations?.scanError,move:this.options.locations?.progress,recoveryError:this.options.locations?.recoveryError},capabilities:["episode-delete-v1","episode-prepare-v1","extend-download-v1","release-management-v1",...(this.options.locations?["storage-volumes-v1","storage-discovery-v1"]:[])],library:this.downloads.library.files.map(f=>({id:f.id,title:f.title,titleName:f.titleName||`Тайтл ${f.title}`,ep:f.ep,bytes:f.bytes,preparedBytes:f.preparedBytes||0,state:f.state,progress:f.progress||0,inUse:!!this.downloads.options.isInUse?.(f.id)}))};
+    return {jobs:this.snapshot(),storage:{...this.storage,available:await this.options.locations?.available(),scanError:this.options.locations?.scanError,move:this.options.locations?.progress,recoveryError:this.options.locations?.recoveryError},capabilities:["episode-delete-v1","episode-prepare-v1","extend-download-v1","release-management-v1",...(this.options.locations?["storage-volumes-v1","storage-discovery-v1","storage-management-v2"]:[])],library:this.downloads.library.files.map(f=>({id:f.id,title:f.title,titleName:f.titleName||`Тайтл ${f.title}`,ep:f.ep,bytes:f.bytes,preparedBytes:f.preparedBytes||0,state:f.state,progress:f.progress||0,inUse:!!this.downloads.options.isInUse?.(f.id)}))};
   }
   async execute(c) {
     const p = c.payload, d = this.downloads;
@@ -40,7 +61,11 @@ export class RemoteDownloads {
       try{await d.prepare(d.library,id);}finally{d.preparing=false;this.storageAt=0;}
       return {prepared:true};
     }
-    if(c.kind==="storage-add") {const result=await this.options.addLocation(p.volume);this.storageAt=0;return result;}
+    if(c.kind==="storage-add") {const result=await this.options.addLocation(p.volume,p.name);this.storageAt=0;return result;}
+    if(c.kind==="storage-rename") {const result=await this.options.locations.renameLocation(p.target,p.name);this.storageAt=0;return result;}
+    if(c.kind==="storage-remove") {try{return await this.options.locations.removeLocation(p.target,p.jobs);}finally{this.storageAt=0;}}
+    if(c.kind==="move-release") {const result=await this.options.locations.moveTitles([{title:p.title}],p.target,c.id,p.job);this.storageAt=0;return result;}
+    if(c.kind==="protect-release") {await d.serial(async()=>{d.get(p.job).protected=p.enabled;await d.save();});return {updated:true};}
     if(c.kind==="storage-scan") {await this.options.locations.scan(true);this.storageAt=0;return {scanned:true};}
     if(c.kind==="storage-disconnect") {const result=await this.options.locations.disconnect(p.target);this.storageAt=0;return result;}
     if(c.kind==="storage-recover") {await d.serial(()=>this.options.locations.recover());this.storageAt=0;return {recovered:true};}
@@ -102,7 +127,7 @@ export class RemoteDownloads {
     }
     this.busy = true;
     try {
-      const { commands, queuedDownloads } = await this.request(await this.report());
+      const { commands, queuedDownloads, cleanup } = await this.request(await this.report());
       this.pending = (queuedDownloads ?? commands).filter(command => !this.receipts[command.id]);
       for (const c of commands) {
         let receipt = this.receipts[c.id];
@@ -115,6 +140,18 @@ export class RemoteDownloads {
         }
         await this.request({ receipt, ...await this.report() });
         this.pending = this.pending.filter(command => command.id !== c.id);
+      }
+      if(!commands.length&&cleanup?.length){
+        const candidate=cleanup[0],d=this.downloads;
+        await d.serial(async()=>{
+          const job=d.jobs.find(item=>item.id===candidate.job);
+          const selected=job?.selected.find(item=>item.index===candidate.index&&item.libraryId===candidate.library);
+          if(!job||!selected||job.protected||d.active.has(job.id)||!["paused","ready","downloaded"].includes(job.state))return;
+          const file=d.library.files.find(item=>item.id===selected.libraryId);
+          if(file?.state!=="ready"||d.options.isInUse?.(file.id))return;
+          await d._removeEpisode(job.id,selected.index);
+          this.storageAt=0;
+        });
       }
     } finally { this.busy = false; }
   }
