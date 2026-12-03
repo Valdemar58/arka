@@ -69,7 +69,7 @@ function ReleaseCardText({name, release, expanded=false, footer}: {name:string;r
 }
 
 function Stats({size,seeders}: {size:string;seeders?:number}) {
-  return <><span>{size}</span><span>{seeders===undefined?"· Нет данных о раздающих":`· ${seeders} раздают`}</span></>;
+  return <><span>{size}</span>{seeders !== undefined && <span>· {seeders} раздают</span>}</>;
 }
 
 function RemoveRelease({job,quote,busy,onClose,onRemove}: {job:DownloadJob;quote:Command|undefined;busy:boolean;onClose:()=>void;onRemove:()=>void}) {

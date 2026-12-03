@@ -63,6 +63,7 @@ export type Account = {
   name: string;
   email: string | null;
   admin: boolean;
+  moderator?: boolean;
   blocked: boolean;
   /** Есть учётка единого входа (входил через Authentik или одобрен) */
   linked: boolean;

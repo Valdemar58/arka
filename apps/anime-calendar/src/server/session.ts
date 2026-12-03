@@ -17,6 +17,7 @@ export type User = {
   jellyfin_id: string;
   name: string;
   is_admin: number;
+  is_moderator?: number;
   shiki_user_id: number | null;
   shiki_nickname: string | null;
   shiki_access: string | null;
