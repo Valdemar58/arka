@@ -50,9 +50,9 @@ function DeviceIcon({ online }: { online: boolean }) {
   </span>;
 }
 
-type Props = { sidebar?: boolean; labelClass?: string; inline?: boolean; onOpenChange?: (open: boolean) => void; busy?: boolean };
+type Props = { sidebar?: boolean; labelClass?: string; inline?: boolean; onOpenChange?: (open: boolean) => void; onManageDevices?: () => void; busy?: boolean };
 
-export function DeviceSelector({ sidebar, labelClass, inline, onOpenChange, busy }: Props) {
+export function DeviceSelector({ sidebar, labelClass, inline, onOpenChange, onManageDevices, busy }: Props) {
   const selection = useDeviceSelection();
   const qc = useQueryClient();
   const anchor = useRef<HTMLButtonElement>(null);
@@ -141,7 +141,7 @@ export function DeviceSelector({ sidebar, labelClass, inline, onOpenChange, busy
       finally { setConnecting(false); }
     }}>{connecting ? "Подключаем…" : "Подключить этот компьютер"}</button>}
     {!available.length && !needsBinding && !devices.isError && <p className="px-2.5 py-2 text-sm text-gray-400">{devices.isFetching ? "Загружаем устройства…" : "Пока нет подключённых устройств."}</p>}
-    <Link href="/devices" onClick={() => show(false)} className="block rounded-md px-2.5 py-2 text-sm text-gray-300 hover:bg-gray-800">Мои устройства</Link>
+    <Link href="/devices" onClick={() => { show(false); onManageDevices?.(); }} className="block rounded-md px-2.5 py-2 text-sm text-gray-300 hover:bg-gray-800">Мои устройства</Link>
     {error && <p role="alert" className="break-words px-2.5 py-2 text-xs text-amber-300">{error}</p>}
   </div> : null;
 

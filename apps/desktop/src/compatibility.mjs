@@ -11,9 +11,9 @@ export function assessServer(info){
   }
   const d=info.desktop,p=d?.protocol;
   if(d?.manifestVersion!==1||!Number.isSafeInteger(p?.min)||!Number.isSafeInteger(p?.max)||p.min<1||p.max<p.min||!Array.isArray(d.capabilities)||!Array.isArray(d.requiredClientCapabilities)||[...d.capabilities,...d.requiredClientCapabilities].some(x=>typeof x!=="string"||x.length>100))throw Error("Сервер вернул неподдерживаемое описание совместимости. Обновите сервер.");
-  if(product.protocol<p.min||product.protocol>p.max)throw Error(`Сервер поддерживает протокол ${p.min}–${p.max}, приложение — ${product.protocol}. Выберите совместимый сервер или канал обновления приложения.`);
+  if(product.protocol<p.min||product.protocol>p.max)throw Error(`Сервер поддерживает протокол ${p.min}–${p.max}, приложение — ${product.protocol}. Выберите совместимый сервер или проверьте настройки ветки обновлений.`);
   if(requiredServerCapabilities.some(c=>!d.capabilities.includes(c)))throw Error("Сервер не предоставляет обязательные возможности desktop. Обновите сервер.");
-  if(d.requiredClientCapabilities.some(c=>!clientCapabilities.includes(c)))throw Error("Сервер требует возможности, которых нет в этой версии desktop. Проверьте канал обновления или используйте совместимый сервер.");
+  if(d.requiredClientCapabilities.some(c=>!clientCapabilities.includes(c)))throw Error("Сервер требует возможности, которых нет в этой версии desktop. Проверьте ветку обновлений или используйте совместимый сервер.");
   return {legacy:false,protocol:product.protocol,name:String(info.name||"").slice(0,80)};
 }
 

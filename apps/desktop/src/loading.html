@@ -1,7 +1,73 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'none'"><title>home_theater</title><link rel="stylesheet" href="loading.css"></head><body>
-<main><section class="update-content" aria-labelledby="heading"><img class="app-icon" src="icon.png" width="48" height="48" alt=""><div class="heading-row"><span class="spinner" aria-hidden="true"></span><h1 id="heading">Проверяем обновления</h1></div><p id="detail" role="status">Перед подключением к вашему серверу</p>
-<div id="download" hidden><progress id="progress" value="0" max="100" aria-label="Загрузка обновления"></progress><output id="transfer"></output></div><p id="error" role="alert" hidden></p>
-<div class="update-meta"><span id="version"></span><label>Канал<select id="channel" aria-label="Канал обновлений" disabled><option value="stable">Стабильные</option><option value="preview">Тестовые</option></select></label></div>
-<div class="actions"><button id="primary" type="button" hidden>Повторить</button><button id="releases" class="quiet" type="button" hidden>Скачать вручную</button><button id="exit" class="quiet" type="button" hidden>Закрыть</button></div>
-<div class="actions" id="navigation" hidden><button id="back" class="quiet" type="button">Вернуться</button><button id="choose" class="quiet" type="button">Выбрать другой сервер</button><button id="local" class="quiet" type="button">Локальные файлы</button></div>
-<p id="action-error" role="alert" hidden></p></section></main><script src="loading.js"></script></body></html>
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'none'">
+  <title>home_theater</title>
+  <link rel="stylesheet" href="loading.css">
+</head>
+<body>
+  <header class="window-bar">
+    <button id="back" class="back quiet" type="button" aria-label="Назад" title="Назад" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+    </button>
+    <span>home_theater</span>
+  </header>
+  <main id="startup" class="startup">
+    <div class="emblem" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M3 10h18v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Zm0 0L2 5l18-3 1 5ZM7 4l4 4m3-5 4 4"/></svg>
+    </div>
+    <div class="heading" aria-live="polite">
+      <h1 id="heading">Проверяем обновления</h1>
+      <p id="detail">Проверяем, доступна ли новая версия приложения.</p>
+    </div>
+    <div class="signal">
+      <div id="status" class="status"><span class="spinner" aria-hidden="true"></span><span id="context">Получаем данные о выпуске</span></div>
+      <div id="download" class="download" hidden>
+        <progress id="progress" value="0" max="100" aria-label="Загрузка обновления"></progress>
+        <output id="transfer"></output>
+      </div>
+      <div id="failure" class="failure" role="alert" hidden>
+        <span class="failure-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 9v4m0 4h.01M10.3 4.8 2.8 18a1.5 1.5 0 0 0 1.3 2.2h15.8a1.5 1.5 0 0 0 1.3-2.2L13.7 4.8a2 2 0 0 0-3.4 0Z"/></svg></span>
+        <div class="failure-copy">
+          <strong id="reason"></strong>
+          <p id="error"></p>
+          <div id="server" class="server" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01"/></svg>
+            <span id="server-name"></span><span id="server-address" class="muted"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+  <main id="settings" class="settings" aria-labelledby="settings-heading" hidden>
+    <h1 id="settings-heading">Настройки приложения</h1>
+    <section aria-labelledby="updates-heading">
+      <h2 id="updates-heading">Обновления</h2>
+      <div class="branch">
+        <div><label for="channel">Ветка обновлений</label><p id="branch-note">Новые функции до стабильного выпуска.</p></div>
+        <div class="branch-select">
+          <select id="channel" aria-describedby="branch-note">
+            <option value="stable">Стабильная</option><option value="preview">Экспериментальная</option>
+          </select>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </div>
+      </div>
+      <p id="settings-status" role="status" hidden></p>
+    </section>
+  </main>
+  <footer class="footer">
+    <span id="version"></span>
+    <div class="actions">
+      <button id="preferences" class="quiet" type="button" hidden>Настройки приложения</button>
+      <button id="local" class="quiet" type="button" hidden>Локальные файлы</button>
+      <button id="releases" class="quiet" type="button" hidden>Скачать вручную</button>
+      <button id="choose" class="quiet" type="button" hidden>Другой сервер</button>
+      <button id="primary" type="button" hidden>Повторить подключение</button>
+    </div>
+    <p id="action-error" role="alert" hidden></p>
+  </footer>
+  <script src="loading.js"></script>
+</body>
+</html>
