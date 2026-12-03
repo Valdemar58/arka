@@ -6,7 +6,7 @@ import { volumeFor } from "./volumes.mjs";
 export class RemoteDownloads {
   constructor(downloads, request, file, folder, options={}) {
     this.downloads = downloads; this.request = request; this.file = file; this.folder = folder; this.receipts = {}; this.busy = false;
-    this.options=options;
+    this.options=options; this.pending=[];
   }
   async load() {
     try { this.receipts = JSON.parse(await readFile(this.file, "utf8")); } catch (e) { if (e.code !== "ENOENT") throw e; }
@@ -95,10 +95,15 @@ export class RemoteDownloads {
     return { job: j.id };
   }
   async tick() {
-    if (this.busy) {await this.request(await this.report());return;}
+    if (this.busy) {
+      const { queuedDownloads } = await this.request(await this.report());
+      if (queuedDownloads) this.pending = queuedDownloads.filter(command => !this.receipts[command.id]);
+      return;
+    }
     this.busy = true;
     try {
-      const { commands } = await this.request(await this.report());
+      const { commands, queuedDownloads } = await this.request(await this.report());
+      this.pending = (queuedDownloads ?? commands).filter(command => !this.receipts[command.id]);
       for (const c of commands) {
         let receipt = this.receipts[c.id];
         if (!receipt) {
@@ -109,6 +114,7 @@ export class RemoteDownloads {
           await rename(this.file + ".tmp", this.file);
         }
         await this.request({ receipt, ...await this.report() });
+        this.pending = this.pending.filter(command => command.id !== c.id);
       }
     } finally { this.busy = false; }
   }

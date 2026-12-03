@@ -7,7 +7,8 @@ import { ComputerDesktopIcon } from "@heroicons/react/24/outline";
 
 type Binding={id:string|null;label?:string;status:string;active?:boolean;online?:boolean;error?:string|null};
 type Bridge={deviceInfo:()=>Promise<Binding>;linkDevice:()=>Promise<Binding>;unlinkDevice:()=>Promise<Binding>;openLocalLibrary?:()=>void};
-const bridge=()=>typeof window==='undefined'?undefined:(window as Window&{homeTheaterDesktop?:Bridge}).homeTheaterDesktop;
+export const desktopBridge=()=>typeof window==='undefined'?undefined:(window as Window&{homeTheaterDesktop?:Bridge}).homeTheaterDesktop;
+const bridge=desktopBridge;
 export function useCurrentDesktop(){
   const [desktop,setDesktop]=useState(false);
   useEffect(()=>setDesktop(!!bridge()),[]);
