@@ -10,11 +10,12 @@ import { displayTitle } from "@/lib/schedule";
 import { ago } from "@/lib/time";
 import type { ListEntryWithMedia, ListStatus, MediaLite, SharedItem, SharedListDetail } from "@/lib/types";
 import { useUrlState } from "@/lib/useUrlState";
-import { Avatar } from "./Avatar";
+import { UserAvatar, PersonPreview } from "./PersonPreview";
 import { useHoverCard } from "./HoverCard";
 import { Img } from "./Img";
 import { useConfirm } from "./Dialogs";
-import { GroupPlan, AvatarStack } from "./GroupPlan";
+import { GroupPlan } from "./GroupPlan";
+import { RoomMemberStack } from "./RoomMemberStack";
 import { GroupsTitle } from "./SharedListsView";
 import { Button, EmptyState, ErrorBox, Skel, cx } from "./ui";
 import { WatchTogetherDialog } from "./WatchTogetherDialog";
@@ -56,7 +57,7 @@ function ItemRow({ item, list, onTogether, onRemove }: { item: SharedItem; list:
                 className={cx("inline-flex items-center gap-1.5 rounded-full py-0.5 pl-0.5 pr-2.5 text-xs ring-1",
                   s.status === "completed" ? "bg-green-500/10 text-green-200 ring-green-500/30"
                     : s.status && !s.hidden ? "bg-indigo-500/10 text-indigo-200 ring-indigo-500/30" : "bg-gray-800 text-gray-400 ring-gray-700")}>
-                <Avatar user={who} className="h-5 w-5 text-[10px]" />
+                <UserAvatar user={who} className="h-5 w-5 text-[10px]" />
                 {memberText(s, m.episodes)}
               </span>
             );
@@ -224,9 +225,9 @@ export function SharedListView({ id }: { id: number }) {
       {Boolean(err) && <ErrorBox error={err} />}
       {/* Участники */}
       <div className="flex flex-wrap items-center gap-2">
-        <AvatarStack members={list.members} label="Участники комнаты" />
+        <RoomMemberStack members={list.members} label="Участники комнаты" />
         {owner && <details className="relative"><summary className="cursor-pointer text-xs text-gray-400 hover:text-white">Управление участниками</summary>
-          <div className="absolute left-0 top-full z-20 mt-2 w-64 rounded-xl bg-gray-800 p-3 shadow-xl">{list.members.filter(m => m.id !== me?.id).map(m => <div key={m.id} className="flex items-center gap-2 py-2"><Avatar user={m} className="h-6 w-6 text-xs" /><span className="min-w-0 flex-1 truncate text-sm">{m.name}{m.status === "invited" ? " · приглашён" : ""}</span><button aria-label={`Убрать ${m.name}`} className="rounded p-2 text-gray-400 hover:bg-gray-700 hover:text-white" onClick={async () => { if (await confirm({ title: `Убрать ${m.name} из группы?`, confirm: "Убрать", danger: true })) void action({ action: "remove", userId: m.id }); }}><XMarkIcon className="h-4 w-4" /></button></div>)}</div>
+          <div className="absolute left-0 top-full z-20 mt-2 w-64 rounded-xl bg-gray-800 p-3 shadow-xl">{list.members.filter(m => m.id !== me?.id).map(m => <div key={m.id} className="flex items-center gap-2 py-2"><UserAvatar user={m} className="h-6 w-6 text-xs" /><PersonPreview user={m} hoverOnly className="min-w-0 flex-1 truncate text-sm">{m.name}{m.status === "invited" ? " · приглашён" : ""}</PersonPreview><button aria-label={`Убрать ${m.name}`} className="rounded p-2 text-gray-400 hover:bg-gray-700 hover:text-white" onClick={async () => { if (await confirm({ title: `Убрать ${m.name} из группы?`, confirm: "Убрать", danger: true })) void action({ action: "remove", userId: m.id }); }}><XMarkIcon className="h-4 w-4" /></button></div>)}</div>
         </details>}
         {list.capabilities?.invite && friendsOut.length > 0 && (
           <div className="relative">
@@ -236,7 +237,7 @@ export function SharedListView({ id }: { id: number }) {
                 {friendsOut.map((f) => (
                   <button key={f.id} onClick={() => { setInvite(false); void action({ action: "invite", userId: f.id }); }}
                     className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-gray-700">
-                    <Avatar user={f} className="h-6 w-6 text-xs" />{f.name}
+                    <UserAvatar user={f} hoverOnly className="h-6 w-6 text-xs" /><PersonPreview user={f} hoverOnly />
                   </button>
                 ))}
               </div>

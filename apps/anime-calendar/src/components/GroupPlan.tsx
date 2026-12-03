@@ -14,7 +14,8 @@ import { formatAiring, relative } from "@/lib/time";
 import type { MediaLite, SharedListDetail } from "@/lib/types";
 import { SessionEditor } from "./SessionEditor";
 import { episodeLabel, legacyBlocks, sessionTimeline } from "@/lib/session-plan";
-import { Avatar } from "./Avatar";
+import { RoomMemberStack } from "./RoomMemberStack";
+import { UserAvatar, PersonPreview } from "./PersonPreview";
 import { useConfirm } from "./Dialogs";
 import { Img } from "./Img";
 import { Badge, Button, cx, ErrorBox } from "./ui";
@@ -145,7 +146,7 @@ function SessionRow({ s, m, me, name, members, canCancel, onRsvp, onCancel, onEd
         <ol className="space-y-2 py-3">{blocks.map((b, i) => <li key={b.anilistId} className="text-sm"><p>{media.get(b.anilistId) ? displayTitle(media.get(b.anilistId)!.title) : `#${b.anilistId}`} · серии {episodeLabel(b.episodes)}</p><p className="text-xs tabular-nums text-gray-400">{time(timeline[i].start)} — {time(timeline[i].end)}{i < blocks.length - 1 && b.breakMinutes > 0 ? ` · перерыв ${b.breakMinutes} мин` : ""}</p></li>)}</ol>
         <p className="text-xs text-gray-400">Окончание ≈ {time(timeline.at(-1)!.end)} · {s.plan?.timeZone ?? when.tz}{s.plan?.skipCredits ? " · без OP/ED (оценка)" : ""}</p>
         {canCancel && <Button size="sm" variant="ghost" onClick={onEdit}>Редактировать сеанс</Button>}
-        <AvatarStack members={members.filter(u => s.rsvp.some(r => r.userId === u.id && r.answer === "yes"))} label="Планируют прийти" />
+        <RoomMemberStack members={members.filter(u => s.rsvp.some(r => r.userId === u.id && r.answer === "yes"))} label="Планируют прийти" />
         {s.status === "planned" && (
           <div className="flex flex-wrap items-center gap-1.5">
             {RSVP.map(([a, label]) => {
@@ -246,17 +247,17 @@ function Poll({ plan, list, media, me, name, act }: { plan: Plan; list: SharedLi
             const mine = o.votes.includes(me);
             const won = p.winner === o.anilistId;
             return (
-              <li key={o.anilistId}>
+              <li key={o.anilistId} className="flex items-center gap-2">
                 <button disabled={!open || !plan.capabilities.vote} onClick={() => act({ action: "vote", pollId: p.id, anilistId: o.anilistId })}
-                  className={cx("relative flex w-full items-center gap-2 overflow-hidden rounded-lg px-2 py-1.5 text-left text-sm ring-1",
+                  className={cx("relative flex min-w-0 flex-1 items-center gap-2 overflow-hidden rounded-lg px-2 py-1.5 text-left text-sm ring-1",
                     won ? "tone-positive soft" : mine ? "ring-accent-500/60" : "ring-gray-700", open && "hover:bg-gray-700/40")}>
                   <span className="absolute inset-y-0 left-0 bg-accent-500/15" style={{ width: `${(o.votes.length / max) * 100}%` }} />
                   <span className={cx("relative grid h-4 w-4 shrink-0 place-items-center rounded ring-1", mine ? "bg-accent-500 ring-accent-500" : "ring-gray-500")}>
                     {mine && <CheckIcon className="h-3 w-3 text-white" />}
                   </span>
                   <span className="relative min-w-0 flex-1 truncate">{m ? displayTitle(m.title) : "?"}</span>
-                  <span className="relative flex -space-x-2" title={o.votes.map(name).join(", ") || "Нет голосов"}>{o.votes.slice(0, 3).map(id => { const u = list.members.find(m => m.id === id); return u ? <Avatar key={id} user={u} className="h-6 w-6 text-[10px] ring-2 ring-gray-800" /> : null; })}{o.votes.length > 3 && <span className="grid h-6 w-6 place-items-center rounded-full bg-gray-700 text-[10px]">+{o.votes.length - 3}</span>}</span>
                 </button>
+                <RoomMemberStack members={list.members.filter(member => o.votes.includes(member.id))} label="Проголосовали" limit={3} compact />
               </li>
             );
           })}
@@ -316,26 +317,11 @@ function Control({ plan, list, me, act }: { plan: Plan; list: SharedListDetail; 
     </div>
     {plan.legacyPermissions && owner && <details><summary className="cursor-pointer text-sm text-gray-400">Прежний пресет и персональные пульты</summary>
       <div className="mt-3 space-y-2"><div className="flex gap-2">{(["equal", "host"] as const).map(preset => <Button key={preset} size="sm" disabled={plan.preset === preset} onClick={() => act({ action: "preset", preset })}>{preset === "equal" ? "Все управляют" : "Организатор"}</Button>)}</div>
-      {plan.preset === "host" && list.members.filter(m => m.status === "member" && m.id !== list.ownerId).map(m => <div key={m.id} className="flex items-center gap-2"><Avatar user={m} className="h-6 w-6 text-xs" /><span className="flex-1 text-sm">{m.name}</span><Button size="sm" onClick={() => act({ action: "grant", userId: m.id, control: !plan.control.includes(m.id) })}>{plan.control.includes(m.id) ? "Забрать пульт" : "Дать пульт"}</Button></div>)}</div>
+      {plan.preset === "host" && list.members.filter(m => m.status === "member" && m.id !== list.ownerId).map(m => <div key={m.id} className="flex items-center gap-2"><UserAvatar user={m} className="h-6 w-6 text-xs" /><PersonPreview user={m} hoverOnly className="flex-1 text-sm" /><Button size="sm" onClick={() => act({ action: "grant", userId: m.id, control: !plan.control.includes(m.id) })}>{plan.control.includes(m.id) ? "Забрать пульт" : "Дать пульт"}</Button></div>)}</div>
     </details>}
     <p className="text-xs text-gray-400">Создание и завершение голосований, изменение прав — у организатора. Разрешение хостинга не включает раздачу чужих файлов.</p>
     {owner && <Button size="sm" disabled={saving} onClick={async () => { setSaving(true); try { if (await act({ action: "permissions", permissions: draft ?? plan.permissions })) setDraft(null); } finally { setSaving(false); } }}>{saving ? "Сохраняем…" : "Сохранить права"}</Button>}
   </div>;
-}
-
-export function AvatarStack({ members, label }: { members: SharedListDetail["members"]; label: string }) {
-  if (!members.length) return null;
-  return <details className="group relative w-fit">
-    <summary aria-label={label} className="flex cursor-pointer list-none items-center -space-x-2 rounded-full focus-visible:outline-2 focus-visible:outline-accent-400">
-      {members.slice(0, 4).map(u => <Avatar key={u.id} user={u} className="h-8 w-8 text-xs ring-2 ring-gray-900" />)}
-      {members.length > 4 && <span className="grid h-8 w-8 place-items-center rounded-full bg-gray-700 text-xs ring-2 ring-gray-900">+{members.length - 4}</span>}
-      <span className="sr-only">{label}: {members.map(m => m.name).join(", ")}</span>
-    </summary>
-    <div className="absolute left-0 top-full z-30 mt-2 w-64 max-w-[80vw] rounded-xl bg-gray-800 p-3 shadow-xl">
-      <p className="mb-2 text-xs text-gray-400">{label}</p>
-      {members.map(u => <Link key={u.id} href={`/users/${u.id}`} className="flex items-center gap-2 rounded px-2 py-1.5 hover:bg-gray-700"><Avatar user={u} className="h-6 w-6 text-xs" /><span className="truncate text-sm">{u.name}</span></Link>)}
-    </div>
-  </details>;
 }
 
 function History({ plan, list, media }: { plan: Plan; list: SharedListDetail; media: Map<number, MediaLite> }) {
@@ -349,7 +335,7 @@ function History({ plan, list, media }: { plan: Plan; list: SharedListDetail; me
         <div className="min-w-0 space-y-2"><p className="text-xs text-gray-400">{when.date} · {when.time} {when.tz}</p>
           <Link className="block font-medium hover:text-accent-300" href={`/anime/${s.anilistId}`}>{m ? displayTitle(m.title) : `Тайтл #${s.anilistId}`}</Link>
           <div className="space-y-1 text-sm text-gray-400">{(s.plan?.blocks ?? legacyBlocks(s)).map(b => <p key={b.anilistId}>{media.get(b.anilistId) ? displayTitle(media.get(b.anilistId)!.title) : `#${b.anilistId}`} · серии {episodeLabel(b.episodes)}</p>)}<p>{s.status === "cancelled" ? "Отменён" : "Завершён"}</p></div>
-          <AvatarStack members={list.members.filter(u => s.rsvp.some(r => r.userId === u.id && r.answer === "yes"))} label="Подтвердили участие (RSVP)" />
+          <RoomMemberStack members={list.members.filter(u => s.rsvp.some(r => r.userId === u.id && r.answer === "yes"))} label="Подтвердили участие (RSVP)" />
         </div>
       </li>;
     })}</ul> : <p className="text-sm text-gray-400">Здесь появятся прошедшие сеансы комнаты.</p>}

@@ -7,6 +7,8 @@ import { api, useSharedLists } from "@/lib/client";
 import { formatDateTime } from "@/lib/time";
 import { Badge, Button, ErrorBox } from "./ui";
 import { PrivateLink } from "./PrivateLink";
+import { PersonPreview } from "./PersonPreview";
+import { RoomInvitePreview } from "./RoomInvitePreview";
 
 const STATE_TONE = { active: "accent", pending: "warning", used: "positive", expired: "neutral", revoked: "neutral" } as const;
 
@@ -19,11 +21,11 @@ export function InviteRow({ inv, onRevoke, from, busy = false }: { inv: InviteVi
         {inv.note && <span className="break-words font-medium">{inv.note}</span>}
         {inv.group && <span className="break-words text-gray-400">в группу «{inv.group}»</span>}
       </div><p className="text-xs leading-relaxed text-gray-400">
-        {from && <span>Создал {inv.inviter.name} · </span>}
+        {from && <span>Создал <PersonPreview user={inv.inviter} /> · </span>}
         {inv.state === "used" ? `Использовано${inv.usedAt ? ` · ${formatDateTime(inv.usedAt)}` : ""}` : inv.state === "expired" ? `Срок истёк ${formatDateTime(inv.expiresAt)}` : active ? `Действует до ${formatDateTime(inv.expiresAt)}` : `Создано ${formatDateTime(inv.createdAt)}`}
       </p>
       {inv.state === "used" && <p className="text-sm text-gray-300">
-        Зарегистрировался: <span className="font-medium break-words text-gray-100">{inv.usedBy?.name ?? "Аккаунт недоступен"}</span>
+        Зарегистрировался: <span className="font-medium break-words text-gray-100">{inv.usedBy ? <PersonPreview user={inv.usedBy} /> : "Аккаунт недоступен"}</span>
       </p>}</div>
       {onRevoke && active && <button type="button" disabled={busy} onClick={onRevoke} aria-label={`Отозвать приглашение${inv.note ? `: ${inv.note}` : ""}`} title="Отозвать приглашение" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-gray-400 hover:bg-gray-700 hover:text-gray-100 focus-visible:outline-2 focus-visible:outline-accent-300 disabled:opacity-40"><XMarkIcon className="h-4 w-4"/></button>}
     </div>
@@ -43,6 +45,7 @@ export function InvitePanel({ search = "" }: { search?: string }) {
   if (!data) return <p role="status" className="text-sm text-gray-400">Загружаем приглашения…</p>;
   if (!data.enabled) return <p className="text-sm text-gray-400">Ссылки на регистрацию создаёт администратор сервера.</p>;
   const mine = (groups ?? []).filter(g => g.role !== "invited");
+  const selectedRoom = mine.find(room => room.id === groupId);
   const invites = data.invites.map(inv => inv.id === created?.id && inv.state === "active" ? {...inv, link:created.link} : inv);
   if (created && !invites.some(inv => inv.id === created.id)) invites.unshift(created);
   const visible = invites.filter(inv => inv.id === created?.id || [inv.note, inv.group, inv.inviter.name, inv.usedBy?.name, INVITE_STATE_LABEL[inv.state]]
@@ -75,6 +78,7 @@ export function InvitePanel({ search = "" }: { search?: string }) {
         <label className="grid min-w-0 gap-1.5 text-sm text-gray-300"><span>Срок действия</span><select className={input} value={hours} onChange={e=>setHours(Number(e.target.value))}><option value={1}>1 час</option><option value={24}>24 часа</option><option value={168}>7 дней</option></select></label>
         {mine.length > 0 && <label className="grid min-w-0 gap-1.5 text-sm text-gray-300 sm:col-span-2"><span>Комната</span><select className={input} value={groupId} onChange={e=>setGroupId(e.target.value?Number(e.target.value):"")}><option value="">Без комнаты</option>{mine.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select></label>}
       </div>
+      {selectedRoom && <RoomInvitePreview room={selectedRoom} />}
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="ghost" disabled={busy} onClick={() => { setErr(null); setComposer(false); }}>Отмена</Button>
         <Button type="submit" variant="primary" disabled={busy}><LinkIcon className="size-4"/>{busy?"Создаём…":"Создать ссылку"}</Button>

@@ -25,6 +25,7 @@ import { SIDEBAR_COOKIE, type SidebarMode } from "@/lib/sidebar";
 import { SidebarNavigation } from "./SidebarNavigation";
 import { Avatar } from "./Avatar";
 import { HoverCardHost } from "./HoverCard";
+import { PersonProfileLink, UserAvatar } from "./PersonPreview";
 import { ModeProvider, ModeSwitch, sectionHref, sectionOf, useMode, type Section } from "./Mode";
 import { Notifications } from "./Notifications";
 import { DeviceSelectionProvider, DeviceSelector } from "./DeviceSelector";
@@ -146,6 +147,7 @@ function Shell({ userName, sidebar = "collapsed", children }: ShellProps) {
   };
 
   return <DeviceSelectionProvider userId={me?.id}>
+    <HoverCardHost>
     <div className="min-h-screen">
       {/* Боковая панель (десктоп) */}
       <aside onMouseEnter={bar.enter} onMouseLeave={bar.leave}
@@ -173,10 +175,10 @@ function Shell({ userName, sidebar = "collapsed", children }: ShellProps) {
         <div className="overflow-hidden border-t border-gray-700/60 px-2 py-3">
           {/* Ширина постоянная: при сворачивании ничего не переносится, правое просто уходит за край */}
           <div className="flex w-60 items-center justify-between gap-2 rounded-md px-1 py-2">
-            <Link href={me ? `/users/${me.id}` : "#"} title="Мой профиль" className="flex min-w-0 items-center gap-2 rounded-md hover:text-indigo-300">
-              {me ? <Avatar user={me} /> : <span className="h-8 w-8 shrink-0 rounded-full bg-gray-700" />}
+            {me ? <PersonProfileLink user={me} title="Мой профиль" className="flex min-w-0 items-center gap-2 rounded-md hover:text-indigo-300">
+              <Avatar user={me} />
               <span className={cx("truncate whitespace-nowrap text-sm font-medium transition-opacity duration-150", bar.label)}>{userName}</span>
-            </Link>
+            </PersonProfileLink> : <span className="h-8 w-8 shrink-0 rounded-full bg-gray-700" />}
             <button onClick={logout} title="Выйти" className={cx("rounded p-1.5 text-gray-400 transition-opacity hover:bg-gray-700 hover:text-white", bar.label)}>
               <ArrowRightStartOnRectangleIcon className="h-5 w-5" />
             </button>
@@ -201,7 +203,7 @@ function Shell({ userName, sidebar = "collapsed", children }: ShellProps) {
 
         {/* На телефоне режимы — отдельной строкой под шапкой */}
         <div className="relative z-10 bg-gray-900 px-4 pt-3 md:hidden"><ModeSwitch wide /></div>
-        <main className="app-main min-w-0 px-4 pb-24 pt-4 md:pb-10 md:pt-6 lg:px-8"><MaintenanceNotice /><StaleBanner /><HoverCardHost>{children}</HoverCardHost></main>
+        <main className="app-main min-w-0 px-4 pb-24 pt-4 md:pb-10 md:pt-6 lg:px-8"><MaintenanceNotice /><StaleBanner />{children}</main>
       </div>
 
       <Drawer open={mobileMenu} onClose={() => setMobileMenu(false)} title="Меню">
@@ -213,7 +215,7 @@ function Shell({ userName, sidebar = "collapsed", children }: ShellProps) {
               <Icon className="h-6 w-6 shrink-0" />{label}
             </Link>
           ))}
-          {me && <Link href={`/users/${me.id}`} onClick={() => setMobileMenu(false)} className="flex items-center gap-3 rounded-lg px-3 py-3 hover:bg-gray-800"><Avatar user={me} />Мой профиль</Link>}
+          {me && <div className="flex items-center gap-3 rounded-lg px-3 py-3 hover:bg-gray-800"><UserAvatar user={me} /><PersonProfileLink user={me} onClick={() => setMobileMenu(false)}>Мой профиль</PersonProfileLink></div>}
 
           <button onClick={logout} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-gray-400 hover:bg-gray-800"><ArrowRightStartOnRectangleIcon className="h-5 w-5" />Выйти</button>
         </nav>
@@ -230,5 +232,6 @@ function Shell({ userName, sidebar = "collapsed", children }: ShellProps) {
         ))}
       </nav>
     </div>
+    </HoverCardHost>
   </DeviceSelectionProvider>;
 }

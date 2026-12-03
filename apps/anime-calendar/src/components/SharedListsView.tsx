@@ -6,7 +6,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, usePeople, useSharedLists } from "@/lib/client";
 import type { SharedListSummary } from "@/lib/types";
-import { Avatar } from "./Avatar";
+import { RoomMemberStack } from "./RoomMemberStack";
+import { UserAvatar, PersonPreview } from "./PersonPreview";
 import { Img } from "./Img";
 import { Button, EmptyState, ErrorBox, Modal, Skel } from "./ui";
 
@@ -58,7 +59,7 @@ export function CreateListModal({ open, onClose, withTitle }: { open: boolean; o
                   <label className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-gray-700/40">
                     <input type="checkbox" checked={picked.has(f.id)} className="h-4 w-4 accent-indigo-500"
                       onChange={() => setPicked((s) => { const n = new Set(s); if (n.has(f.id)) n.delete(f.id); else n.add(f.id); return n; })} />
-                    <Avatar user={f} /><span className="text-sm">{f.name}</span>
+                    <UserAvatar user={f} hoverOnly /><PersonPreview user={f} hoverOnly className="text-sm" />
                   </label>
                 </li>
               ))}
@@ -87,10 +88,6 @@ function ListCard({ l }: { l: SharedListSummary }) {
       </div>
       <div className="space-y-2 p-3">
         <p className="truncate font-semibold">{l.name}</p>
-        <div className="flex items-center gap-2">
-          <div className="flex -space-x-2">{members.slice(0, 5).map((m) => <Avatar key={m.id} user={m} className="h-7 w-7 text-xs ring-2 ring-gray-900" />)}</div>
-          <span className="truncate text-xs text-gray-400">{members.map((m) => m.name).join(", ")}</span>
-        </div>
         <p className="text-xs text-gray-400">
           {l.counts.total} тайтлов{l.counts.watching > 0 && ` · смотрим ${l.counts.watching}`}{l.counts.done > 0 && ` · досмотрели ${l.counts.done}`}
         </p>
@@ -100,13 +97,18 @@ function ListCard({ l }: { l: SharedListSummary }) {
   if (l.role === "invited") return (
     <div className="overflow-hidden rounded-xl bg-gray-800/60 ring-1 ring-indigo-500/50">
       {body}
+      <div className="px-3 pb-3"><RoomMemberStack members={members} label="Участники комнаты" /></div>
       <div className="flex gap-2 px-3 pb-3">
         <Button size="sm" variant="primary" onClick={() => respond("accept")}>Присоединиться</Button>
         <Button size="sm" onClick={() => respond("decline")}>Отклонить</Button>
       </div>
     </div>
   );
-  return <Link href={`/groups/${l.id}`} className="block overflow-hidden rounded-xl bg-gray-800/60 ring-1 ring-gray-700 transition hover:ring-gray-500">{body}</Link>;
+  return <div className="relative overflow-hidden rounded-xl bg-gray-800/60 ring-1 ring-gray-700 transition hover:ring-gray-500">
+    {body}
+    <Link href={`/groups/${l.id}`} aria-label={`Открыть комнату «${l.name}»`} className="absolute inset-0 rounded-xl focus-visible:outline-2 focus-visible:outline-accent-300" />
+    {members.length > 0 && <div className="relative z-10 w-fit px-3 pb-3"><RoomMemberStack members={members} label="Участники комнаты" /></div>}
+  </div>;
 }
 
 export function SharedListsView() {

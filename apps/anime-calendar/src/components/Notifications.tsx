@@ -82,7 +82,7 @@ export function Notifications() {
   }, [toasts]);
 
   useEffect(() => {
-    const onDown = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const onDown = (e: PointerEvent) => { if (e.target instanceof Element && !box.current?.contains(e.target) && !e.target.closest("[data-person-preview]")) setOpen(false); };
     document.addEventListener("pointerdown", onDown);
     return () => document.removeEventListener("pointerdown", onDown);
   }, []);

@@ -23,7 +23,7 @@ export const EVENT_TONE: Record<string, Tone> = {
 const eps = (from: number | null, to: number | null) => (from ? (to && to !== from ? `серии ${from}–${to}` : `серия ${from}`) : "");
 export const eventHref = (e: { anilistId: number; key: string }) => `/anime/${e.anilistId}/events/${encodeURIComponent(e.key)}`;
 
-function Avatar({ src, name, className }: { src: string | null; name: string; className?: string }) {
+function CharacterAvatar({ src, name, className }: { src: string | null; name: string; className?: string }) {
   return (
     <span title={name} className={cx("relative inline-block overflow-hidden rounded-full bg-gray-700 ring-2 ring-gray-900", className)}>
       {src ? <Img src={src} size="tiny" className="absolute inset-0 h-full w-full object-cover object-top" /> : <UserIcon className="absolute inset-0 m-auto h-1/2 w-1/2 text-gray-500" />}
@@ -52,7 +52,7 @@ function Participants({ list, shown = 4 }: { list: EventBrief["participants"]; s
   const rest = list.length - shown;
   return (
     <div ref={box} className="relative flex items-center gap-2" onPointerLeave={(e) => e.pointerType === "mouse" && setOpen(false)}>
-      <div className="flex -space-x-2">{list.slice(0, shown).map((p) => <Avatar key={p.id} src={p.image} name={p.name} className="h-8 w-8" />)}</div>
+      <div className="flex -space-x-2">{list.slice(0, shown).map((p) => <CharacterAvatar key={p.id} src={p.image} name={p.name} className="h-8 w-8" />)}</div>
       <button onClick={() => setOpen(!open)} onPointerEnter={(e) => e.pointerType === "mouse" && setOpen(true)} className="text-xs text-accent-300 hover:text-accent-200">
         {rest > 0 ? `+${rest} ${rest === 1 ? "участник" : "участников"}` : "участники"}
       </button>
@@ -70,7 +70,7 @@ function Participants({ list, shown = 4 }: { list: EventBrief["participants"]; s
                 <p className="text-[11px] uppercase tracking-wider text-gray-500">{role} · {ps.length}</p>
                 {ps.slice(0, 6).map((p) => (
                   <Link key={p.id} href={p.href} className="flex items-center gap-2 rounded-md px-1 py-1 text-sm hover:bg-gray-700">
-                    <Avatar src={p.image} name={p.name} className="h-6 w-6 ring-0" />{p.name}
+                    <CharacterAvatar src={p.image} name={p.name} className="h-6 w-6 ring-0" />{p.name}
                   </Link>
                 ))}
                 {ps.length > 6 && <p className="px-1 text-xs text-gray-500">и ещё {ps.length - 6}</p>}
@@ -205,7 +205,7 @@ export function EventView({ id, eventKey }: { id: number; eventKey: string }) {
           <div className="grid gap-2 sm:grid-cols-2">
             {e.participants.map((p) => (
               <Link key={p.id} href={p.href} className="flex items-center gap-3 rounded-xl bg-gray-800/50 p-2.5 ring-1 ring-gray-700 hover:ring-gray-500">
-                <Avatar src={p.image} name={p.name} className="h-10 w-10 ring-0" />
+                <CharacterAvatar src={p.image} name={p.name} className="h-10 w-10 ring-0" />
                 <span className="min-w-0"><span className="block truncate text-sm font-medium">{p.name}</span>{p.role && <span className="block text-xs text-gray-400">{p.role}</span>}</span>
               </Link>
             ))}

@@ -9,6 +9,7 @@ import type { ListEntryWithMedia, ListStatus } from "@/lib/types";
 import { useUrlState } from "@/lib/useUrlState";
 import { entryKey, ListControl } from "./ListControl";
 import { TitleCard } from "./TitleCard";
+import { PersonPreview } from "./PersonPreview";
 import { cx, EmptyState, ErrorBox, Skel } from "./ui";
 
 const TABS: (ListStatus | "waiting")[] = ["watching", "waiting", "planned", "completed", "on_hold", "dropped", "rewatching"];
@@ -70,7 +71,7 @@ export function ListsView({ owner }: { owner?: { id: number; name: string } } = 
           ))}
         </div>
       ) : items.length === 0 ? (
-        owner ? <EmptyState title="Здесь пока пусто">{owner.name} ещё ничего сюда не добавил.</EmptyState> : <EmptyState title="Здесь пока пусто">
+        owner ? <EmptyState title="Здесь пока пусто"><PersonPreview user={owner} /> ещё ничего сюда не добавил.</EmptyState> : <EmptyState title="Здесь пока пусто">
           Добавляй тайтлы из <Link href="/calendar" className="text-indigo-300 underline">календаря</Link> или{" "}
           <Link href="/browse" className="text-indigo-300 underline">каталога</Link>. Если привязан Shikimori, списки подтянутся оттуда.
         </EmptyState>

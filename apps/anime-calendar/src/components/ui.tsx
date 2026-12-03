@@ -1,7 +1,7 @@
 "use client";
 // Базовые элементы в стиле Seerr.
 import { XMarkIcon } from "@heroicons/react/24/outline";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useBodyScrollLock } from "@/lib/useBodyScrollLock";
 
@@ -85,12 +85,17 @@ export function Modal({ open, onClose, title, children, wide }: {
   open: boolean; onClose: () => void; title: string; children: React.ReactNode; wide?: boolean;
 }) {
   const [mounted, setMounted] = useState(false);
+  const dialog = useRef<HTMLDivElement>(null);
   useBodyScrollLock(open);
   useEffect(() => setMounted(true), []);
   useEffect(() => {
     if (!open) return;
     openModals++;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      const active = document.querySelectorAll("[data-app-modal]");
+      if (dialog.current && active.item(active.length - 1) === dialog.current) onClose();
+    };
     window.addEventListener("keydown", onKey);
     return () => { openModals--; window.removeEventListener("keydown", onKey); };
   }, [open, onClose]);
@@ -99,7 +104,7 @@ export function Modal({ open, onClose, title, children, wide }: {
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-gray-900/80 p-0 backdrop-blur-sm sm:items-center sm:p-4" onClick={onClose}>
       <div
-        role="dialog" aria-modal="true" aria-label={title}
+        ref={dialog} data-app-modal role="dialog" aria-modal="true" aria-label={title}
         className={cx("flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-xl bg-gray-800 shadow-2xl ring-1 ring-gray-700 sm:rounded-xl", wide ? "sm:max-w-3xl" : "sm:max-w-lg")}
         onClick={(e) => e.stopPropagation()}
       >

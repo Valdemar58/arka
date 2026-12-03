@@ -6,7 +6,7 @@ import { CheckIcon, EyeIcon, EyeSlashIcon, ChevronLeftIcon, ChevronRightIcon, Lo
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, useAnime, useEpisodeStatus, useList, usePlot } from "@/lib/client";
 import { FORMAT_LABELS, label, STATUS_LABELS } from "@/lib/labels";
 import { playable, waitText, type EpisodeStatus } from "@/lib/playback";
@@ -25,7 +25,8 @@ import { Scores } from "../Scores";
 import { Badge, Button, ErrorBox, cx } from "../ui";
 import { usePrepare } from "../WatchButton";
 import { clock, Player, type PlayerControls, type RoomSync, type SignsState, type SubSettings } from "./Player";
-import { actionText, RoomPanel } from "./RoomPanel";
+import { actionDescription, actionText, RoomPanel } from "./RoomPanel";
+import { PersonPreview } from "../PersonPreview";
 import { useRoom } from "./useRoom";
 import { WatchSidebar } from "./WatchSidebar";
 import { episodeAvailability } from "@/lib/session-plan";
@@ -176,15 +177,16 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
   };
   // Чужое действие в комнате — подсказка поверх видео на 4 с
   const last = rm.room?.actions.at(-1);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ReactNode>(null);
   useEffect(() => {
     if (!inRoom || !last || last.userId === rm.room?.me || Date.now() - last.at > 4000 || ["join", "resume"].includes(last.kind)) return;
-    setToast(actionText(last, rm.room?.members.find((m) => m.id === last.userId)?.name ?? "?"));
+    const actor = rm.room?.members.find(member => member.id === last.userId);
+    setToast(actor ? <><PersonPreview user={actor} />: {actionDescription(last)}</> : actionText(last, "?"));
     const t = setTimeout(() => setToast(null), 4000);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [last?.at, inRoom]);
-  const waiting = inRoom ? rm.room!.state.hold.map((u) => rm.room!.members.find((m) => m.id === u)?.name).filter(Boolean) : [];
+  const waiting = inRoom ? rm.room!.members.filter(member => rm.room!.state.hold.includes(member.id)) : [];
   const onReport = useCallback((r: { marked: boolean }) => {
     void qc.invalidateQueries({ queryKey: ["list"] });
     void qc.invalidateQueries({ queryKey: ["watch-history"] });
@@ -239,7 +241,8 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
           onState={setPlayer} onConnection={setConnectionMedia} controls={controls} room={sync}>
           {() => (toast || waiting.length > 0 || (inRoom && !rm.connected)) && (
             <div className="mx-auto w-fit max-w-full rounded-lg bg-black/80 px-3 py-1.5 text-sm text-white ring-1 ring-white/10">
-              {!rm.connected ? "Связь с комнатой потеряна. Восстанавливаем подключение…" : waiting.length ? `Ждём: ${waiting.join(", ")}` : toast}
+              {!rm.connected ? "Связь с комнатой потеряна. Восстанавливаем подключение…" : waiting.length
+                ? <>Ждём: {waiting.map((person, i) => <span key={person.id}>{i > 0 && ", "}<PersonPreview user={person} /></span>)}</> : toast}
               {waiting.length > 0 && rm.canControl && (!session || session.phase === "watching") && <Button size="sm" className="ml-2" onClick={() => { void rm.act({ action: "play", pos: positionAt(rm.room!.state, rm.serverNow()) }).catch(e => setToast(String(e.message))); }}>Продолжить без ожидающих</Button>}
             </div>
           )}
