@@ -1,7 +1,7 @@
 "use client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { LinkIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { LinkIcon, PlusIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { INVITE_STATE_LABEL, type InviteView } from "@/lib/accounts";
 import { api, useSharedLists } from "@/lib/client";
 import { formatDateTime } from "@/lib/time";
@@ -37,6 +37,7 @@ export function InvitePanel({ search = "" }: { search?: string }) {
   const { data, error } = useQuery({ queryKey: ["invites"], queryFn: () => api<{enabled:boolean;invites:InviteView[]}>("/api/invites"), refetchInterval: 5000 });
   const { data: groups } = useSharedLists();
   const [note, setNote] = useState(""), [created, setCreated] = useState<InviteView|null>(null), [hours, setHours] = useState(168), [groupId, setGroupId] = useState<number|"">("");
+  const [composer, setComposer] = useState(false);
   const [busy, setBusy] = useState(false), [err, setErr] = useState<unknown>(null);
   if (error) return <ErrorBox error={error} />;
   if (!data) return <p role="status" className="text-sm text-gray-400">Загружаем приглашения…</p>;
@@ -44,28 +45,44 @@ export function InvitePanel({ search = "" }: { search?: string }) {
   const mine = (groups ?? []).filter(g => g.role !== "invited");
   const invites = data.invites.map(inv => inv.id === created?.id && inv.state === "active" ? {...inv, link:created.link} : inv);
   if (created && !invites.some(inv => inv.id === created.id)) invites.unshift(created);
-  const visible = invites.filter(inv => [inv.note, inv.group, inv.inviter.name, inv.usedBy?.name, INVITE_STATE_LABEL[inv.state]]
+  const visible = invites.filter(inv => inv.id === created?.id || [inv.note, inv.group, inv.inviter.name, inv.usedBy?.name, INVITE_STATE_LABEL[inv.state]]
     .some(value => value?.toLocaleLowerCase().includes(search)));
-  const input = "h-9 w-full min-w-0 rounded-lg bg-gray-900 px-3 text-sm ring-1 ring-gray-600 focus:outline-none focus:ring-2 focus:ring-accent-300";
+  const input = "h-10 w-full min-w-0 rounded-lg bg-gray-900 px-3 text-sm text-gray-100 ring-1 ring-gray-700 focus:outline-none focus:ring-2 focus:ring-accent-300";
   const revoke = async (id:string) => {
     setBusy(true); setErr(null);
     try { await api(`/api/invites/${id}`, {method:"DELETE"}); await qc.invalidateQueries({queryKey:["invites"]}); if (created?.id === id) setCreated(null); }
     catch(e) {setErr(e);} finally {setBusy(false);}
   };
   return <section className="space-y-4" aria-label="Приглашения">
-    <div className="max-w-2xl space-y-2"><h2 className="text-lg font-semibold">Пригласить в кинотеатр</h2><p className="text-sm leading-relaxed text-gray-400">Одноразовая ссылка открывает доступ после регистрации. Пока приглашение действует, полную ссылку можно скопировать повторно; на экране её секретная часть скрыта.</p></div>
-    <form className="grid items-end gap-3 sm:grid-cols-2" onSubmit={async e => {
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h2 className="text-lg font-semibold">Приглашения</h2>
+      {!composer && <Button variant="primary" onClick={() => { setErr(null); setComposer(true); }}><PlusIcon className="size-4" />Новое приглашение</Button>}
+    </div>
+    {composer && <form className="space-y-4 rounded-xl bg-gray-800/65 p-4 sm:p-5" onSubmit={async e => {
       e.preventDefault(); if(busy) return; setBusy(true); setErr(null);
-      try { setCreated(await api<InviteView>("/api/invites", {method:"POST",json:{note,hours,groupId:groupId||undefined}})); setNote(""); await qc.invalidateQueries({queryKey:["invites"]}); }
+      try {
+        setCreated(await api<InviteView>("/api/invites", {method:"POST",json:{note,hours,groupId:groupId||undefined}}));
+        setNote(""); setComposer(false); await qc.invalidateQueries({queryKey:["invites"]});
+      }
       catch(e) {setErr(e);} finally {setBusy(false);}
     }}>
-      <label className="min-w-0 space-y-1.5 text-xs text-gray-400"><span>Для кого</span><input className={input} placeholder="Заметка для вас и администратора" value={note} onChange={e=>setNote(e.target.value)} maxLength={60}/></label>
-      {mine.length > 0 && <label className="min-w-0 space-y-1.5 text-xs text-gray-400"><span>Комната</span><select className={input} value={groupId} onChange={e=>setGroupId(e.target.value?Number(e.target.value):"")}><option value="">Без комнаты</option>{mine.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select></label>}
-      <label className="min-w-0 space-y-1.5 text-xs text-gray-400"><span>Срок действия</span><select className={input} value={hours} onChange={e=>setHours(Number(e.target.value))}><option value={1}>1 час</option><option value={24}>24 часа</option><option value={168}>7 дней</option></select></label>
-      <Button type="submit" variant="primary" disabled={busy} className="w-full"><LinkIcon className="h-4 w-4"/>{busy?"Подождите…":"Создать ссылку"}</Button>
-    </form>
+      <div>
+        <h3 className="font-semibold">Одноразовая ссылка</h3>
+        <p className="mt-1 text-sm text-gray-400">Открывает доступ при регистрации. Ссылку можно копировать, пока она действует.</p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="grid min-w-0 gap-1.5 text-sm text-gray-300"><span>Заметка</span><input className={input} placeholder="Например, для друга" value={note} onChange={e=>setNote(e.target.value)} maxLength={60}/></label>
+        <label className="grid min-w-0 gap-1.5 text-sm text-gray-300"><span>Срок действия</span><select className={input} value={hours} onChange={e=>setHours(Number(e.target.value))}><option value={1}>1 час</option><option value={24}>24 часа</option><option value={168}>7 дней</option></select></label>
+        {mine.length > 0 && <label className="grid min-w-0 gap-1.5 text-sm text-gray-300 sm:col-span-2"><span>Комната</span><select className={input} value={groupId} onChange={e=>setGroupId(e.target.value?Number(e.target.value):"")}><option value="">Без комнаты</option>{mine.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select></label>}
+      </div>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="ghost" disabled={busy} onClick={() => { setErr(null); setComposer(false); }}>Отмена</Button>
+        <Button type="submit" variant="primary" disabled={busy}><LinkIcon className="size-4"/>{busy?"Создаём…":"Создать ссылку"}</Button>
+      </div>
+    </form>}
     {err ? <ErrorBox error={err}/> : null}
     {visible.length > 0 && <ul className="space-y-3">{visible.map(inv=><InviteRow key={inv.id} inv={inv} busy={busy} onRevoke={()=>void revoke(inv.id)}/>)}</ul>}
     {search && !visible.length && <p className="text-sm text-gray-400">Приглашения не найдены</p>}
+    {!search && !visible.length && !composer && <p className="border-t border-gray-800 py-4 text-sm text-gray-400">Созданные ссылки появятся здесь.</p>}
   </section>;
 }

@@ -1,13 +1,13 @@
 "use client";
 import { CheckIcon, EllipsisHorizontalIcon, UserPlusIcon, XMarkIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { api, useMe, usePeople, useSharedLists } from "@/lib/client";
 import type { FriendState } from "@/lib/social-rules";
 import type { Account } from "@/lib/accounts";
 import { formatDateTime } from "@/lib/time";
-import type { Person } from "@/lib/types";
+import type { PeoplePage, Person } from "@/lib/types";
 import { Avatar } from "./Avatar";
 import { Badge, Button, EmptyState, ErrorBox, Modal, Skel } from "./ui";
 import { useAlert, useConfirm } from "./Dialogs";
@@ -23,6 +23,7 @@ export function useFriendAction() {
       api<Person[]>("/api/friends", { method: "POST", json: { userId, action } }),
     onSuccess: (people, { userId }) => {
       qc.setQueryData(["people"], people);
+      void qc.invalidateQueries({ queryKey: ["people-search"] });
       void qc.invalidateQueries({ queryKey: ["profile", userId] });
       void qc.invalidateQueries({ queryKey: ["user-list", userId] });
     },
@@ -114,6 +115,8 @@ function GroupInvite({ person, onClose }: { person: Person; onClose: () => void 
   const [error, setError] = useState<unknown>(null);
   const [sent, setSent] = useState(false);
   const groups = lists?.filter(list => (list.canInvite ?? list.role === "owner") && !list.members.some(member => member.id === person.id)) ?? [];
+  const selected = groups.find(list => String(list.id) === group);
+  const members = selected?.members.filter(member => member.status === "member") ?? [];
   const input = "min-h-10 w-full rounded-lg bg-gray-900 px-3 text-sm ring-1 ring-gray-700 focus-visible:outline-2 focus-visible:outline-accent-300";
   return <Modal open onClose={() => { if (!busy) onClose(); }} title={`Пригласить ${person.name} в группу`}>
     {sent ? <div className="space-y-4"><p role="status" className="text-sm text-positive-300">Приглашение отправлено</p><Button onClick={onClose}>Готово</Button></div>
@@ -133,14 +136,24 @@ function GroupInvite({ person, onClose }: { person: Person; onClose: () => void 
         <div className="space-y-2 text-sm">
           <label htmlFor={groupField}>Группа</label>
           <select id={groupField} className={input} value={group} onChange={event => setGroup(event.target.value)} disabled={busy}>
-            <option value="">{isLoading ? "Загружаем группы…" : "Выберите группу"}</option>
-            {groups.map(list => <option key={list.id} value={list.id}>{list.name}</option>)}
+            <option value="" disabled hidden>{isLoading ? "Загружаем группы…" : "Выберите группу"}</option>
             <option value="new">Новая группа</option>
+            {groups.map(list => <option key={list.id} value={list.id}>{list.name}</option>)}
           </select>
         </div>
         {group === "new" && <label className="block space-y-2 text-sm"><span>Название группы</span>
           <input className={input} value={name} onChange={event => setName(event.target.value)} maxLength={80} required />
         </label>}
+        {selected && <div className="flex items-center justify-between gap-3 rounded-lg bg-gray-900/70 p-3">
+          <div className="min-w-0">
+            <p className="truncate font-medium" title={selected.name}>{selected.name}</p>
+            <p className="text-xs text-gray-400">Участников {members.length} · тайтлов {selected.counts.total}</p>
+          </div>
+          <div className="flex shrink-0 -space-x-2">
+            {members.slice(0, 3).map(member => <Avatar key={member.id} user={member} className="size-8 text-xs ring-2 ring-gray-900" />)}
+            {members.length > 3 && <span className="grid size-8 place-items-center rounded-full bg-gray-800 text-xs ring-2 ring-gray-900">+{members.length - 3}</span>}
+          </div>
+        </div>}
         {error || listsError ? <ErrorBox error={error || listsError} /> : null}
         <Button type="submit" variant="primary" disabled={busy || !group || (group === "new" && !name.trim())}>
           {group === "new" ? "Создать и пригласить" : "Пригласить"}
@@ -171,17 +184,18 @@ function AssignRole({ account, onClose, act }: { account: Account; onClose: () =
 function PersonRow({ person, account, self, management, showAttribution }: {
   person: Person; account?: Account; self: boolean; management: ReturnType<typeof useAccountManagement>; showAttribution: boolean;
 }) {
-  const { id, name, state, visible, role, taste } = person;
+  const { id, name, login, state, visible, role, taste } = person;
   const mutation = useFriendAction();
   const confirm = useConfirm();
   const alert = useAlert();
   const [invite, setInvite] = useState(false);
   const [assign, setAssign] = useState(false);
+  const blocked = person.blocked || account?.blocked;
   const act = (action: Action) => mutation.mutate({ userId: id, action }, {
     onError: error => { void alert({ title: "Не удалось изменить дружбу", text: error.message }); },
   });
   const actions: MenuAction[] = [];
-  if (!self && !account?.blocked) {
+  if (!self && !blocked) {
     if (state === "none") actions.push({ label: "Добавить в друзья", run: () => act("request") });
     if (state === "friends") actions.push(
       { label: "Пригласить в группу", run: () => setInvite(true) },
@@ -208,9 +222,9 @@ function PersonRow({ person, account, self, management, showAttribution }: {
     <div className="flex items-center gap-2 sm:gap-3">
     <div className="group relative flex min-w-0 flex-1 items-center gap-3">
       {visible ? <Link href={`/users/${id}`} aria-label={`Открыть профиль ${name}`} className="flex min-w-0 items-center gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-accent-300">
-        <Avatar user={person} className="size-9 text-sm" /><span className="truncate font-medium">{name}</span>
+        <Avatar user={person} className="size-9 text-sm" /><span className="min-w-0"><span className="block truncate font-medium">{name}</span>{login && <span className="block truncate text-xs text-gray-400" title={`@${login}`}>@{login}</span>}</span>
       </Link> : <div tabIndex={0} className="flex min-w-0 items-center gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-accent-300">
-        <Avatar user={person} className="size-9 text-sm" /><span className="truncate font-medium">{name}</span>
+        <Avatar user={person} className="size-9 text-sm" /><span className="min-w-0"><span className="block truncate font-medium">{name}</span>{login && <span className="block truncate text-xs text-gray-400" title={`@${login}`}>@{login}</span>}</span>
       </div>}
       <div className="pointer-events-none absolute left-0 top-full z-20 hidden w-64 max-w-[calc(100vw-2rem)] translate-y-2 space-y-3 rounded-xl bg-gray-800 p-3 shadow-xl ring-1 ring-gray-700 motion-safe:transition-opacity group-focus-within:block [@media(hover:hover)]:group-hover:block" aria-hidden="true">
         <div className="flex items-center gap-3"><Avatar user={person} className="size-10 text-base" /><p className="min-w-0 break-words font-medium">{name}</p></div>
@@ -219,8 +233,8 @@ function PersonRow({ person, account, self, management, showAttribution }: {
     </div>
     <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-2">
       {roleBadge}
-      {account?.blocked && <Badge tone="negative">Заблокирован</Badge>}
-      {state === "incoming" && !account?.blocked && <Button size="sm" disabled={mutation.isPending} onClick={() => act("accept")}>Принять</Button>}
+      {blocked && <Badge tone="negative">Заблокирован</Badge>}
+      {state === "incoming" && !blocked && <Button size="sm" disabled={mutation.isPending} onClick={() => act("accept")}>Принять</Button>}
       <PersonActions name={name} actions={actions} busy={mutation.isPending || management.busy === id} />
     </div>
     </div>
@@ -234,48 +248,60 @@ function PersonRow({ person, account, self, management, showAttribution }: {
 }
 
 export function FriendsView({ initialTab }: { initialTab?: string }) {
-  const { data, isLoading, error } = usePeople();
-  const { data: me } = useMe();
-  const management = useAccountManagement();
   const [tab, setTab] = useState<Tab>(tabs.find(([id]) => id === initialTab)?.[0] ?? "friends");
   const [searches, setSearches] = useState<Partial<Record<Tab, string>>>({});
+  const [page, setPage] = useState(1);
   const query = searches[tab] ?? "";
   const search = query.trim().toLocaleLowerCase();
+  const [directorySearch, setDirectorySearch] = useState("");
+  useEffect(() => {
+    if (tab !== "search") return;
+    const timer = window.setTimeout(() => setDirectorySearch(search), 200);
+    return () => window.clearTimeout(timer);
+  }, [tab, search]);
+  const { data, isLoading, error } = usePeople(tab !== "search" && tab !== "invites");
+  const directory = useQuery({
+    queryKey: ["people-search", directorySearch, page],
+    queryFn: () => api<PeoplePage>(`/api/friends?page=${page}&q=${encodeURIComponent(directorySearch)}`),
+    enabled: tab === "search", placeholderData: keepPreviousData,
+  });
+  const { data: me } = useMe();
+  const management = useAccountManagement();
   const admin = me?.isAdmin === true;
   const accounts = admin ? management.data?.accounts : undefined;
   const accountById = new Map(accounts?.map(account => [account.id, account]));
-  const people = data ?? [];
-  const all = new Map(people.map(person => [person.id, person]));
-  if (tab === "search") for (const account of accounts ?? []) {
-    if (all.has(account.id)) continue;
-    all.set(account.id, { id: account.id, name: account.name, role: account.admin ? "admin" : account.moderator ? "moderator" : undefined,
-      state: "none", visible: account.id === me?.id, taste: null });
-  }
-  const shown = [...all.values()].filter(person => (tab === "search" || person.state === tab)
-    && person.name.toLocaleLowerCase().includes(search));
+  const shown = tab === "search" ? directory.data?.people ?? [] : (data ?? []).filter(person => person.state === tab
+    && [person.name, person.login ? `@${person.login}` : ""].some(value => value.toLocaleLowerCase().includes(search)));
+  const busySearch = tab === "search" && (directory.isFetching || search !== directorySearch);
+  const loadError = (tab === "search" ? directory.error : error) || (admin ? management.error : null);
   if (tab === "friends") shown.sort((a, b) => (b.taste ?? -1) - (a.taste ?? -1));
 
   return <div className="mx-auto w-full max-w-5xl space-y-5">
-    <h1 className="text-2xl font-bold sm:text-3xl">Друзья и пользователи</h1>
+    <h1 className="text-2xl font-bold sm:text-3xl">Друзья</h1>
     <nav aria-label="Разделы пользователей" className="flex flex-wrap gap-1 border-b border-gray-800 pb-2">
       {tabs.map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}
         className={`rounded-lg px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-accent-300 ${tab === id ? "bg-accent-500/15 text-accent-200" : "text-gray-400 hover:bg-gray-800 hover:text-gray-100"}`}>{label}</button>)}
     </nav>
     <label className="flex min-h-10 items-center gap-2 rounded-lg bg-gray-800/60 px-3 ring-1 ring-gray-700 focus-within:ring-2 focus-within:ring-accent-300">
       <MagnifyingGlassIcon className="size-4 shrink-0 text-gray-400" />
-      <input type="search" aria-label={tab === "invites" ? "Поиск приглашений" : "Поиск пользователей"} placeholder={tab === "invites" ? "Найти приглашение" : "Найти по нику"}
-        value={query} onChange={event => setSearches({ ...searches, [tab]: event.target.value })} className="w-full min-w-0 bg-transparent py-2 text-sm outline-none" />
+      <input type="search" aria-label={tab === "invites" ? "Поиск приглашений" : "Поиск пользователей"} placeholder={tab === "invites" ? "Найти приглашение" : "Имя или @логин"}
+        value={query} onChange={event => { setSearches({ ...searches, [tab]: event.target.value }); if (tab === "search") setPage(1); }} className="w-full min-w-0 bg-transparent py-2 text-sm outline-none" />
     </label>
     {admin && <AccountFeedback failure={management.failure} link={management.link} />}
     {tab === "invites" ? <InvitePanel search={search} /> : <>
       {tab === "search" && admin && <AccountRequests data={management.data} busy={management.busy} decide={management.decide} search={search} />}
-      {error || (admin && management.error) ? <ErrorBox error={error || management.error} /> : null}
-      {isLoading || (tab === "search" && admin && management.isLoading) ? <Skel className="h-20" /> : shown.length ? (
-        <ul className="space-y-2">
+      {loadError ? <ErrorBox error={loadError} /> : null}
+      {(tab === "search" ? directory.isLoading : isLoading) ? <Skel className="h-20" /> : shown.length ? (
+        <ul aria-busy={busySearch} className="space-y-2">
           {shown.map(person => <PersonRow key={person.id} person={person} account={accountById.get(person.id)}
             self={person.id === me?.id} management={management} showAttribution={tab === "search"} />)}
         </ul>
       ) : <EmptyState title={search ? "Пользователи не найдены" : (tabs.find(([id]) => id === tab)?.[2] ?? "")} />}
+      {tab === "search" && directory.data && directory.data.pages > 1 && <nav aria-label="Страницы поиска" className="flex flex-wrap items-center justify-between gap-2">
+        <Button size="sm" disabled={busySearch || directory.data.page === 1} onClick={() => setPage(directory.data!.page - 1)}>Назад</Button>
+        <span className="text-sm tabular-nums text-gray-400" aria-live="polite">{directory.data.page} из {directory.data.pages}</span>
+        <Button size="sm" disabled={busySearch || directory.data.page === directory.data.pages} onClick={() => setPage(directory.data!.page + 1)}>Дальше</Button>
+      </nav>}
     </>}
   </div>;
 }

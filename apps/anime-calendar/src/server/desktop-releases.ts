@@ -128,7 +128,7 @@ export async function desktopReleases(device: string, query: string, aliases: st
     .slice(0, 100).map(({ r, metadata }) => {
       const id = createHash("sha256").update(`${device}\0${r.guid}`).digest("hex");
       entries.set(id, { device, release: r, metadata, expires: Date.now() + 30 * 60_000 });
-      return { id, title: r.title, size: r.size, seeders: r.seeders ?? 0, indexer: r.indexer, ...metadata };
+      return { id, title: r.title, size: r.size, seeders: r.seeders ?? undefined, indexer: r.indexer, infoHash: infoHash(r), ...metadata };
     });
   while (entries.size > 2000) entries.delete(entries.keys().next().value!);
   return { releases, queries, warning: results.some(r => r.status === "rejected") ? releases.length ? "Часть источников поиска недоступна. Показаны найденные раздачи." : "Раздачи не найдены; часть источников поиска недоступна. Повторите поиск позже или измените запрос." : null };
@@ -149,7 +149,7 @@ export async function desktopTorrent(device: string, id: string) {
     }
     return { magnet: `magnet:?${safe.toString().replace(/%3A/gi, ":")}`, title: entry.release.title, release: metadata };
   };
-  const metadata = { ...entry.metadata, size: entry.release.size, seeders: entry.release.seeders ?? 0, indexer: entry.release.indexer };
+  const metadata = { ...entry.metadata, size: entry.release.size, seeders: entry.release.seeders ?? undefined, indexer: entry.release.indexer };
   const source = entry.release.downloadUrl || entry.release.magnetUrl!;
   if (/^magnet:/i.test(source)) return magnetResult(source);
   const url = new URL(source);

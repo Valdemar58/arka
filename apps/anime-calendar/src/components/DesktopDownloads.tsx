@@ -102,8 +102,13 @@ export function DesktopDownloads({ title, titleName = "", episodeCount, watchEpi
   const sourcedJobs=jobs.map(job=>{
     const saved = job.release;
     if(!saved||saved.seeders!==undefined)return job;
-    const matches=releaseDetails.data?.releases.filter(r=>r.title===job.releaseName&&r.size===saved.size);
-    if (matches?.length !== 1) return job;
+    const releases = releaseDetails.data?.releases ?? [];
+    const byHash = job.infoHash ? releases.find(r => r.infoHash === job.infoHash && r.seeders !== undefined) : undefined;
+    const comparable = (name: string) => name.normalize("NFC").trim().replace(/\s+/gu, " ").toLocaleLowerCase();
+    const matches = byHash ? [byHash] : releases.filter(r =>
+      (!job.infoHash || !r.infoHash) && r.seeders !== undefined && r.size === saved.size
+      && (!saved.indexer || saved.indexer === r.indexer) && comparable(r.title) === comparable(job.releaseName));
+    if (matches.length !== 1) return job;
     return {...job,release:{...saved,seeders:matches[0].seeders}};
   });
   const [activeTitle,setActiveTitle]=useState<number|null>(null);
@@ -136,7 +141,7 @@ export function DesktopDownloads({ title, titleName = "", episodeCount, watchEpi
     </div>
     {devices?.isPending&&<p role="status" className="text-sm text-gray-400">Загружаем устройства…</p>}
     {(devices?.error||data.error||error)&&<ErrorBox error={error||devices?.error||data.error}/>}
-    {!devices?.isPending&&!device&&<div className="rounded-xl bg-gray-800/50 p-5"><h2 className="font-medium">{shared?.available.length?"Выберите устройство":"Подключите компьютер"}</h2><p className="mt-2 text-sm text-gray-400">{shared?.available.length?"Диски и раздачи относятся к выбранному устройству.":"Откройте desktop-приложение и привяжите его через список устройств."}</p><Link href="/devices" className="mt-3 inline-block text-sm text-accent-300">Мои устройства</Link></div>}
+    {!devices?.isPending&&!device&&<div className="rounded-xl bg-gray-800/50 p-5"><h2 className="font-medium">{shared?.available.length?"Выберите устройство":"Подключите компьютер"}</h2><p className="mt-2 text-sm text-gray-400">{shared?.available.length?"Диски и раздачи относятся к выбранному устройству.":"Откройте desktop-приложение и привяжите его через список устройств."}</p><Link href="/settings#devices" className="mt-3 inline-block text-sm text-accent-300">Мои устройства</Link></div>}
     {device&&<>
       {!device.online&&<p className="rounded-lg bg-gray-800/50 p-3 text-sm text-gray-300">Компьютер не в сети. Можно оставить задание; для загрузки приложение должно быть запущено.</p>}
       {!compact&&<DownloadDisks volumes={volumes} linux={linux} enabled={managed&&device.online&&!working} canAdd={hasVolumes&&device.online&&!busy} onAdd={()=>setConnectOpen(true)} activeTitle={activeTitle} removals={staged.flatMap(item=>item.action==="storage-remove"?allJobs.filter(job=>job.storageId===item.target).map(releaseRemoval):[item])}

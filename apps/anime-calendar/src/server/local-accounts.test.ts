@@ -22,6 +22,7 @@ const auth = await import("./local-accounts");
 const { env } = await import("./env");
 const { currentUser, authenticatedUser } = await import("./session");
 const { deviceByToken } = await import("./desktop");
+const { searchPeople } = await import("./social");
 const { tokenHash } = await import("../../database/account-security.mjs");
 let owner: import("./session").User;
 const password = "a long synthetic password";
@@ -61,6 +62,24 @@ it("keeps the moderator badge separate from administrative access", async () => 
   auth.manage(owner, member.id, "admin");
   expect(auth.localAccountsView().accounts.find(account => account.id === member.id))
     .toMatchObject({ moderator: false, admin: true });
+});
+it("paginates the directory and searches approved users by their distinct login", async () => {
+  const member = await auth.register({login:"blue.frame",name:"Тихий кадр",password});
+  auth.decide(owner, member.id, true);
+  const pending = await auth.register({login:"pending.frame",name:"Ждёт доступа",password});
+  for (let i = 0; i < 21; i++) {
+    db.prepare("INSERT INTO users(jellyfin_id,name,is_admin,created_at) VALUES(?,?,0,0)").run(`legacy-${i}`, `Viewer ${i}`);
+  }
+  const first = await searchPeople(owner.id, false, "", 1);
+  const second = await searchPeople(owner.id, false, "", 2);
+  expect(first).toMatchObject({page:1,pages:2,total:22});
+  expect(first.people).toHaveLength(20);
+  expect(second.people).toHaveLength(2);
+  expect(second.people.every(person => !first.people.some(row => row.id === person.id))).toBe(true);
+  expect((await searchPeople(owner.id, false, "@BLUE.FRAME", 1)).people)
+    .toMatchObject([{id:member.id,name:"Тихий кадр",login:"blue.frame"}]);
+  expect((await searchPeople(owner.id, false, "@pending.frame", 1)).total).toBe(0);
+  expect((await searchPeople(owner.id, true, "@pending.frame", 1)).people.map(row => row.id)).toEqual([pending.id]);
 });
 it("accepts an invitation for the existing pending identity, once, with provenance", async () => {
   const pending=await auth.register({login:"invited-pending",name:"Pending",password});

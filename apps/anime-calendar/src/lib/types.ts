@@ -375,6 +375,8 @@ export type TasteMatch = {
 export type Person = {
   id: number;
   name: string;
+  login?: string | null;
+  blocked?: boolean;
   state: import("./social-rules").FriendState;
   role?: "admin" | "moderator";
   /** Профиль и списки открыты текущему */
@@ -382,6 +384,8 @@ export type Person = {
   /** Совпадение вкусов, 0–100 (null — мало данных или профиль скрыт) */
   taste: number | null;
 };
+
+export type PeoplePage = { people: Person[]; page: number; pages: number; total: number };
 
 export type ProfileStats = {
   total: number;

@@ -77,7 +77,12 @@ export class RemoteDownloads {
     }
     if (c.kind === "inspect") {
       const j = await (p.magnet ? d.inspectMagnet(p.magnet, p.title, p.titleName, p.releaseName, c.id) : d.inspect(p.torrent, p.title, p.titleName, p.releaseName, c.id));
-      if (p.release) await d.serial(async () => { d.get(j.id).release = p.release; await d.save(); });
+      if (p.release) await d.serial(async () => {
+        const job = d.get(j.id);
+        const seeders = p.release.seeders ?? job.release?.seeders;
+        job.release = { ...p.release, seeders };
+        await d.save();
+      });
       if (p.episodes?.length && d.get(j.id).state === "selecting") {
         // An offline request names episodes, not a season/folder. Never guess a group.
         const videos = j.files.filter(f => f.video);

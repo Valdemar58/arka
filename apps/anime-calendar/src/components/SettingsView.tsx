@@ -9,6 +9,8 @@ import { SystemModulesCard } from "./SystemModulesCard";
 import { AnilibCard } from "./AnilibCard";
 import { AnimegoImportView } from "./AnimegoImportView";
 import { DesktopUpdatesCard } from "./DesktopUpdatesCard";
+import { CurrentDesktopDevice } from "./CurrentDesktopDevice";
+import { Devices } from "./Devices";
 import { LlmCard } from "./LlmCard";
 import { BridgesCard } from "./books/BridgesCard";
 import { ProvidersCard } from "./books/ProvidersCard";
@@ -206,7 +208,8 @@ export function SettingsView({ server = false }: { server?: boolean }) {
         )}
       </div>
       <Card id="devices" title="Устройства">
-        <Link href="/devices" className="inline-flex min-h-9 items-center rounded-lg bg-gray-800 px-3 py-2 text-sm text-gray-200 hover:bg-gray-700">Мои устройства и доступ к раздаче</Link>
+        <CurrentDesktopDevice />
+        <Devices />
       </Card>
       <div id="history" className="scroll-mt-32"><WatchHistorySettings /></div>
       <TimeCard />
