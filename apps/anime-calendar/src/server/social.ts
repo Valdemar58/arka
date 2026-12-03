@@ -10,11 +10,11 @@ import { ApiError } from "./route";
 // Друзья: заявки, видимость профилей и списков, статистика профиля.
 // Видимость проверяется только здесь (visibleTo) — маршруты не решают это сами.
 
-type UserRow = { id: number; name: string; visibility: Visibility; jellyfin_id: string };
+type UserRow = { id: number; name: string; visibility: Visibility; jellyfin_id: string; is_admin?: number; is_moderator?: number };
 type FriendRow = { from_id: number; to_id: number; status: string; created_at: number };
 
 const userRow = (id: number) =>
-  db.prepare<[number], UserRow>("SELECT id, name, visibility, jellyfin_id FROM users WHERE id = ?").get(id);
+  db.prepare<[number], UserRow>("SELECT id, name, visibility, jellyfin_id FROM users WHERE id = ? AND blocked = 0").get(id);
 
 const pairRows = (a: number, b: number) =>
   db.prepare<[number, number, number, number], FriendRow>(
@@ -90,13 +90,13 @@ export async function tasteWith(meId: number, otherId: number): Promise<TasteMat
 
 /** Все пользователи сервера глазами me: состояние дружбы, видно ли профиль, совпадение вкусов. */
 export async function people(meId: number): Promise<Person[]> {
-  const users = db.prepare<[number], UserRow>("SELECT id, name, visibility, jellyfin_id FROM users WHERE id != ? ORDER BY name").all(meId);
+  const users = db.prepare<[number], UserRow>("SELECT id, name, visibility, jellyfin_id, is_admin, is_moderator FROM users WHERE id != ? AND blocked = 0 ORDER BY name").all(meId);
   const rows = db.prepare<[number, number], FriendRow>("SELECT * FROM friendships WHERE from_id = ? OR to_id = ?").all(meId, meId);
   const out: Person[] = [];
   for (const u of users) {
     const state = friendState(meId, rows.filter((r) => r.from_id === u.id || r.to_id === u.id));
     const visible = canSee(meId, u, state);
-    out.push({ id: u.id, name: u.name, state, visible, taste: visible ? ((await tasteWith(meId, u.id))?.percent ?? null) : null });
+    out.push({ id: u.id, name: u.name, state, visible, role: u.is_admin ? "admin" : u.is_moderator ? "moderator" : undefined, taste: visible ? ((await tasteWith(meId, u.id))?.percent ?? null) : null });
   }
   return out;
 }

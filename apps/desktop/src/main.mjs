@@ -284,6 +284,14 @@ async function openApp(room, destination) {
   });
   const fromAppWindow = event => webWindow && !webWindow.isDestroyed() &&
     event.sender === webWindow.webContents && event.senderFrame === webWindow.webContents.mainFrame;
+  ipcMain.removeHandler("desktop-update-settings");
+  ipcMain.handle("desktop-update-settings", async (event, branch) => {
+    if (!fromAppWindow(event)) throw Error("Недоступно");
+    const url = new URL(event.senderFrame.url);
+    if (url.origin !== config.server || url.pathname !== "/settings") throw Error("Недоступно");
+    const { version, channel } = branch === undefined ? startupUpdates.snapshot() : await startupUpdates.channel(branch);
+    return { version, branch: channel };
+  });
   ipcMain.removeAllListeners("desktop-playback-state");
   ipcMain.on("desktop-playback-state",(event,active)=>{if(fromAppWindow(event))playbackActive=active===true;});
   webWindow.webContents.on("did-navigate",()=>{playbackActive=false;});
@@ -617,7 +625,9 @@ async function setupAction(kind,data){
   if(kind==="setup-update-exit"){startupUpdates.cancel();app.quit();return;}
   if(kind==="setup-updates-panel"){
     if(!startupReady&&startupUpdates.state.status!=="error")throw Error("Дождитесь проверки обновлений");
-    closePicker();webWindow?.hide();
+    closePicker();
+    if(startupReady&&webWindow?.visible&&!connectionErrorVisible)return openApp(undefined,"/settings#updates");
+    webWindow?.hide();
     await window.loadURL(settingsUrl);window.show();window.focus();return;
   }
   if(kind==="setup-update-return"){

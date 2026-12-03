@@ -459,7 +459,7 @@ export function manage(actor: User, id: number, action: string) {
       .prepare<[number], User>("SELECT * FROM users WHERE id=?")
       .get(id);
     if (!target) throw new ApiError(404, "Пользователь не найден");
-    if (id === actor.id && ["block", "delete", "friend"].includes(action))
+    if (id === actor.id && ["block", "delete", "friend", "moderator"].includes(action))
       throw new ApiError(400, "Нельзя отозвать собственный доступ или роль");
     if (
       ![
@@ -468,11 +468,12 @@ export function manage(actor: User, id: number, action: string) {
         "delete",
         "admin",
         "friend",
+        "moderator",
         "revoke-sessions",
       ].includes(action)
     )
       throw new ApiError(400, "Неизвестное действие");
-    if (["block", "delete", "friend"].includes(action) && target.is_admin) {
+    if (["block", "delete", "friend", "moderator"].includes(action) && target.is_admin) {
       const remaining = db
         .prepare<
           [],
@@ -482,10 +483,9 @@ export function manage(actor: User, id: number, action: string) {
       if (remaining <= 1)
         throw new ApiError(400, "Нельзя отключить последнего администратора");
     }
-    if (action === "admin" || action === "friend")
-      db.prepare("UPDATE users SET is_admin=? WHERE id=?").run(
-        action === "admin" ? 1 : 0,
-        id,
+    if (["admin", "moderator", "friend"].includes(action))
+      db.prepare("UPDATE users SET is_admin=?, is_moderator=? WHERE id=?").run(
+        action === "admin" ? 1 : 0, action === "moderator" ? 1 : 0, id,
       );
     if (["block", "delete", "unblock"].includes(action)) {
       const c = credential(id);
@@ -499,7 +499,7 @@ export function manage(actor: User, id: number, action: string) {
         id,
       );
     }
-    if (["block", "delete", "friend"].includes(action))
+    if (["block", "delete", "friend", "moderator"].includes(action))
       db.prepare(
         "UPDATE account_tokens SET revoked=1,token_secret=NULL WHERE (issuer_id=? OR user_id=?) AND used_at IS NULL",
       ).run(id, id);
@@ -603,6 +603,7 @@ export function localAccountsView(): AccountsView & { local: true } {
           name: u.name,
           email: null,
           admin: !!u.is_admin,
+          moderator: !!u.is_moderator,
           blocked: !!u.blocked,
           linked: !!c,
           lastLogin: c?.last_login ?? null,

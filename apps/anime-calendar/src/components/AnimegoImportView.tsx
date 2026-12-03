@@ -108,7 +108,6 @@ export function AnimegoImportView() {
   return (
     <div className="mx-auto max-w-6xl space-y-4">
       <div className="space-y-1">
-        <h1 className="text-2xl font-bold">Импорт AnimeGo</h1>
         <p className="text-sm text-gray-400">
           Профиль <a href={`https://animego.me/user/${data.profile}`} target="_blank" rel="noreferrer" className="text-indigo-300 hover:text-indigo-200">{data.profile}</a>
           {" · "}{items.length} записей. По умолчанию новые тайтлы добавляются со статусом и оценкой AnimeGo, у тех, что уже
@@ -121,7 +120,7 @@ export function AnimegoImportView() {
           <Chip key={f.id} active={filter === f.id} onClick={() => setFilter(f.id)}>{f.label} · {counts[f.id]}</Chip>
         ))}
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Поиск по названию"
-          className="ml-auto w-56 rounded-md border border-gray-600 bg-gray-900 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none" />
+          className="ml-auto w-full sm:w-56 rounded-md border border-gray-600 bg-gray-900 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none" />
       </div>
 
       {err ? <ErrorBox error={err} /> : null}

@@ -45,10 +45,12 @@ export function requireMember(listId: number, userId: number) {
 export function createList(owner: { id: number; name: string }, name: string, invite: number[]): number {
   const clean = name.trim().slice(0, 80);
   if (!clean) throw new ApiError(400, "Нужно название");
-  const id = Number(db.prepare("INSERT INTO shared_lists (name, owner_id, created_at, permissions) VALUES (?, ?, ?, ?)").run(clean, owner.id, now(), JSON.stringify(DEFAULT_GROUP_PERMISSIONS)).lastInsertRowid);
-  db.prepare("INSERT INTO shared_list_members (list_id, user_id, status, invited_by, joined_at) VALUES (?, ?, 'member', NULL, ?)").run(id, owner.id, now());
-  for (const u of invite) inviteToList(owner, id, u);
-  return id;
+  return db.transaction(() => {
+    const id = Number(db.prepare("INSERT INTO shared_lists (name, owner_id, created_at, permissions) VALUES (?, ?, ?, ?)").run(clean, owner.id, now(), JSON.stringify(DEFAULT_GROUP_PERMISSIONS)).lastInsertRowid);
+    db.prepare("INSERT INTO shared_list_members (list_id, user_id, status, invited_by, joined_at) VALUES (?, ?, 'member', NULL, ?)").run(id, owner.id, now());
+    for (const u of invite) inviteToList(owner, id, u);
+    return id;
+  })();
 }
 
 export function inviteToList(by: { id: number; name: string }, listId: number, userId: number) {
@@ -139,6 +141,7 @@ export function myLists(userId: number): SharedListSummary[] {
     return {
       id: l.id, name: l.name, ownerId: l.owner_id,
       role: l.owner_id === userId ? "owner" : (l.role as "member" | "invited"),
+      canInvite: l.role === "member" && groupAccess(l.id, userId).can("invite"),
       members: members.map((m): SharedMember => ({ id: m.user_id, name: m.name, status: m.status })),
       counts: { total: items.length, watching: detail.filter((i) => i.state === "watching").length, done: detail.filter((i) => i.state === "done").length },
       covers: detail.slice(0, 4).map((i) => i.media.coverImage.large).filter((c): c is string => Boolean(c)),

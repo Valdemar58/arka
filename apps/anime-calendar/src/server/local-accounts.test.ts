@@ -49,6 +49,19 @@ beforeEach(() => {
     >("SELECT * FROM users WHERE id=?")
     .get(id)!;
 });
+it("keeps the moderator badge separate from administrative access", async () => {
+  const member = await auth.register({login:"moderator",name:"Moderator",password});
+  auth.decide(owner, member.id, true);
+  expect(auth.manage(owner, member.id, "moderator")).toEqual({ ok: true });
+  expect(auth.localAccountsView().accounts.find(account => account.id === member.id))
+    .toMatchObject({ moderator: true, admin: false });
+  const moderator = db.prepare<[number], import("./session").User>("SELECT * FROM users WHERE id=?").get(member.id)!;
+  expect(() => auth.manage(moderator, owner.id, "block")).toThrow();
+  expect(() => auth.manage(owner, owner.id, "moderator")).toThrow();
+  auth.manage(owner, member.id, "admin");
+  expect(auth.localAccountsView().accounts.find(account => account.id === member.id))
+    .toMatchObject({ moderator: false, admin: true });
+});
 it("accepts an invitation for the existing pending identity, once, with provenance", async () => {
   const pending=await auth.register({login:"invited-pending",name:"Pending",password});
   const invitation=auth.issueToken(owner,"invite",null);

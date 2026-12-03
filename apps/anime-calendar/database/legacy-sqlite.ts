@@ -236,6 +236,7 @@ function migrate(db: Db) {
   if (!userCols.has("showcase"))
     db.exec("ALTER TABLE users ADD COLUMN showcase TEXT");
   // «Зал славы»: выбранные тайтлы (до 10; пусто — лучшие по оценке)
+  if (!userCols.has("is_moderator")) db.exec("ALTER TABLE users ADD COLUMN is_moderator INTEGER NOT NULL DEFAULT 0");
   if (!userCols.has("hall")) db.exec("ALTER TABLE users ADD COLUMN hall TEXT");
   db.exec(`
     -- Кэш картинок на диске (DATA_DIR/img-cache): оригинал и уменьшенные копии

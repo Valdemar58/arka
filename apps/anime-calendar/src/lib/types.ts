@@ -376,6 +376,7 @@ export type Person = {
   id: number;
   name: string;
   state: import("./social-rules").FriendState;
+  role?: "admin" | "moderator";
   /** Профиль и списки открыты текущему */
   visible: boolean;
   /** Совпадение вкусов, 0–100 (null — мало данных или профиль скрыт) */
@@ -395,6 +396,7 @@ export type Profile = {
   user: { id: number; name: string };
   self: boolean;
   state: import("./social-rules").FriendState;
+  role?: "admin" | "moderator";
   visible: boolean;
   /** Только для своего профиля */
   visibility?: import("./social-rules").Visibility;
@@ -430,6 +432,7 @@ export type SharedListSummary = {
   name: string;
   ownerId: number;
   role: "owner" | "member" | "invited";
+  canInvite?: boolean;
   members: SharedMember[];
   counts: { total: number; watching: number; done: number };
   covers: string[];

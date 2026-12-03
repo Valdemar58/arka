@@ -92,16 +92,19 @@ export function DesktopDownloads({ title, titleName = "", episodeCount, watchEpi
   ].filter(a=>a.value.length>=2);
   if(!aliases.length&&titleName.length>=2)aliases.push({id:"title",label:titleName,value:titleName});
   const needsReleaseDetails=jobs.some(j=>j.state!=="cancelled"&&j.files.some(f=>f.selected)&&j.release?.seeders===undefined);
+  const savedReleaseQuery = titleName || aliases[0]?.value || "";
   const releaseDetails=useQuery({
-    queryKey:["saved-release-details",device?.id,title],
-    enabled:Boolean(device&&title&&titleName.length>=2&&needsReleaseDetails),
+    queryKey:["saved-release-details",device?.id,title,savedReleaseQuery],
+    enabled:Boolean(device&&title&&savedReleaseQuery.length>=2&&needsReleaseDetails),
     staleTime:15*60_000,retry:false,
-    queryFn:()=>api<{releases:Release[]}>("/api/desktop/downloads",{method:"POST",json:{action:"search",device:device!.id,title,query:titleName,automatic:true}}),
+    queryFn:()=>api<{releases:Release[]}>("/api/desktop/downloads",{method:"POST",json:{action:"search",device:device!.id,title,query:savedReleaseQuery,automatic:true}}),
   });
   const sourcedJobs=jobs.map(job=>{
-    if(job.release?.seeders!==undefined)return job;
-    const match=releaseDetails.data?.releases.find(r=>r.title===job.releaseName&&r.size===job.release?.size);
-    return match?{...job,release:match}:job;
+    const saved = job.release;
+    if(!saved||saved.seeders!==undefined)return job;
+    const matches=releaseDetails.data?.releases.filter(r=>r.title===job.releaseName&&r.size===saved.size);
+    if (matches?.length !== 1) return job;
+    return {...job,release:{...saved,seeders:matches[0].seeders}};
   });
   const [activeTitle,setActiveTitle]=useState<number|null>(null);
   const library=data.data?.library??[];

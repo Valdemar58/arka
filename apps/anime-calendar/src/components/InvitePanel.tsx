@@ -32,16 +32,20 @@ export function InviteRow({ inv, onRevoke, from, busy = false }: { inv: InviteVi
   </li>;
 }
 
-export function InvitePanel() {
+export function InvitePanel({ search = "" }: { search?: string }) {
   const qc = useQueryClient();
   const { data, error } = useQuery({ queryKey: ["invites"], queryFn: () => api<{enabled:boolean;invites:InviteView[]}>("/api/invites"), refetchInterval: 5000 });
   const { data: groups } = useSharedLists();
   const [note, setNote] = useState(""), [created, setCreated] = useState<InviteView|null>(null), [hours, setHours] = useState(168), [groupId, setGroupId] = useState<number|"">("");
   const [busy, setBusy] = useState(false), [err, setErr] = useState<unknown>(null);
-  if (!data?.enabled) return error ? <ErrorBox error={error}/> : null;
+  if (error) return <ErrorBox error={error} />;
+  if (!data) return <p role="status" className="text-sm text-gray-400">Загружаем приглашения…</p>;
+  if (!data.enabled) return <p className="text-sm text-gray-400">Ссылки на регистрацию создаёт администратор сервера.</p>;
   const mine = (groups ?? []).filter(g => g.role !== "invited");
   const invites = data.invites.map(inv => inv.id === created?.id && inv.state === "active" ? {...inv, link:created.link} : inv);
   if (created && !invites.some(inv => inv.id === created.id)) invites.unshift(created);
+  const visible = invites.filter(inv => [inv.note, inv.group, inv.inviter.name, inv.usedBy?.name, INVITE_STATE_LABEL[inv.state]]
+    .some(value => value?.toLocaleLowerCase().includes(search)));
   const input = "h-9 w-full min-w-0 rounded-lg bg-gray-900 px-3 text-sm ring-1 ring-gray-600 focus:outline-none focus:ring-2 focus:ring-accent-300";
   const revoke = async (id:string) => {
     setBusy(true); setErr(null);
@@ -61,6 +65,7 @@ export function InvitePanel() {
       <Button type="submit" variant="primary" disabled={busy} className="w-full"><LinkIcon className="h-4 w-4"/>{busy?"Подождите…":"Создать ссылку"}</Button>
     </form>
     {err ? <ErrorBox error={err}/> : null}
-    {!!invites.length && <ul className="space-y-3">{invites.map(inv=><InviteRow key={inv.id} inv={inv} busy={busy} onRevoke={()=>void revoke(inv.id)}/>)}</ul>}
+    {visible.length > 0 && <ul className="space-y-3">{visible.map(inv=><InviteRow key={inv.id} inv={inv} busy={busy} onRevoke={()=>void revoke(inv.id)}/>)}</ul>}
+    {search && !visible.length && <p className="text-sm text-gray-400">Приглашения не найдены</p>}
   </section>;
 }
