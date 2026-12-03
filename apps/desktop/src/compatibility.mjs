@@ -21,7 +21,7 @@ export function assessServer(info){
 export class ServerCompatibility {
   constructor(fetcher,{ttl=30000,clock=Date.now,onState=()=>{},requestTimeout=45000,getRoute}={}){this.fetcher=fetcher;this.ttl=ttl;this.clock=clock;this.onState=onState;this.requestTimeout=requestTimeout;this.getRoute=getRoute;this.entries=new Map();this.generations=new Map();}
   reject(origin,message){this.generations.set(origin,(this.generations.get(origin)||0)+1);const error=Error(message);this.entries.set(origin,{error});this.onState(origin,{status:"blocked",error:message});return error;}
-  async ensure(origin,{force=false}={}){
+  async ensure(origin,{force=false,requestTimeout=this.requestTimeout}={}){
     if(!origin)throw Error("Сначала выберите сервер");
     if(force){this.generations.set(origin,(this.generations.get(origin)||0)+1);this.entries.delete(origin);}
     const entry=this.entries.get(origin);
@@ -33,7 +33,7 @@ export class ServerCompatibility {
     current.pending=(async()=>{
       let route;
       try{
-        const signal=AbortSignal.timeout(this.requestTimeout);
+        const signal=AbortSignal.timeout(requestTimeout);
         if(this.getRoute){let timer;try{route=await Promise.race([this.getRoute(origin).catch(()=>undefined),new Promise(resolve=>{timer=setTimeout(resolve,1000);})]);}finally{clearTimeout(timer);}}
         if((this.generations.get(origin)||0)!==generation)throw Error("Проверка сервера отменена. Повторите подключение.");
         this.onState(origin,{status:"checking",phase:"connecting",route});

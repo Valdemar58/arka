@@ -33,8 +33,20 @@
 #r5-desktop .r5-picker>.r5-picker-panel{position:absolute;top:calc(100% + 8px);left:0;right:0;z-index:10;box-shadow:0 12px 28px rgb(0 0 0 / .28);animation:r5-popover-open 150ms ease-out}
 #r5-desktop .r5-picker-heading{font-size:12px;color:var(--r5-muted);padding:8px 10px}
 #r5-desktop .r5-picker-divider{height:1px;background:var(--r5-line);margin:6px 10px}
-#r5-desktop .r5-picker-panel .r5-server-row{min-height:60px;border-radius:8px}
+#r5-desktop .r5-picker-panel .r5-server-row{min-height:52px;padding-block:6px;border-radius:8px}
 #r5-desktop .r5-picker-panel .r5-server-row[aria-checked=true]{background:var(--r5-surface)}
+#r5-desktop .r5-picker-panel .r5-server-row[aria-busy=true]{background:var(--r5-hover)}
+#r5-desktop .r5-picker-panel .r5-server-row[data-availability] .r5-server-symbol{position:relative}
+#r5-desktop .r5-server-row[data-availability=online] .r5-server-symbol{color:var(--r5-good)}
+#r5-desktop .r5-server-row[data-availability=incompatible] .r5-server-symbol{color:#efbf78}
+#r5-desktop .r5-server-dot{position:absolute;right:-2px;bottom:-1px;width:7px;height:7px;border:1px solid currentColor;border-radius:50%;background:var(--r5-canvas);box-shadow:0 0 0 1px var(--r5-canvas)}
+#r5-desktop .r5-server-row:is([data-availability=online],[data-availability=incompatible]) .r5-server-dot{background:currentColor}
+#r5-desktop .r5-picker-indicator{display:flex;align-items:center;justify-content:flex-end;flex:0 0 20px;min-height:18px;color:var(--r5-accent-ink)}
+#r5-desktop .r5-picker-indicator svg,#r5-desktop .r5-picker-indicator .r5-spinner{width:16px;height:16px}
+#r5-desktop .r5-picker-indicator .r5-spinner{border-color:color-mix(in srgb,var(--r5-accent-ink) 32%,transparent);border-top-color:var(--r5-accent-ink);animation-duration:850ms}
+#r5-desktop .r5-picker-failed{display:flex;color:var(--r5-error)}
+#r5-desktop .r5-picker-indicator [hidden]{display:none}
+#r5-desktop .r5-picker-announcer{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #r5-desktop .r5-custom-server{display:grid;gap:18px;margin-top:22px}
 #r5-desktop .r5-probe{display:flex;gap:11px;align-items:flex-start;min-height:86px;margin-top:24px;padding:15px 0;border-top:1px solid var(--r5-line);color:var(--r5-muted)}
 #r5-desktop .r5-probe>svg,#r5-desktop .r5-probe>.r5-spinner{width:18px;height:18px;margin-top:1px;flex-shrink:0}

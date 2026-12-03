@@ -1,16 +1,69 @@
 export const escapeHtml=value=>String(value??"").replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const statusLabels = {
+  unknown: "Доступность ещё не проверена",
+  online: "Сервер доступен",
+  offline: "Сервер не ответил на последнюю проверку",
+  incompatible: "Сервер отвечает, но несовместим с этой версией приложения",
+};
 // Shared by the trusted title-bar popup and the first-run screen.
-export function serverPicker({profiles,active,onSelect,onAdd,onDisconnect,onUpdates}){
+export function serverPicker({profiles,active,availability={},onSelect,onAdd,onDisconnect,onUpdates}){
   const panel=document.createElement("div");panel.className="r5-picker-panel";panel.setAttribute("role","menu");panel.setAttribute("aria-label","Серверы");
+  const announcer=document.createElement("span");
+  announcer.className="r5-picker-announcer";
+  announcer.setAttribute("role","status");
+  const rows=new Map();
+  let switching=false;
+  function update(row, status) {
+    const message = row.busy ? "Проверяем подключение…" : row.error || statusLabels[status];
+    row.button.dataset.availability = status;
+    row.button.setAttribute("aria-busy", String(row.busy));
+    row.button.title = message;
+    row.button.setAttribute("aria-description", message);
+    row.button.querySelector(".r5-picker-progress").hidden = !row.busy;
+    row.button.querySelector(".r5-picker-failed").hidden = row.busy || !row.error;
+  }
+  panel.setAvailability = snapshot => {
+    for (const [origin, row] of rows) update(row, snapshot[origin] ?? "unknown");
+  };
+  panel.selectServer = async (profile, confirm = false) => {
+    const row = rows.get(profile.origin);
+    if (switching || !row) return;
+    if (profile.id === active) return onSelect(profile, confirm);
+    switching = row.busy = true;
+    row.error = "";
+    update(row, row.button.dataset.availability);
+    announcer.textContent = "Проверяем подключение к серверу " + profile.name;
+    try {
+      await onSelect(profile, confirm);
+      announcer.textContent = "";
+    } catch (error) {
+      row.error = error.message.replace(/^Error invoking remote method 'host': Error: /, "") + " Повторите нажатием на сервер.";
+      announcer.textContent = row.error;
+    } finally {
+      switching = row.busy = false;
+      update(row, row.button.dataset.availability);
+    }
+  };
   const heading=document.createElement("p");heading.className="r5-picker-heading";heading.textContent="Ваши серверы";panel.append(heading);
-  for(const p of profiles){const row=document.createElement("button");row.type="button";row.className="r5-server-row";row.setAttribute("role","menuitemradio");row.setAttribute("aria-checked",String(p.id===active));
-    row.innerHTML=`<span class="r5-server-symbol" aria-hidden="true">${icon('server')}</span><span class="r5-server-copy"><strong>${escapeHtml(p.name)}</strong><small>${escapeHtml(new URL(p.origin).host)}</small></span>${p.id===active?icon('check'):''}`;row.onclick=()=>onSelect(p);panel.append(row);}
+  for(const p of profiles){
+    const button=document.createElement("button");
+    button.type="button";
+    button.className="r5-server-row";
+    button.setAttribute("role","menuitemradio");
+    button.setAttribute("aria-checked",String(p.id===active));
+    button.innerHTML=`<span class="r5-server-symbol" aria-hidden="true">${icon('server')}<span class="r5-server-dot"></span></span><span class="r5-server-copy"><strong>${escapeHtml(p.name)}</strong><small>${escapeHtml(new URL(p.origin).host)}</small></span><span class="r5-picker-indicator" aria-hidden="true">${p.id===active?icon('check'):''}<span class="r5-spinner r5-picker-progress" hidden></span><span class="r5-picker-failed" hidden>${icon('circle-alert')}</span></span>`;
+    button.onclick=()=>panel.selectServer(p);
+    rows.set(p.origin,{button,busy:false,error:""});
+    panel.append(button);
+  }
   const line=document.createElement("div");line.className="r5-picker-divider";panel.append(line);
-  const add=document.createElement("button");add.type="button";add.className="r5-server-row";add.setAttribute("role","menuitem");add.innerHTML=`<span class="r5-server-symbol">${icon('plus')}</span><span class="r5-server-copy"><strong>Добавить сервер</strong><small>Подключиться по своему адресу</small></span>`;add.onclick=onAdd;panel.append(add);
-  if(onUpdates){const updates=document.createElement('button');updates.type='button';updates.className='r5-disconnect';updates.setAttribute('role','menuitem');updates.textContent='Обновления приложения';updates.onclick=onUpdates;panel.append(updates);}
-  if(onDisconnect&&active){const disconnect=document.createElement('button');disconnect.type='button';disconnect.className='r5-disconnect';disconnect.setAttribute('role','menuitem');disconnect.textContent='Отключить сервер';disconnect.onclick=onDisconnect;panel.append(disconnect);}
+  const add=document.createElement("button");add.type="button";add.className="r5-server-row";add.setAttribute("role","menuitem");add.innerHTML=`<span class="r5-server-symbol">${icon('plus')}</span><span class="r5-server-copy"><strong>Добавить сервер</strong><small>Подключиться по своему адресу</small></span>`;add.onclick=()=>{if(!switching)onAdd();};panel.append(add);
+  if(onUpdates){const updates=document.createElement('button');updates.type='button';updates.className='r5-disconnect';updates.setAttribute('role','menuitem');updates.textContent='Обновления приложения';updates.onclick=()=>{if(!switching)onUpdates();};panel.append(updates);}
+  if(onDisconnect&&active){const disconnect=document.createElement('button');disconnect.type='button';disconnect.className='r5-disconnect';disconnect.setAttribute('role','menuitem');disconnect.textContent='Отключить сервер';disconnect.onclick=()=>{if(!switching)onDisconnect();};panel.append(disconnect);}
   panel.dataset.keyboard='false';panel.addEventListener('pointerdown',()=>{panel.dataset.keyboard='false';});
   panel.addEventListener("keydown",e=>{panel.dataset.keyboard='true';const buttons=[...panel.querySelectorAll("button")],i=buttons.indexOf(e.target.closest("button"));if(["ArrowDown","ArrowUp","Home","End"].includes(e.key)){e.preventDefault();buttons[e.key==='Home'?0:e.key==='End'?buttons.length-1:(i+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length]?.focus();}});
+  panel.append(announcer);
+  panel.setAvailability(availability);
   return panel;
 }
 // Small, consistent local chrome icons; no network or third-party script loading.

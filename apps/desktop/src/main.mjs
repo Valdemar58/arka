@@ -32,23 +32,41 @@ import {ElectronUpdates} from "./electron-updates.mjs";
 import { onboardingEndpoints } from "./onboarding-endpoints.mjs";
 import {ServerCompatibility} from "./compatibility.mjs";
 import {ServerNetwork} from "./server-network.mjs";
+import {ServerAvailability} from "./server-availability.mjs";
 let profiles, pickerWindow, rtcWindow, oauthView, switching=false, probeGeneration=0;
 let playbackActive=false;
 let lastHeartbeat=0;
 let chromeDrag={left:16,visible:true};
 let startupUpdates,startupReady=false;
-let connectionState=null,connectionErrorVisible=false;
+let connectionState=null,connectionErrorVisible=false,openingProfile=false;
 const serverNetwork=new ServerNetwork(origin=>{
   const profile=profiles?.data.profiles.find(p=>p.origin===origin);
   const partition=profile?profiles.partition(profile):undefined;
   return partition?session.fromPartition(partition):session.defaultSession;
 });
+const serverAvailability=new ServerAvailability((url,options)=>serverNetwork.fetch(url,options));
+function publishAvailability(snapshot){
+  for(const contents of [window?.webContents,pickerWindow?.webContents]){
+    if(contents&&!contents.isDestroyed()&&contents.getURL().split("?")[0]==="hostapp://local/onboarding.html"){
+      contents.send("desktop-server-availability",snapshot);
+    }
+  }
+}
+let lastAvailabilityRefresh=0;
+function refreshAvailability(){
+  if(!profiles||quitting||!window||window.isDestroyed()||!window.isVisible()||window.isMinimized()||!window.isFocused())return;
+  if(serverAvailability.pending||Date.now()-lastAvailabilityRefresh<5000)return;
+  lastAvailabilityRefresh=Date.now();
+  const origins=profiles.list().map(p=>p.origin);
+  if(window.webContents.getURL()==="hostapp://local/onboarding.html")origins.push(product.server.origin);
+  void serverAvailability.refresh(origins,publishAvailability);
+}
 const compatibility=new ServerCompatibility((url,options)=>serverNetwork.fetch(url,options),{getRoute:origin=>serverNetwork.route(origin),onState:(origin,state)=>{
   if(origin!==config.server)return;
   connectionState=state;emitLoadingState();
   if(state.status==="blocked")void showConnectionError();
 }});
-function loadingState(){return {...startupUpdates?.snapshot(),networkError,compatibility:connectionState};}
+function loadingState(){return {...startupUpdates?.snapshot(),networkError,compatibility:connectionState,openingProfile};}
 function emitLoadingState(){if(window&&!window.isDestroyed()&&window.webContents.getURL()==="hostapp://local/loading.html")window.webContents.send("desktop-update-state",loadingState());}
 async function showConnectionError(){
   if(!startupReady||connectionErrorVisible||quitting)return;
@@ -73,7 +91,8 @@ function guardSession(s){
     void requireServer(origin).then(()=>callback({requestHeaders:{...details.requestHeaders,"X-Desktop-Protocol":String(product.protocol)}}),()=>callback({cancel:true}));
   });
   s.webRequest.onHeadersReceived((details,callback)=>{
-    if(details.statusCode===426&&new URL(details.url).origin===config.server)compatibility.reject(config.server,"Сервер отклонил протокол desktop. Проверьте обновления приложения и сервера; данные и привязка сохранены.");
+    const url=new URL(details.url);
+    if(details.statusCode===426&&url.origin===config.server&&url.pathname!=="/api/desktop/info")compatibility.reject(config.server,"Сервер отклонил протокол desktop. Проверьте обновления приложения и сервера; данные и привязка сохранены.");
     callback({responseHeaders:details.responseHeaders});
   });
 }
@@ -471,8 +490,11 @@ async function loadLocalServices(){
   await remoteDownloads.load();
   transport=new HostTransport(library,()=>!switching&&profiles.active?.id===id?{server:config.server,token:pair?"":token}:{server:"",token:""},async(url,options)=>{await requireServer(new URL(url).origin);return serverNetwork.fetch(url,options);});transport.start();
 }
-async function changeProfile(profile,confirm=false){
-  if(profile)await compatibility.ensure(profile.origin,{force:true});
+async function changeProfile(profile,confirm=false,requestTimeout){
+  if(profile){
+    await compatibility.ensure(profile.origin,{force:true,requestTimeout});
+    serverAvailability.recordSuccess(profile.origin,publishAvailability);
+  }
   if(switching)throw Error("Сервер уже переключается");
   if((profile?.id??null)===(profiles.active?.id??null))return {ok:true};
   if(transport?.list().length)throw Error("Этот компьютер предоставляет видео комнате. Сначала завершите просмотр.");
@@ -519,25 +541,42 @@ async function showSetup(add=false){
   pickerWindow?.close();
   if(add){profiles.data.draft={step:"server",adding:true,returnId:profiles.active?.id};await profiles.save();}
   webWindow?.hide();await window.loadURL("hostapp://local/onboarding.html");window.show();window.focus();
+  refreshAvailability();
 }
 function chromeState(state){
   // A child picker may close while its parent WebContents is already being destroyed.
   try{if(webWindow&&!webWindow.isDestroyed()){const contents=webWindow.webContents;if(!contents.isDestroyed())contents.send("desktop-picker-state",state);}}catch{/* The parent has finished closing; there is no UI to update. */}
 }
+function closePicker({focus=false}={}){
+  const previous=pickerWindow;
+  pickerWindow=null;
+  previous?.close();
+  if(focus){
+    if(webWindow&&!webWindow.isDestroyed())webWindow.focus();
+    else window.webContents.focus();
+  }
+  chromeState({open:false,focus});
+}
 async function showPicker(){
-  if(pickerWindow&&!pickerWindow.isDestroyed()){const previous=pickerWindow;pickerWindow=null;previous.close();chromeState({open:false});return;}
+  if(openingProfile)return;
+  if(pickerWindow&&!pickerWindow.isDestroyed()){closePicker();return;}
   pickerWindow=new EmbeddedView(window,{preload:join(root,"preload.cjs"),sandbox:true,contextIsolation:true,nodeIntegration:false},(w,h)=>({x:10,y:40,width:Math.min(355,w-20),height:Math.min(profiles.list().length*66+216,h-50)}));
   const own=pickerWindow;
-  own.webContents.once("destroyed",()=>{if(pickerWindow===own)pickerWindow=null;chromeState({open:false});});
+  own.webContents.once("destroyed",()=>{if(pickerWindow===own){pickerWindow=null;chromeState({open:false});}});
   own.webContents.setWindowOpenHandler(()=>({action:"deny"}));own.webContents.on("will-navigate",e=>e.preventDefault());
   await own.loadURL("hostapp://local/onboarding.html?picker=1");
   if(own.isDestroyed()||pickerWindow!==own)return;
   own.show();own.focus();
+  refreshAvailability();
   chromeState({open:true});
 }
 let checkedServer=null;
 async function setupAction(kind,data){
   if(kind==="setup-update-state")return loadingState();
+  if(kind==="setup-server-picker"){
+    if(!startupReady)throw Error("Дождитесь проверки обновлений приложения");
+    return profiles.list().length ? showPicker() : showSetup();
+  }
   if(kind==="setup-connection-retry"){
     await compatibility.ensure(config.server,{force:true});connectionErrorVisible=false;
     return profiles.active?.wizard?.step==="done"?openApp():showSetup();
@@ -554,10 +593,10 @@ async function setupAction(kind,data){
     for(const id of [...downloads.active.keys()])await downloads.pause(id);
     await save();await profileSession().cookies.flushStore();app.relaunch();app.quit();return;
   }
-  if(kind==="setup-close-picker"){const previous=pickerWindow;pickerWindow=null;previous?.close();if(webWindow&&!webWindow.isDestroyed())webWindow.focus();chromeState({open:false,focus:true});return;}
+  if(kind==="setup-close-picker"){closePicker({focus:true});return;}
   if(kind==="setup-loading-ready"){syncChromeDrag();return;}
   if(kind==="setup-dialog-size"){pickerWindow?.setSize(data.compact?355:420,data.compact?profiles.list().length*66+216:420);return;}
-  if(kind==="setup-state")return {product,profiles:profiles.list(),active:profiles.active?.id,step:profiles.data.draft?.adding?profiles.data.draft.step:profiles.active?.wizard?.step||profiles.data.draft?.step||"welcome",adding:!!profiles.data.draft?.adding,linked:!!token,server:config.server,secureStorage:secretAvailable()};
+  if(kind==="setup-state")return {product,profiles:profiles.list(),availability:serverAvailability.snapshot(),active:profiles.active?.id,step:profiles.data.draft?.adding?profiles.data.draft.step:profiles.active?.wizard?.step||profiles.data.draft?.step||"welcome",adding:!!profiles.data.draft?.adding,linked:!!token,server:config.server,secureStorage:secretAvailable()};
   if(kind==="setup-step"){
     if(!["welcome","mode","server","auth","access","links","sync"].includes(data.step))throw Error("Неизвестный шаг");
     const target=profiles.data.draft?.adding?profiles.data.draft:profiles.active?(profiles.active.wizard??={}):profiles.data.draft;
@@ -590,13 +629,7 @@ async function setupAction(kind,data){
     if(p)p.wizard={step:"welcome"};profiles.data.draft={step:"welcome"};await profiles.save();
     await showSetup();return {ok:true};
   }
-  if(kind==="profile-select"){
-
-    const p=profiles.data.profiles.find(p=>p.id===data.id);if(!p)throw Error("Сервер не найден");
-    const previousId=profiles.active?.id;
-    const result=await changeProfile(p,!!data.confirm);if(result.needsPause){pickerWindow?.setSize(Math.max(320,Math.min(420,webWindow.getContentBounds().width-20)),420);return result;}
-    pickerWindow?.close();if(p.wizard?.step==="done"){if(previousId!==p.id)await window.loadURL("hostapp://local/loading.html");await openApp();}else await showSetup();return result;
-  }
+  if(kind==="profile-select")return selectProfile(data);
   if(kind==="setup-auth"){
     await accountRequest(data.register?"/api/auth/register":"/api/auth/login",{login:data.login,name:data.login,password:data.password,...(data.invite?{token:invitationCode(data.invite)}:{})});
     await profileSession().cookies.flushStore();
@@ -614,6 +647,34 @@ async function setupAction(kind,data){
   if(kind==="setup-local-library"){pickerWindow?.close();pickerWindow=null;webWindow?.hide();await window.loadURL("hostapp://local/index.html");window.show();window.focus();return;}
   if(kind==="setup-close-oauth"){oauthView?.close();return;}
   throw Error("Неизвестное действие настройки");
+}
+let selectingProfile=false;
+async function selectProfile({id,confirm}){
+  const profile=profiles.data.profiles.find(p=>p.id===id);
+  if(!profile)throw Error("Сервер не найден");
+  if(profile.id===profiles.active?.id)return {ok:true};
+  if(selectingProfile)throw Error("Сервер уже переключается. Подождите и повторите.");
+  const ownPicker=pickerWindow;
+  selectingProfile=true;
+  try{
+    const result=await changeProfile(profile,!!confirm,12000);
+    if(result.needsPause){
+      if(ownPicker&&!ownPicker.isDestroyed())ownPicker.setSize(420,420);
+      return result;
+    }
+    closePicker();
+    if(profile.wizard?.step==="done"){
+      openingProfile=true;
+      await window.loadURL("hostapp://local/loading.html");
+      window.webContents.focus();
+      await openApp();
+    }else await showSetup();
+    return result;
+  }finally{
+    openingProfile=false;
+    selectingProfile=false;
+    emitLoadingState();
+  }
 }
 function invitationCode(value){try{const u=new URL(value);return new URLSearchParams(u.hash.slice(1)).get("token")||u.searchParams.get("token")||value;}catch{return String(value).trim();}}
 async function linkShikimori(){
@@ -687,6 +748,8 @@ else {
       window.webContents.on("will-navigate", (event) => event.preventDefault());
       window.on("closed", () => app.quit());
       window.on("blur",()=>{if(pickerWindow)void setupAction("setup-close-picker",{});});
+      window.on("focus",refreshAvailability);
+      window.on("restore",refreshAvailability);
       window.removeMenu();
       startupUpdates=new StartupUpdates({directory:app.getPath("userData"),version:app.getVersion(),packaged:app.isPackaged,adapter:app.isPackaged?new ElectronUpdates():null});
       startupUpdates.on("state",()=>{if(!quitting)emitLoadingState();});
@@ -706,6 +769,8 @@ else {
       }
       await loadLocalServices();
       startupReady=true;startupUpdates.markRuntimeReady();
+      refreshAvailability();
+      setInterval(refreshAvailability,20000).unref();
       guardSession(profileSession());
       rtcWindow=new EmbeddedView(window,{preload:join(root,"preload.cjs"),sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false});
       rtcWindow.webContents.setWindowOpenHandler(()=>({action:"deny"}));rtcWindow.webContents.on("will-navigate",event=>event.preventDefault());
