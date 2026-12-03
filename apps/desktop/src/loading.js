@@ -1,32 +1,158 @@
-const $=id=>document.getElementById(id);let state={status:"checking"},acting=false;
-const size=bytes=>`${(Math.max(0,bytes||0)/1024**2).toFixed(1)} МБ`;
-function render(s){state=s;
-  const waiting=["checking","downloading","installing"].includes(s.status),failed=s.status==="error",panel=!!s.panel;
-  const opening=!!s.openingProfile&&!panel;
-  $("heading").textContent=({checking:s.detail==="downloaded"?"Проверяем последнюю версию":"Проверяем обновления",downloading:"Загружаем обновление",installing:"Устанавливаем обновление",error:"Не удалось обновить приложение"})[s.status]||(panel?"Обновления приложения":s.networkError?"Не удалось открыть сервер":"Открываем ваш сервер");
-  $("detail").textContent=s.status==="downloading"?`Версия ${s.version} → ${s.target}`:s.status==="installing"?"Приложение перезапустится. Аккаунты, привязки и медиатека сохранятся.":s.status==="checking"?s.detail==="downloaded"?"Проверяем, не появился ли более свежий выпуск":"Перед подключением к вашему серверу":failed?"Подключение к серверу остановлено до завершения обновления":panel?s.status==="development"?"В режиме разработки автоматическое обновление выключено.":"Версия проверена при запуске. Для новой проверки перезапустите приложение.":s.networkError||"Аккаунт, устройство и медиатека сохранены";
-  document.querySelector(".spinner").hidden=!(waiting||opening);
-  $("download").hidden=s.status!=="downloading";$("progress").value=s.progress||0;$("transfer").textContent=`${Math.floor(s.progress||0)}% · ${size(s.transferred)} из ${size(s.total)}`;
-  $("error").hidden=!failed;$("error").textContent=s.error||"";$("version").textContent=s.version?`Версия ${s.version}`:"";
-  $("channel").value=s.channel||"stable";$("channel").disabled=waiting||opening||acting;
-  $("primary").hidden=!failed&&!(panel&&s.runtimeReady&&s.status!=="development");$("primary").textContent=failed?"Повторить":"Перезапустить и проверить";$("primary").disabled=acting;
-  $("releases").hidden=!failed&&!panel;$("exit").hidden=!failed;
-  $("navigation").hidden=!s.runtimeReady||opening;$("back").hidden=!panel;$("choose").hidden=panel;$("local").hidden=panel;
-  if(s.compatibility&&!panel&&["checking","blocked"].includes(s.compatibility.status)){
-    const blocked=s.compatibility.status==="blocked";
-    const connecting=s.compatibility.phase==="connecting";
-    $("heading").textContent=blocked?"Не удалось подключить сервер":connecting?"Подключаемся к серверу":"Проверяем совместимость";
-    $("detail").textContent=blocked?"Аккаунт, привязка и файлы сохранены. Можно повторить проверку или выбрать другой сервер.":connecting?s.compatibility.attempt===2?"Соединение прервалось. Повторяем подключение по тому же сетевому маршруту.":s.compatibility.route==="proxy"?"Устанавливаем защищённое соединение через системный прокси. Дождитесь ответа сервера.":"Устанавливаем защищённое соединение с сервером":"Проверяем протокол и возможности сервера до входа и отправки команд";
-    document.querySelector(".spinner").hidden=blocked;$("download").hidden=true;
-    $("error").hidden=!blocked;$("error").textContent=s.compatibility.error||"";
-    $("primary").hidden=!blocked;$("primary").textContent="Повторить проверку";$("releases").hidden=true;$("exit").hidden=!blocked;
-    $("navigation").hidden=!blocked;$("back").hidden=true;$("choose").hidden=false;$("local").hidden=false;
+const $ = id => document.getElementById(id);
+const settings = new URLSearchParams(location.search).has("settings");
+const mb = bytes => (Math.max(0, bytes || 0) / 1024 ** 2).toLocaleString("ru-RU", {minimumFractionDigits: 1, maximumFractionDigits: 1}) + " МиБ";
+let state = {status:"checking"};
+let acting = false;
+let branchSaved = false;
+let pendingRender = false;
+
+const updateHeadings = {
+  checking: "Проверяем обновления",
+  downloading: "Загружаем обновление",
+  installing: "Устанавливаем обновление",
+  error: "Не удалось обновить приложение",
+};
+
+function failureFor(s) {
+  if (s.status === "error") {
+    const reasons = {
+      UPDATE_TIMEOUT: "Источник обновлений не ответил вовремя",
+      INVALID_UPDATE_SETTINGS: "Настройки ветки повреждены",
+      UPDATE_CHANNEL_MISMATCH: "Для выбранной ветки получена другая сборка",
+      INSTALL_NOT_COMPLETED: "Предыдущая установка не завершилась",
+      ERR_UPDATER_CHECKSUM_MISMATCH: "Установщик не прошёл проверку",
+    };
+    return {reason:reasons[s.code] || "Обновление не завершилось", message:s.error, update:true};
+  }
+  if (s.compatibility?.status === "checking") return null;
+  if (s.compatibility?.status !== "blocked" && !s.connectionErrorVisible) return null;
+  const reasons = {
+    SERVER_CONNECTION_TIMEOUT: "Сервер не ответил вовремя",
+    SERVER_NETWORK_ERROR: "Не удалось установить HTTPS-соединение",
+    SERVER_CHECK_FAILED: "Сервер не прошёл проверку",
+  };
+  return {
+    reason:reasons[s.compatibility?.code] || "Подключение не завершилось",
+    message:s.compatibility?.error || s.networkError || "Повторите подключение или выберите другой сервер.",
+    update:false,
+  };
+}
+
+function render(s) {
+  state = s;
+  const failure = settings ? null : failureFor(s);
+  const checking = s.status === "checking";
+  const downloading = s.status === "downloading";
+  const installing = s.status === "installing";
+  const updating = checking || downloading || installing;
+  const serverLabel = s.server?.name || s.server?.address;
+  const hasServer = Boolean(s.server?.address);
+  const updateFailure = failure?.update === true;
+  const connectionFailure = Boolean(failure && !failure.update);
+  const validating = s.compatibility?.phase === "validating";
+  const proxy = s.compatibility?.route === "proxy";
+
+  $("startup").hidden = settings;
+  $("settings").hidden = !settings;
+  $("back").hidden = !settings;
+  $("heading").textContent = connectionFailure ? "Не удалось подключиться" :
+    checking && s.detail === "downloaded" ? "Проверяем последнюю версию" :
+    updateHeadings[s.status] || "Подключаемся к серверу";
+  $("detail").textContent = connectionFailure ? "Не удалось открыть выбранный сервер." :
+    updateFailure ? "Подключение станет доступно после проверки обновлений." :
+    downloading ? `Версия ${s.version} → ${s.target}` :
+    installing ? "Приложение откроется снова после установки." :
+    checking ? "Проверяем, доступна ли новая версия приложения." :
+    "Проверяем соединение и совместимость приложения.";
+  $("status").hidden = settings || Boolean(failure) || downloading;
+  $("context").textContent = checking ? "Получаем данные о выпуске" :
+    installing ? "Готовим перезапуск" :
+    validating ? "Проверяем совместимость" :
+    s.compatibility?.attempt === 2 ? "Повторяем подключение" :
+    proxy ? "Подключаемся через системный прокси" :
+    serverLabel || "Готовим подключение";
+
+  $("download").hidden = !downloading;
+  $("progress").value = s.progress || 0;
+  $("transfer").textContent = `${Math.floor(s.progress || 0)}% · ${mb(s.transferred)} из ${mb(s.total)}`;
+  $("failure").hidden = !failure;
+  $("reason").textContent = failure?.reason || "";
+  $("error").textContent = failure?.message || "";
+  $("server").hidden = !connectionFailure || !hasServer;
+  $("server-name").textContent = s.server?.name || "";
+  $("server-name").hidden = !s.server?.name || s.server.name === s.server.address;
+  $("server-address").textContent = s.server?.address || "";
+  $("version").textContent = s.version || "";
+
+  const branch = s.channel === "preview" ? "preview" : "stable";
+  $("channel").value = branch;
+  $("channel").disabled = acting || updating || (!s.runtimeReady && s.status !== "error");
+  $("branch-note").textContent = branch === "preview" ? "Новые функции до стабильного выпуска." : "Только финальные версии приложения.";
+  $("settings-status").hidden = !branchSaved;
+  $("settings-status").textContent = branchSaved ? "Ветка сохранена. Проверка начнётся при следующем запуске." : "";
+  $("primary").hidden = settings ? !s.runtimeReady || s.status === "development" : !(updateFailure || connectionFailure);
+  $("primary").textContent = settings ? "Перезапустить и проверить" : updateFailure ? "Повторить проверку" : "Повторить подключение";
+  $("choose").hidden = !connectionFailure;
+  $("preferences").hidden = !updateFailure && !connectionFailure;
+  $("releases").hidden = !updateFailure;
+  $("local").hidden = !connectionFailure || !s.runtimeReady;
+  $("primary").disabled = acting;
+  $("back").disabled = acting;
+}
+
+function update(s) {
+  state = s;
+  if (pendingRender) return;
+  pendingRender = true;
+  requestAnimationFrame(() => { pendingRender = false; render(state); });
+}
+
+async function call(action, data) {
+  if (acting) return;
+  acting = true;
+  $("action-error").hidden = true;
+  render(state);
+  try {
+    const result = await window.host.call(action, data);
+    if (action === "setup-update-channel" && result?.channel) {
+      branchSaved = true;
+      state = {...state, channel:result.channel};
+    }
+  } catch (e) {
+    const message = e.message.replace(/^Error invoking remote method 'host': Error: /, "");
+    if (failureFor(state)?.message !== message) {
+      $("action-error").textContent = message;
+      $("action-error").hidden = false;
+    }
+  } finally {
+    acting = false;
+    render(state);
   }
 }
-async function call(action,data){if(acting)return;acting=true;$("action-error").hidden=true;try{await window.host.call(action,data);}catch(e){$("action-error").textContent=e.message.replace(/^Error invoking remote method 'host': Error: /,"");$("action-error").hidden=false;}finally{acting=false;render(state);}}
-$("choose").onclick=()=>call("setup-server-picker");$("local").onclick=()=>call("setup-local-library");$("back").onclick=()=>call("setup-update-return");
-$("primary").onclick=()=>call(!state.panel&&state.compatibility?.status==="blocked"?"setup-connection-retry":state.runtimeReady?"setup-update-restart":"setup-update-retry");$("releases").onclick=()=>call("setup-open-releases");$("exit").onclick=()=>call("setup-update-exit");
-$("channel").onchange=e=>call("setup-update-channel",{channel:e.target.value});
-const strip=document.createElement("div");strip.className="native-drag-strip";strip.hidden=true;strip.setAttribute("aria-hidden","true");document.body.append(strip);
-window.host.onChromeDrag?.(s=>{strip.style.left=s.left+"px";strip.hidden=!s.visible;});void window.host.call("setup-loading-ready");
-window.host.onUpdate?.(render);window.host.call("setup-update-state").then(render).catch(e=>render({status:"error",error:e.message}));
+
+$("choose").onclick = () => call("setup-server-picker");
+$("local").onclick = () => call("setup-local-library");
+$("back").onclick = () => call("setup-update-return");
+$("preferences").onclick = () => call("setup-updates-panel");
+$("primary").onclick = () => call(settings ? "setup-update-restart" : failureFor(state)?.update ? "setup-update-retry" : "setup-connection-retry");
+$("releases").onclick = () => call("setup-open-releases");
+$("channel").onchange = e => call("setup-update-channel", {channel:e.target.value});
+
+const strip = document.createElement("div");
+strip.className = "native-drag-strip";
+strip.hidden = true;
+strip.setAttribute("aria-hidden", "true");
+document.body.append(strip);
+window.host.onChromeDrag?.(s => {
+  strip.style.left = s.left + "px";
+  strip.hidden = !s.visible;
+});
+void window.host.call("setup-loading-ready");
+render(state);
+let receivedState = false;
+window.host.onUpdate?.(s => { receivedState = true; update(s); });
+window.host.call("setup-update-state").then(s => {
+  if (!receivedState) update(s);
+}).catch(e => {
+  if (!receivedState) update({status:"error",error:e.message});
+});

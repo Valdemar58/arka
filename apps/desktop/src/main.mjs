@@ -67,15 +67,26 @@ const compatibility=new ServerCompatibility((url,options)=>serverNetwork.fetch(u
   connectionState=state;emitLoadingState();
   if(state.status==="blocked")void showConnectionError();
 }});
-function loadingState(){return {...startupUpdates?.snapshot(),networkError,compatibility:connectionState,openingProfile};}
-function emitLoadingState(){if(window&&!window.isDestroyed()&&window.webContents.getURL()==="hostapp://local/loading.html")window.webContents.send("desktop-update-state",loadingState());}
+const startupUrl="hostapp://local/loading.html";
+const settingsUrl=startupUrl+"?settings=1";
+function loadingState(){
+  let server=null;
+  try { if(config.server)server={name:profiles?.active?.name,address:new URL(config.server).host}; }
+  catch { /* An invalid legacy profile must still show the recovery screen. */ }
+  return {...startupUpdates?.snapshot(),networkError,compatibility:connectionState,connectionErrorVisible,server};
+}
+function emitLoadingState(){
+  if(window&&!window.isDestroyed()&&window.webContents.getURL().split("?")[0]===startupUrl)window.webContents.send("desktop-update-state",loadingState());
+}
 async function showConnectionError(){
   if(!startupReady||connectionErrorVisible||quitting)return;
   connectionErrorVisible=true;pickerWindow?.close();oauthView?.close();
   // End old page/SSE/media activity; hiding a view would leave playback running.
   if(webWindow&&!webWindow.isDestroyed()){webWindow.destroy();webWindow=null;}
   if(transport){transport.streams=[];transport.seen=0;}
-  await window.loadURL("hostapp://local/loading.html");window.show();
+  if(window.webContents.getURL()!==startupUrl)await window.loadURL(startupUrl);
+  else emitLoadingState();
+  window.show();
 }
 async function requireServer(origin=config.server){
   const id=profiles?.active?.id;
@@ -234,7 +245,6 @@ async function heartbeat() {
   }
 }
 async function openApp(room, destination) {
-  startupUpdates?.publish({panel:false});
   if (!config.server) throw new Error("Сначала укажите сервер");
   await requireServer();guardSession(profileSession());connectionErrorVisible=false;
   if(window.webContents.getURL()==="hostapp://local/index.html")await window.loadURL("hostapp://local/loading.html");
@@ -250,7 +260,7 @@ async function openApp(room, destination) {
   };
   const appMenu = Menu.buildFromTemplate([{ label: "home_theater", submenu: [
     { id: "desktop-back", label: "Назад", accelerator: "Alt+Left", enabled: false, click: goBack },
-    { label:"Обновления приложения",click:()=>{void setupAction("setup-updates-panel",{});} },
+    { label:"Настройки приложения",click:()=>{void setupAction("setup-updates-panel",{});} },
     { label: "Локальные файлы", click: () => { void setupAction("setup-local-library",{}); } },
     { label: "Перезагрузить", accelerator:"CmdOrCtrl+R", click:()=>webWindow?.visible?webWindow.webContents.reload():window.webContents.reload() }, { type: "separator" }, { label: "Завершить", click: () => window.close() },
   ] }]);
@@ -372,7 +382,7 @@ async function addStorageLocation(volume,name) {
   return {id:location.id,label:location.label};
 }
 async function action(kind, data = {}) {
-  if(!startupReady&&!['setup-update-state','setup-update-retry','setup-update-channel','setup-open-releases','setup-update-exit','setup-loading-ready'].includes(kind))throw Error("Сначала завершите обновление приложения");
+  if(!startupReady&&!['setup-update-state','setup-update-retry','setup-update-channel','setup-open-releases','setup-update-exit','setup-loading-ready','setup-updates-panel','setup-update-return'].includes(kind))throw Error("Сначала завершите обновление приложения");
   if(kind==="streams")return switching?[]:transport?.list()||[];
   if (kind.startsWith("setup-") || kind.startsWith("profile-")) return setupAction(kind,data);
   if(switching && kind!=="state")throw Error("Переключаем сервер. Повторите действие после подключения.");
@@ -573,8 +583,9 @@ function closePicker({focus=false}={}){
 async function showPicker(){
   if(openingProfile)return;
   if(pickerWindow&&!pickerWindow.isDestroyed()){closePicker();return;}
-  pickerWindow=new EmbeddedView(window,{preload:join(root,"preload.cjs"),sandbox:true,contextIsolation:true,nodeIntegration:false},(w,h)=>({x:10,y:40,width:Math.min(355,w-20),height:Math.min(profiles.list().length*66+216,h-50)}));
+  pickerWindow=new EmbeddedView(window,{preload:join(root,"preload.cjs"),sandbox:true,contextIsolation:true,nodeIntegration:false});
   const own=pickerWindow;
+  own.setSize(355,1);
   own.webContents.once("destroyed",()=>{if(pickerWindow===own){pickerWindow=null;chromeState({open:false});}});
   own.webContents.setWindowOpenHandler(()=>({action:"deny"}));own.webContents.on("will-navigate",e=>e.preventDefault());
   await own.loadURL("hostapp://local/onboarding.html?picker=1");
@@ -595,11 +606,25 @@ async function setupAction(kind,data){
     return profiles.active?.wizard?.step==="done"?openApp():showSetup();
   }
   if(kind==="setup-update-retry"){if(startupUpdates.state.status!=="error")throw Error("Проверка уже выполняется");void startupUpdates.run({retry:true});return;}
-  if(kind==="setup-update-channel")return startupUpdates.channel(data.channel);
+  if(kind==="setup-update-channel"){
+    if(window.webContents.getURL()!==settingsUrl)throw Error("Откройте настройки приложения, чтобы сменить ветку обновлений");
+    const recovering=!startupReady&&startupUpdates.state.status==="error";
+    const result=await startupUpdates.channel(data.channel);
+    if(recovering&&window.webContents.getURL()===settingsUrl)await window.loadURL(startupUrl);
+    return result;
+  }
   if(kind==="setup-open-releases")return shell.openExternal(releasePage);
   if(kind==="setup-update-exit"){startupUpdates.cancel();app.quit();return;}
-  if(kind==="setup-updates-panel"){pickerWindow?.close();webWindow?.hide();startupUpdates.publish({panel:true});await window.loadURL("hostapp://local/loading.html");window.show();window.focus();return;}
-  if(kind==="setup-update-return")return profiles.active?.wizard?.step==="done"?openApp():showSetup();
+  if(kind==="setup-updates-panel"){
+    if(!startupReady&&startupUpdates.state.status!=="error")throw Error("Дождитесь проверки обновлений");
+    closePicker();webWindow?.hide();
+    await window.loadURL(settingsUrl);window.show();window.focus();return;
+  }
+  if(kind==="setup-update-return"){
+    if(!startupReady){await window.loadURL(startupUrl);return;}
+    await window.loadURL(startupUrl);
+    return profiles.active?.wizard?.step==="done"?openApp():showSetup();
+  }
   if(kind==="setup-update-restart"){
     if(transport?.list().length||playbackActive||importing||library?.files.some(f=>f.state==="preparing")||storageLocations?.progress)throw Error("Завершите просмотр, подготовку или перенос перед перезапуском");
     if(bindingBusy||sending||remoteDownloads?.busy)throw Error("Текущее действие ещё выполняется. Повторите через несколько секунд.");
@@ -608,7 +633,11 @@ async function setupAction(kind,data){
   }
   if(kind==="setup-close-picker"){closePicker({focus:true});return;}
   if(kind==="setup-loading-ready"){syncChromeDrag();return;}
-  if(kind==="setup-dialog-size"){pickerWindow?.setSize(data.compact?355:420,data.compact?profiles.list().length*66+216:420);return;}
+  if(kind==="setup-dialog-size"){
+    if(data.compact&&!Number.isSafeInteger(data.height))return;
+    pickerWindow?.setSize(data.compact?355:420,data.compact?Math.max(1,Math.min(data.height,12000)):420);
+    return;
+  }
   if(kind==="setup-state")return {product,profiles:profiles.list(),availability:serverAvailability.snapshot(),active:profiles.active?.id,step:profiles.data.draft?.adding?profiles.data.draft.step:profiles.active?.wizard?.step||profiles.data.draft?.step||"welcome",adding:!!profiles.data.draft?.adding,linked:!!token,server:config.server,secureStorage:secretAvailable()};
   if(kind==="setup-step"){
     if(!["welcome","mode","server","auth","access","links","sync"].includes(data.step))throw Error("Неизвестный шаг");
@@ -824,7 +853,7 @@ else {
         if(config.server&&token)void accountBinding("status").catch(()=>{}).then(heartbeat);
         if (config.server && profiles.active?.wizard?.step==="done") await openApp();
         else await showSetup();
-      }catch{await showConnectionError();}
+      }catch(error){if(connectionState?.status!=="blocked")networkError=error.message;await showConnectionError();}
     })
     .catch((e) => {
       dialog.showErrorBox("Не удалось запустить приложение", e.message);

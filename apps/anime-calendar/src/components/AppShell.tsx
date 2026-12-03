@@ -88,7 +88,7 @@ function Logo({ compact, textClass }: { compact?: boolean; textClass?: string })
  * режим «по ширине» задан только классами (xl:), поэтому первая отрисовка тоже без мигания.
  * Свёрнутая при наведении раскрывается поверх страницы (как вкладки слева в браузере).
  */
-function useSidebar(initial: SidebarMode, menuOpen = false) {
+function useSidebar(initial: SidebarMode, pathname: string, menuOpen = false) {
   const [mode, setMode] = useState<SidebarMode>(initial);
   const [hover, setHover] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -109,7 +109,10 @@ function useSidebar(initial: SidebarMode, menuOpen = false) {
     if (timer.current) clearTimeout(timer.current);
     setHover(false);
   };
-  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  useEffect(() => {
+    setHover(false);
+    return () => { if (timer.current) clearTimeout(timer.current); };
+  }, [pathname]);
   const pick = (collapsed: string, auto: string, expanded: string) => (mode === "collapsed" ? collapsed : mode === "auto" ? auto : expanded);
   const overlay = hover || (menuOpen && mode !== "expanded");
   return {
@@ -141,7 +144,7 @@ function Shell({ userName, sidebar = "collapsed", children }: ShellProps) {
   const { data: me } = useMe();
   const [moreOpen,setMoreOpen]=useState(false);
   const [deviceOpen,setDeviceOpen]=useState(false);
-  const bar = useSidebar(sidebar,moreOpen||deviceOpen);
+  const bar = useSidebar(sidebar,pathname,moreOpen||deviceOpen);
   const [mobileMenu, setMobileMenu] = useState(false);
   useEffect(() => setMobileMenu(false), [pathname]);
   // Приглашения в группы — значком у пункта меню
@@ -176,7 +179,7 @@ function Shell({ userName, sidebar = "collapsed", children }: ShellProps) {
             </Label>
           </button>
         </div>
-        <div className="shrink-0 px-2 pb-2"><DeviceSelector sidebar labelClass={bar.label} onOpenChange={setDeviceOpen}/></div>
+        <div className="shrink-0 px-2 pb-2"><DeviceSelector sidebar labelClass={bar.label} onOpenChange={setDeviceOpen} onManageDevices={bar.leave}/></div>
         <div className="overflow-hidden border-t border-gray-700/60 px-2 py-3">
           {/* Ширина постоянная: при сворачивании ничего не переносится, правое просто уходит за край */}
           <div className="flex w-60 items-center justify-between gap-2 rounded-md px-1 py-2">
@@ -208,7 +211,7 @@ function Shell({ userName, sidebar = "collapsed", children }: ShellProps) {
 
         {/* На телефоне режимы — отдельной строкой под шапкой */}
         <div className="relative z-10 bg-gray-900 px-4 pt-3 md:hidden"><ModeSwitch wide /></div>
-        <main className="app-main min-w-0 px-4 pb-24 pt-4 md:pb-10 md:pt-6 lg:px-8">{["/devices","/downloads"].includes(pathname)&&<CurrentDesktopDevice />}<MaintenanceNotice /><StaleBanner /><HoverCardHost>{children}</HoverCardHost></main>
+        <main className="app-main min-w-0 px-4 pb-24 pt-4 md:pb-10 md:pt-6 lg:px-8">{pathname==="/devices"&&<CurrentDesktopDevice />}<MaintenanceNotice /><StaleBanner /><HoverCardHost>{children}</HoverCardHost></main>
       </div>
 
       <Drawer open={mobileMenu} onClose={() => setMobileMenu(false)} title="Меню">

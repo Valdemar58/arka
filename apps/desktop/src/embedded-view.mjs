@@ -19,7 +19,7 @@ export class EmbeddedView {
   loadURL(url){return this.webContents.loadURL(url);}
   setMenu(){}
   setMenuBarVisibility(){}
-  setSize(width,height){this.bounds=(w,h)=>({x:10,y:40,width:Math.min(width,w-20),height:Math.min(height,h-50)});this.layout();}
+  setSize(width,height){this.bounds=(w,h)=>({x:10,y:40,width:Math.max(1,Math.min(width,w-20)),height:Math.max(1,Math.min(height,h-50))});this.layout();}
   destroy(){this.hide();this.owner.removeListener("resize",this.resize);if(!this.isDestroyed())this.webContents.close();}
   close(){this.destroy();}
 }

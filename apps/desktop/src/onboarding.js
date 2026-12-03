@@ -6,6 +6,12 @@ const tweaks={motion:360},reducedMotion=matchMedia('(prefers-reduced-motion: red
 let state={step:'welcome',motionPaused:false,profiles:[],error:'',custom:false,address:'',name:'',register:false,busy:false,pickerOpen:false,probe:null,linked:false,me:null,syncRows:[],syncDone:false};
 let lastStep=null,attempt=0,polling=false,pending=null,pendingMeta=null;
 const pickerMode=new URLSearchParams(location.search).has('picker');
+function fitPicker(){
+ if(!pickerMode||pending)return Promise.resolve();
+ const frame=getComputedStyle($('.r5-window'));
+ const height=Math.ceil($('#r5-stage').getBoundingClientRect().height+parseFloat(frame.borderTopWidth)+parseFloat(frame.borderBottomWidth));
+ return call('setup-dialog-size',{compact:true,height});
+}
 function button(text,action,kind='primary',attrs=''){return `<button type="button" class="r5-${kind}" data-action="${action}" ${attrs}>${text}</button>`;}
 const error=()=>`<div class="r5-error" role="alert">${state.error?icon('circle-alert')+`<span>${esc(state.error)}</span>`:''}</div>`;
 const intro=(title,copy,content='',narrow=false)=>`<section class="r5-page${narrow?' narrow':''}"><h1>${title}</h1><p class="r5-intro">${copy}</p>${content}</section>`;
@@ -55,7 +61,7 @@ async function connect(confirm=false){state.busy=true;render();const result=awai
 async function switchProfile(p,confirm,panel){
  const result=await call('profile-select',{id:p.id,confirm});
  if(result?.needsPause){
-  pending=async()=>{await call('setup-dialog-size',{compact:true});await panel.selectServer(p,true);};
+  pending=async()=>{await fitPicker();await panel.selectServer(p,true);};
   renderDialog();
  }
 }
@@ -75,7 +81,7 @@ root.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(!
  case 'bind':state.busy=true;render();try{const r=await call('setup-binding',{link:true});state.linked=r.active;}finally{state.busy=false;render();}return;
  case 'shikimori':state.busy=true;render();try{state.me=await call('setup-shikimori');}finally{state.busy=false;render();}return;
  case 'sync':return synchronize();case 'skip-import':return synchronize(true);case 'finish':return call('setup-finish');
- case 'stay':pending=null;renderDialog();if(pickerMode)await call('setup-dialog-size',{compact:true});return;case 'confirm':{const fn=pending;pending=null;renderDialog();return fn?.();}
+ case 'stay':pending=null;renderDialog();if(pickerMode)await fitPicker();return;case 'confirm':{const fn=pending;pending=null;renderDialog();return fn?.();}
  }});});
 root.addEventListener('input',e=>{if(e.target.id==='address'){state.address=e.target.value;state.probe=null;state.busy=false;attempt++;void call('setup-cancel-probe');const status=$('.r5-probe');status.dataset.result='idle';status.removeAttribute('aria-busy');status.innerHTML=`${icon('server')}<div><strong>Проверим перед входом</strong><p>Соединение, тип сервера и совместимость приложения.</p></div>`;const b=$('[data-action=connect]');b.disabled=false;b.textContent='Связать';}if(e.target.id==='server-label')state.name=e.target.value;if(e.target.name==='login')state.login=e.target.value;});
 root.addEventListener('submit',e=>{e.preventDefault();const form=e.target;if(state.busy||!form.reportValidity())return;void run(async()=>{state.busy=true;const data=new FormData(form);render();if(form.id==='auth-form'){
@@ -144,6 +150,10 @@ try{
  state.address=saved.adding?'':(saved.server||state.product.server.origin);state.custom=!!saved.adding;
  if(pickerMode)document.body.classList.add('picker');
  render();
+ if(pickerMode){
+  await fitPicker();
+  new ResizeObserver(()=>void fitPicker().catch(()=>{})).observe($('#r5-stage'));
+ }
  if(!pickerMode&&state.server&&['auth','access','links','sync'].includes(state.step)){
   try{const user=await call('setup-status');if(!user)state.step='auth';else if(user.access!=='approved'){state.step='access';state.access=user.access;}else if(['auth','access'].includes(state.step))state.step='links';}catch(e){state.error=e.message;}
   render();

@@ -105,6 +105,7 @@ body.picker #r5-desktop .r5-picker-error{margin:0;padding:10px;font-size:12px;co
 #r5-desktop .r5-disconnect:hover{background:var(--r5-hover);color:var(--r5-ink)}
 body.picker #r5-desktop .r5-window{display:block;min-height:0;height:100dvh;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--r5-line) transparent}
 body.picker #r5-desktop .r5-overlay{position:fixed;padding:14px}
+body.picker #r5-desktop #r5-announcer{inset-block-start:0}
 body.picker #r5-desktop .r5-dialog{padding:16px}
 body.picker #r5-desktop .r5-dialog h2{font-size:17px}
 body.picker #r5-desktop .r5-dialog p{font-size:13px}

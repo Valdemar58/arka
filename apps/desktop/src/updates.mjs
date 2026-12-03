@@ -12,8 +12,8 @@ function userError(error,phase){
   if(code==="INSTALL_NOT_COMPLETED")return "Предыдущая попытка установки не завершилась. Повторите обновление или установите последнюю сборку вручную.";
   if(["ERR_CHECKSUM_MISMATCH","ERR_UPDATER_CHECKSUM_MISMATCH","ERR_UPDATER_INVALID_SIGNATURE","ERR_UPDATER_SIGNATURE_UNVERIFIABLE"].includes(code))return "Проверка установщика не пройдена. Пакет не будет запущен. Повторите скачивание.";
   if(code==="INVALID_UPDATE_VERSION")return "Источник обновлений вернул некорректную версию. Подключение к серверу остановлено.";
-  if(code==="UPDATE_CHANNEL_MISMATCH")return "В стабильном канале опубликована тестовая сборка. Подключение остановлено.";
-  if(code==="INVALID_UPDATE_SETTINGS")return "Не удалось прочитать настройки обновления. Выберите канал заново.";
+  if(code==="UPDATE_CHANNEL_MISMATCH")return "В стабильной ветке получена экспериментальная сборка. Подключение остановлено.";
+  if(code==="INVALID_UPDATE_SETTINGS")return "Выберите ветку заново в настройках приложения.";
   return phase==="downloading"?"Не удалось скачать или проверить обновление. Проверьте подключение и свободное место и повторите попытку.":phase==="installing"?"Не удалось запустить установку. Повторите попытку или установите последнюю сборку вручную.":"Не удалось проверить обновления. Проверьте соединение и повторите попытку. Подключение к серверу пока остановлено.";
 }
 
@@ -38,7 +38,7 @@ export class StartupUpdates extends EventEmitter {
   fail(error,phase){this.publish({status:"error",error:userError(error,phase),code:String(error?.code||"UPDATE_FAILED"),progress:undefined});}
   markRuntimeReady(){this.publish({runtimeReady:true});}
   async channel(channel){
-    if(!["stable","preview"].includes(channel))throw Error("Неизвестный канал обновлений");
+    if(!["stable","preview"].includes(channel))throw Error("Неизвестная ветка обновлений");
     if(this.busy||this.state.status==="installing")throw Error("Дождитесь завершения обновления");
     if(!this.loaded){this.settings={schema:1,channel,attempt:null};this.loaded=true;}else this.settings.channel=channel;
     await this.save();this.publish({channel,error:null});
