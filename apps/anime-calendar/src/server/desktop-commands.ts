@@ -24,6 +24,15 @@ export function enqueue(user: number, device: string, kind: string, payload: unk
 export function pendingCommands(device: string) {
   return db.prepare<[string], Command>("SELECT * FROM desktop_commands WHERE device_id=? AND state='queued' ORDER BY created_at,id LIMIT 1").all(device).map(c => ({ id: c.id, kind: c.kind, payload: JSON.parse(c.payload) }));
 }
+export function queuedDownloadCommands(device: string) {
+  const rows = db.prepare<[string], Command>(`SELECT id,kind,payload FROM desktop_commands
+    WHERE device_id=? AND state='queued' AND kind IN ('inspect','start','extend','configure-release','prefetch-release','prepare-episode')
+    ORDER BY created_at,id LIMIT 100`).all(device);
+  return rows.map(({id,kind,payload}) => {
+    const data = JSON.parse(payload);
+    return {id,kind,payload:{title:data.title,titleName:data.titleName,job:data.job,episodes:data.episodes}};
+  });
+}
 export function finishCommand(device: string, id: string, result: unknown, error?: string) {
   const text = JSON.stringify(error ? { error: error.slice(0, 1000) } : result);
   if (text.length > 500000) throw new ApiError(413, "Слишком большой результат");

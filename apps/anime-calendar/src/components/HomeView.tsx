@@ -1,8 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useCurrentDesktop } from "./CurrentDesktopDevice";
+import { DeviceSelector, useDeviceSelection } from "./DeviceSelector";
 import { PlayIcon, ArrowRightIcon, ComputerDesktopIcon, CalendarDaysIcon } from "@heroicons/react/24/outline";
 import { api } from "@/lib/client";
 import { displayTitle } from "@/lib/schedule";
@@ -29,6 +28,9 @@ function Cover({media,large=false}:{media:Home["continuing"][number]["media"]|nu
 export function HomeView() {
   const q = useQuery({queryKey:["home"],queryFn:()=>api<Home>("/api/home"),refetchInterval:10000});
   const data=q.data, feature=data?.continuing[0], next=data?.next;
+  const selected=useDeviceSelection()?.selected;
+  const devices=selected ? data?.devices.filter(device=>device.id===selected.id) : data?.devices;
+  const downloadsPath=selected ? `/downloads?device=${encodeURIComponent(selected.id)}` : "/downloads";
   const timeline=next?.plan ? sessionTimeline(next.plan.blocks,next.startsAt,next.plan.skipCredits) : [];
   return <div className="mx-auto max-w-6xl space-y-8 pb-8">
     <header><h1 className="text-3xl font-semibold tracking-tight">Главная</h1><p className="mt-2 text-gray-400">Ваш просмотр, планы и устройства.</p></header>
@@ -46,22 +48,21 @@ export function HomeView() {
           {next.attendees.length>0 && <div className="mt-5 flex items-center gap-3"><div className="flex -space-x-2">{next.attendees.slice(0,5).map(u=><Avatar key={u.id} user={u} className="h-8 w-8 ring-2 ring-gray-800"/>)}</div><span className="text-sm text-gray-400">{next.attendees.length>5 ? `+${next.attendees.length-5} · ` : ""}Подтвердили участие</span></div>}
         </div> : <div className="border-t border-gray-800 py-5"><p className="text-gray-300">Ближайших встреч пока нет</p><p className="mt-2 text-sm text-gray-400">Выберите комнату, чтобы спланировать просмотр с друзьями.</p></div>}
       </section>
-      <section aria-labelledby="downloads-heading"><div className="mb-4 flex items-center justify-between gap-3"><h2 id="downloads-heading" className="text-xl font-semibold">Устройства и загрузки</h2><Link href="/downloads" className="py-2 text-sm text-accent-300 hover:underline">Все загрузки</Link></div>
-        {data.devices.length ? <div className="divide-y divide-gray-800">{data.devices.map(device=>{const jobs=(device.jobs as Job[]).filter(j=>!["ready","cancelled"].includes(j.state));return <div key={device.id} className="py-4 first:pt-0"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 font-medium"><ComputerDesktopIcon className="h-5 w-5 text-gray-400"/>{device.label}</h3><span className="text-sm text-gray-400">{device.online ? "В сети" : "Не в сети"}</span></div>
+      <section aria-labelledby="downloads-heading"><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 id="downloads-heading" className="text-xl font-semibold">Устройства и загрузки</h2><div className="flex max-w-full flex-wrap items-center gap-3"><DeviceSelector/><Link href={downloadsPath} className="py-2 text-sm text-accent-300 hover:underline">Все загрузки</Link></div></div>
+        {devices?.length ? <div className="divide-y divide-gray-800">{devices.map(device=>{const jobs=(device.jobs as Job[]).filter(j=>!["ready","cancelled"].includes(j.state));return <div key={device.id} className="py-4 first:pt-0"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="flex min-w-0 items-center gap-2 font-medium"><ComputerDesktopIcon className="h-5 w-5 shrink-0 text-gray-400"/><span className="truncate" title={device.label}>{device.label}</span></h3><span className="text-sm text-gray-400">{device.online ? "В сети" : "Не в сети"}</span></div>
           {!device.online && device.updatedAt && <p className="mt-2 text-xs text-gray-400">Последнее обновление: {date(device.updatedAt)}</p>}
           {device.queued>0 && <p className="mt-3 text-sm text-accent-300">В очереди действий: {device.queued}{!device.online ? " · ждут подключения приложения" : ""}</p>}
           {!jobs.length && !device.queued && <p className="mt-3 text-sm text-gray-400">Нет активных загрузок</p>}
           {jobs.slice(0,3).map(job=>{const files=(job.files??[]).filter(f=>f.selected);const total=files.reduce((s,f)=>s+f.bytes,0);const downloaded=total ? Math.min(1,files.reduce((s,f)=>s+f.downloaded,0)/total) : 0;const prepared=files.length ? files.reduce((s,f)=>s+(f.prepareState==="ready"?1:Math.max(0,Math.min(1,f.prepareProgress??0))),0)/files.length : 0;return <Link key={job.id} href={`/downloads?device=${device.id}`} className="mt-4 block rounded-lg p-2 -mx-2 hover:bg-gray-800 focus-visible:outline-2 focus-visible:outline-accent-300"><div className="flex items-baseline justify-between gap-3 text-sm"><span className="min-w-0 truncate">{job.titleName}</span><span className="shrink-0 text-gray-400">{states[job.state] ?? job.state}</span></div><div role="progressbar" aria-label={`${job.titleName}: загрузка и подготовка`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(downloaded*80+prepared*20)} className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-gray-800"><div className="w-4/5"><div className="h-full bg-accent-400" style={{width:`${downloaded*100}%`}}/></div><div className="w-1/5"><div className="h-full bg-emerald-400" style={{width:`${prepared*100}%`}}/></div></div></Link>})}
           {jobs.length>3 && <Link className="mt-3 inline-block py-2 text-sm text-accent-300" href={`/downloads?device=${device.id}`}>Ещё {jobs.length-3} загрузок</Link>}
-        </div>})}</div> : <div className="border-t border-gray-800 py-5"><p className="text-gray-300">Домашний компьютер ещё не подключён</p><p className="mt-2 text-sm text-gray-400">Привяжите desktop-приложение к аккаунту, чтобы отправлять загрузки из браузера.</p><Link href="/devices" className={`${quiet} mt-4`}>Подключить устройство</Link></div>}
+        </div>})}</div> : selected ? <p role="status" className="border-t border-gray-800 py-5 text-sm text-gray-400">Обновляем сводку устройства…</p> : <div className="border-t border-gray-800 py-5"><p className="text-gray-300">Домашний компьютер ещё не подключён</p><p className="mt-2 text-sm text-gray-400">Привяжите desktop-приложение к аккаунту, чтобы отправлять загрузки из браузера.</p><Link href="/devices" className={`${quiet} mt-4`}>Подключить устройство</Link></div>}
       </section>
     </>}
   </div>;
 }
 function ContinueLink({item,devices,compact=false}:{item:Home["continuing"][number];devices:Home["devices"];compact?:boolean}) {
-  const current=useCurrentDesktop();
-  const [device,setDevice]=useState("");
-  useEffect(()=>{const remembered=current.data?.active?current.data.id:sessionStorage.getItem("home-theater-device");setDevice(devices.some(d=>d.id===remembered) ? remembered! : "");},[devices,current.data?.id,current.data?.active]);
+  const selected=useDeviceSelection()?.selected;
+  const device=devices.some(d=>d.id===selected?.id)?selected?.id:null;
   return item.available ? <Link href={`/anime/${item.media.id}/watch/${item.ep}${device ? `?device=${encodeURIComponent(device)}` : ""}`} className={compact ? quiet : primary}><PlayIcon className="h-4 w-4"/>{compact ? "Смотреть" : "Продолжить"}</Link> : <Link href={`/anime/${item.media.id}`} className={quiet}>Ожидается</Link>;
 }
 

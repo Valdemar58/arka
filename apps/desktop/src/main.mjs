@@ -33,6 +33,7 @@ import { onboardingEndpoints } from "./onboarding-endpoints.mjs";
 import {ServerCompatibility} from "./compatibility.mjs";
 import {ServerNetwork} from "./server-network.mjs";
 import {ServerAvailability} from "./server-availability.mjs";
+import {downloadQueue} from "./download-queue.mjs";
 let profiles, pickerWindow, rtcWindow, oauthView, switching=false, probeGeneration=0;
 let playbackActive=false;
 let lastHeartbeat=0;
@@ -287,14 +288,26 @@ async function openApp(room, destination) {
   });
   ipcMain.removeAllListeners("desktop-dismiss-picker");
   ipcMain.on("desktop-dismiss-picker",event=>{if(fromAppWindow(event)&&pickerWindow)void setupAction("setup-close-picker",{});});
+  ipcMain.removeHandler("desktop-download-queue");
+  ipcMain.handle("desktop-download-queue",event=>{
+    if(!fromAppWindow(event)||new URL(event.senderFrame.url).origin!==config.server)throw Error("Недоступно");
+    return downloadQueue(downloads,{deviceId:token?config.deviceId:null,label:hostname(),hasStorage:!!storageLocations?.defaultId,commands:remoteDownloads?.pending});
+  });
+  ipcMain.removeAllListeners("desktop-open-downloads");
+  ipcMain.on("desktop-open-downloads",(event,title)=>{
+    if(!fromAppWindow(event)||new URL(event.senderFrame.url).origin!==config.server)return;
+    const query=new URLSearchParams();
+    if(config.deviceId)query.set("device",config.deviceId);
+    if(Number.isSafeInteger(title)&&title>0)query.set("title",String(title));
+    const destination=!token?"/devices":"/downloads"+(query.size?"?"+query:"");
+    void openApp(undefined,destination).catch(error=>{networkError=error.message;});
+  });
   ipcMain.removeAllListeners("desktop-chrome-layout");
   ipcMain.on("desktop-chrome-layout",(event,state)=>{
     if(!fromAppWindow(event)||!Number.isFinite(state?.left))return;
     const width=window.getContentBounds().width;
     chromeDrag={left:Math.max(0,Math.min(width,state.left)),visible:state.visible===true&&state.left<width-150};syncChromeDrag();
   });
-  ipcMain.removeAllListeners("desktop-local-settings");
-  ipcMain.on("desktop-local-settings",event=>{if(fromAppWindow(event))void setupAction("setup-device-settings",{});});
   ipcMain.removeAllListeners("desktop-local-library");
   ipcMain.on("desktop-local-library",event=>{if(fromAppWindow(event))void setupAction("setup-local-library",{});});
   for(const s of [profileSession()]){
@@ -643,7 +656,6 @@ async function setupAction(kind,data){
     const user=await accountRequest("/api/auth/status");if(user?.access!=="approved")throw Error("Доступ ещё не подтверждён");
     profiles.active.wizard={step:"done"};profiles.data.draft={step:"welcome"};await profiles.save();await window.loadURL("hostapp://local/loading.html");await openApp();return;
   }
-  if(kind==="setup-device-settings"){pickerWindow?.close();pickerWindow=null;await openApp(undefined,"/devices");return;}
   if(kind==="setup-local-library"){pickerWindow?.close();pickerWindow=null;webWindow?.hide();await window.loadURL("hostapp://local/index.html");window.show();window.focus();return;}
   if(kind==="setup-close-oauth"){oauthView?.close();return;}
   throw Error("Неизвестное действие настройки");

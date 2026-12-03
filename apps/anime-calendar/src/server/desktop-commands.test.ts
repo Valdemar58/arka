@@ -24,6 +24,18 @@ it("keeps an offline command in SQL until acknowledged by its device", () => {
   expect(q.pendingCommands(device)).toHaveLength(0);
   expect(q.deviceDownloads(1, device).commands[0].result).toEqual({ job: "correct" });
 });
+it("reports a device's waiting download titles while delivering one command at a time", () => {
+  const first = q.enqueue(1, device, "inspect", { title: 11, titleName: "Первый", magnet: "fixture", episodes: [2] });
+  const second = q.enqueue(1, device, "inspect", { title: 22, titleName: "Второй", torrent: "fixture" });
+  q.enqueue(1, device, "pause", { job: "paused" });
+  expect(q.pendingCommands(device)).toHaveLength(1);
+  expect(q.queuedDownloadCommands(device)).toEqual(expect.arrayContaining([
+    { id: first.id, kind: "inspect", payload: { title: 11, titleName: "Первый", episodes: [2], job: undefined } },
+    { id: second.id, kind: "inspect", payload: { title: 22, titleName: "Второй", episodes: undefined, job: undefined } },
+  ]));
+  expect(q.queuedDownloadCommands(device)).toHaveLength(2);
+  expect(q.queuedDownloadCommands("other-device")).toEqual([]);
+});
 it("prevents another account or revoked device from reading or queueing actions", () => {
   expect(() => q.enqueue(2, device, "pause", {})).toThrow();
   expect(() => q.deviceDownloads(2, device)).toThrow();

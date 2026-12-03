@@ -30,6 +30,7 @@ import { HoverCardHost } from "./HoverCard";
 import { ModeProvider, ModeSwitch, sectionHref, sectionOf, useMode, type Section } from "./Mode";
 import { Notifications } from "./Notifications";
 import { CurrentDesktopDevice } from "./CurrentDesktopDevice";
+import { DeviceSelectionProvider, DeviceSelector } from "./DeviceSelector";
 import { SearchBox } from "./SearchBox";
 import { Drawer } from "./Drawer";
 import { useGroupInvites } from "./SharedListsView";
@@ -139,7 +140,8 @@ function Shell({ userName, sidebar = "collapsed", children }: ShellProps) {
   const nav = useNav(pathname);
   const { data: me } = useMe();
   const [moreOpen,setMoreOpen]=useState(false);
-  const bar = useSidebar(sidebar,moreOpen);
+  const [deviceOpen,setDeviceOpen]=useState(false);
+  const bar = useSidebar(sidebar,moreOpen||deviceOpen);
   const [mobileMenu, setMobileMenu] = useState(false);
   useEffect(() => setMobileMenu(false), [pathname]);
   // Приглашения в группы — значком у пункта меню
@@ -149,7 +151,7 @@ function Shell({ userName, sidebar = "collapsed", children }: ShellProps) {
     window.location.href = res.redirect ?? "/login";
   };
 
-  return (
+  return <DeviceSelectionProvider userId={me?.id}>
     <div className="min-h-screen">
       {/* Боковая панель (десктоп) */}
       <aside onMouseEnter={bar.enter} onMouseLeave={bar.leave}
@@ -174,6 +176,7 @@ function Shell({ userName, sidebar = "collapsed", children }: ShellProps) {
             </Label>
           </button>
         </div>
+        <div className="shrink-0 px-2 pb-2"><DeviceSelector sidebar labelClass={bar.label} onOpenChange={setDeviceOpen}/></div>
         <div className="overflow-hidden border-t border-gray-700/60 px-2 py-3">
           {/* Ширина постоянная: при сворачивании ничего не переносится, правое просто уходит за край */}
           <div className="flex w-60 items-center justify-between gap-2 rounded-md px-1 py-2">
@@ -205,10 +208,11 @@ function Shell({ userName, sidebar = "collapsed", children }: ShellProps) {
 
         {/* На телефоне режимы — отдельной строкой под шапкой */}
         <div className="relative z-10 bg-gray-900 px-4 pt-3 md:hidden"><ModeSwitch wide /></div>
-        <main className="app-main min-w-0 px-4 pb-24 pt-4 md:pb-10 md:pt-6 lg:px-8"><CurrentDesktopDevice /><MaintenanceNotice /><StaleBanner /><HoverCardHost>{children}</HoverCardHost></main>
+        <main className="app-main min-w-0 px-4 pb-24 pt-4 md:pb-10 md:pt-6 lg:px-8">{["/devices","/downloads"].includes(pathname)&&<CurrentDesktopDevice />}<MaintenanceNotice /><StaleBanner /><HoverCardHost>{children}</HoverCardHost></main>
       </div>
 
       <Drawer open={mobileMenu} onClose={() => setMobileMenu(false)} title="Меню">
+        {mobileMenu && <div className="mb-3"><DeviceSelector inline/></div>}
         <nav aria-label="Все разделы" className="space-y-1">
           {nav(NAV).map(({ href, label, icon: Icon, active }) => (
             <Link key={href} href={href} onClick={() => setMobileMenu(false)}
@@ -234,5 +238,5 @@ function Shell({ userName, sidebar = "collapsed", children }: ShellProps) {
         ))}
       </nav>
     </div>
-  );
+  </DeviceSelectionProvider>;
 }
