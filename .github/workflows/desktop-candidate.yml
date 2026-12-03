@@ -62,14 +62,14 @@ jobs:
           name: installed-update-proof
           path: |
             .local/installed-updates/installed-update-proof.json
-            .local/installed-updates/**/*-build.log
-            .local/installed-updates/**/trace.jsonl
+            .local/installed-updates/proof-*/*-build.log
+            .local/installed-updates/proof-*/trace.jsonl
             .local/proxy-network/proxy-network-proof.json
             .local/differential-updates/differential-update-proof.json
             .local/differential-updates/differential-transfers.json
-            .local/differential-updates/**/*-build.log
-            .local/differential-updates/**/trace.jsonl
-            .local/differential-updates/**/*-trace.jsonl
+            .local/differential-updates/proof-*/*-build.log
+            .local/differential-updates/proof-*/trace.jsonl
+            .local/differential-updates/proof-*/*-trace.jsonl
           retention-days: 14
           if-no-files-found: ignore
       - name: Verify packaged source and updater feed
