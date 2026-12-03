@@ -110,7 +110,7 @@ window.addEventListener("DOMContentLoaded", () => {
     const scroll=queuePanel.scrollTop;
     const header=element("header"),footer=element("footer");
     header.append(element("h2","Загрузки"),element("p",queueModel?.label ? `Этот компьютер · ${queueModel.label}` : "Этот компьютер"));
-    const button=element("button",queueModel&&!queueModel.deviceId?"Подключить устройство":queueModel&&!queueModel.hasStorage?"Настроить хранилище":"Открыть загрузки →");
+    const button=element("button",queueModel&&!queueModel.deviceId?"Подключить устройство":queueModel&&!queueModel.hasStorage?"Настроить хранилище":"Все загрузки");
     button.type="button";button.dataset.focus="footer";button.onclick=()=>navigateQueue();footer.append(button);
     queuePanel.replaceChildren(header);
     if(queueModel?.active.length)queuePanel.append(queueGroup("В работе",queueModel.active,true,queueModel.speed));

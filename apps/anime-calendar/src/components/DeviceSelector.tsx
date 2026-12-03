@@ -148,7 +148,7 @@ export function DeviceSelector({ sidebar, labelClass, inline, onOpenChange, busy
   return <>
     <button ref={anchor} type="button" disabled={busy} onClick={() => show(!open)}
       aria-controls={open ? id : undefined} aria-expanded={open} aria-label={status ? `${name} · ${status}. Выбрать устройство` : name} title={status ? `${name} · ${status}` : name}
-      className={cx("flex min-w-0 items-center gap-2 overflow-hidden rounded-lg border border-gray-700 bg-gray-800/50 px-2.5 text-left hover:bg-gray-800 focus-visible:outline-2 focus-visible:outline-accent-300 disabled:opacity-50", sidebar ? "h-[50px] w-full shrink-0" : "h-11 w-[200px] max-w-full")}>
+      className={cx("flex h-11 min-w-0 items-center gap-2 overflow-hidden rounded-lg border border-gray-700 bg-gray-800/50 px-2.5 text-left hover:bg-gray-800 focus-visible:outline-2 focus-visible:outline-accent-300 disabled:opacity-50", sidebar ? "w-full shrink-0" : "w-[200px] max-w-full")}>
       <DeviceIcon online={selected?.online === true || (!selected && binding?.active === true && binding.online === true)}/>
       <span className={cx("min-w-0 flex-1",labelClass)}><span className="block truncate text-sm font-medium">{name}</span>{status && <span className="block truncate text-xs text-gray-400">{status}</span>}</span>
       <ChevronDownIcon className={cx("size-3.5 shrink-0 text-gray-400",labelClass)} aria-hidden="true"/>
