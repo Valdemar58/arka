@@ -21,6 +21,12 @@ export function downloadQueue(downloads, { deviceId, label, hasStorage, commands
       download: total ? Math.round(clamp(downloaded / total) * 100) : 0,
       preparation: total ? Math.round(clamp(prepared / total) * 100) : 0,
       speed: activeStates.has(job.state) ? Math.max(0, view.speed || 0) : 0,
+      tracks:files.filter(file=>file.prepareState!=="ready").slice(0,4).map(file=>({
+        episode:file.episode,
+        download:Math.round(clamp(file.downloaded/Math.max(1,file.bytes))*100),
+        preparation:Math.round(clamp(file.prepareProgress)*100),
+        state:file.prepareState==="preparing"?"preparing":job.state==="downloading"&&file.downloaded>=file.bytes?"downloaded":job.state,
+      })),
     };
     if (activeStates.has(job.state)) { active.push(item); speed += item.speed; }
     else waiting.push(item);

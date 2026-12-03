@@ -106,7 +106,7 @@ export class Downloads {
   cancelMetadata() { this.metadataAbort?.abort(); }
   view(j) {
     const t = this.active.get(j.id);
-    return { id: j.id, title: j.title, titleName: j.titleName, releaseName: j.releaseName, state: j.state, error: j.error, folder: j.folder, storageId:j.storageId, autoPrepare: j.autoPrepare, release: j.release, mapping: j.mapping, prefetch: j.prefetch,
+    return { id: j.id, title: j.title, titleName: j.titleName, releaseName: j.releaseName, state: j.state, error: j.error, folder: j.folder, storageId:j.storageId, autoPrepare: j.autoPrepare, release: j.release, mapping: j.mapping, prefetch: j.prefetch, protected:!!j.protected,
       speed: t?.downloadSpeed || 0, peers: t?.numPeers || 0, files: j.files.map(f => {
         const selection = j.selected.find(s => s.index === f.index), lib = this.library.files.find(l => l.id === selection?.libraryId);
         return { ...f, selected: !!selection, episode: selection?.episode ?? f.episode, downloaded: t?.files[f.index]?.downloaded ?? selection?.downloaded ?? 0, libraryId: lib?.id, preparedBytes:lib?.preparedBytes||0, inUse:!!this.options.isInUse?.(lib?.id), prepareState: lib?.state, prepareProgress: lib?.progress || 0, error: selection?.error || lib?.error };
@@ -172,6 +172,9 @@ export class Downloads {
     if (resume) await this._resume(id);
   }
   async removeRelease(id) {
+    return this._removeRelease(id);
+  }
+  async _removeRelease(id) {
     const j = this.jobs.find(job => job.id === id);
     if (!j) return;
     for (const s of j.selected) this.checkRemoval(this.library.files.find(f => f.id === s.libraryId));
@@ -315,7 +318,7 @@ export class Downloads {
     if(selection.libraryId && !other)await this.library.remove(selection.libraryId);
     await unlink(target).catch(e=>{if(e.code!=="ENOENT")throw e;});
     j.selected=j.selected.filter(s=>s.index!==index);delete j.removing;delete j.error;
-    if(!j.selected.length)j.state="cancelled";
+    if(!j.selected.length)j.state=j.deleting?"cancelled":"paused";
     else if(j.selected.every(s=>this.library.files.find(f=>f.id===s.libraryId)?.state==="ready"))j.state="ready";
     await this.save();
   }

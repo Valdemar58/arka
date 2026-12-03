@@ -13,15 +13,36 @@ export const POST = authed(async (req, user) => {
   if (text.length > 50000) throw new ApiError(413, "Слишком большой запрос");
   const b = JSON.parse(text), device = String(b.device);
   ownedDevice(user.id, device);
-  if(["storage-add","storage-scan","storage-disconnect","storage-recover","storage-default","move-titles"].includes(b.action)) {
+  if(["storage-add","storage-scan","storage-disconnect","storage-recover","storage-default","move-titles","storage-rename","storage-remove","move-release","protect-release"].includes(b.action)) {
     const snapshot=deviceDownloads(user.id,device);
     if(!snapshot.capabilities?.includes("storage-volumes-v1"))throw new ApiError(409,"Обновите desktop для управления дисками");
+    const updated=["storage-rename","storage-remove","move-release","protect-release"].includes(b.action)||b.name!==undefined;
+    if(updated&&!snapshot.capabilities.includes("storage-management-v2"))throw new ApiError(409,"Обновите desktop для этого действия");
+    const name=typeof b.name==="string"?b.name.trim():undefined;
+    if(b.name!==undefined&&(!name||name.length>40||/[\u0000-\u001f\u007f]/u.test(name)))throw new ApiError(400,"Введите название до 40 символов");
     if(b.action==="storage-add") {
       if(snapshot.capabilities.includes("storage-discovery-v1")&&(typeof b.volume!=="string"||!snapshot.storage?.available?.some((v:{id:string})=>v.id===b.volume)))throw new ApiError(400,"Выберите обнаруженный том");
-      return json(enqueue(user.id,device,b.action,{volume:b.volume}));
+      return json(enqueue(user.id,device,b.action,{volume:b.volume,name}));
     }
     if(["storage-scan","storage-recover"].includes(b.action))return json(enqueue(user.id,device,b.action,{}));
+    if(b.action==="protect-release"){
+      if(typeof b.enabled!=="boolean"||!snapshot.jobs.some((j:{id:string})=>j.id===b.job))throw new ApiError(400,"Выберите раздачу");
+      return json(enqueue(user.id,device,b.action,{job:b.job,enabled:b.enabled}));
+    }
     if(typeof b.target!=="string"||!snapshot.storage?.volumes?.some((v:{targetId?:string})=>v.targetId===b.target))throw new ApiError(400,"Выберите подключённый диск");
+    if(b.action==="storage-rename"){
+      if(!name)throw new ApiError(400,"Введите название");
+      return json(enqueue(user.id,device,b.action,{target:b.target,name}));
+    }
+    if(b.action==="storage-remove"){
+      if(!Array.isArray(b.jobs)||b.jobs.length>100||b.jobs.some((id:unknown)=>typeof id!=="string"||!snapshot.jobs.some((j:{id:string;storageId?:string})=>j.id===id&&j.storageId===b.target)))throw new ApiError(400,"Проверьте список раздач на диске");
+      return json(enqueue(user.id,device,b.action,{target:b.target,jobs:b.jobs}));
+    }
+    if(b.action==="move-release"){
+      const job=snapshot.jobs.find((j:{id:string;title:number;storageId?:string})=>j.id===b.job);
+      if(!job||!job.storageId||job.storageId===b.target)throw new ApiError(400,"Выберите раздачу и другой диск");
+      return json(enqueue(user.id,device,b.action,{job:job.id,title:job.title,target:b.target}));
+    }
     if(b.action==="storage-default")return json(enqueue(user.id,device,b.action,{target:b.target}));
     if(b.action==="storage-disconnect")return json(enqueue(user.id,device,b.action,{target:b.target}));
     if(!Array.isArray(b.titles)||!b.titles.length||b.titles.length>100||b.titles.some((id:number)=>!Number.isSafeInteger(id)||id<1)||new Set(b.titles).size!==b.titles.length)throw new ApiError(400,"Выберите сезоны для переноса");

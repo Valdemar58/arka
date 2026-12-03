@@ -2,6 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, expect, it, vi } from "vitest";
+import type { RetentionJob } from "./desktop-commands";
 vi.mock("server-only", () => ({}));
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), "desktop-commands-"));
 const { db } = await import("./db");
@@ -12,6 +13,24 @@ beforeEach(() => {
   db.exec("DELETE FROM desktop_devices; DELETE FROM users;");
   db.exec("INSERT INTO users(id,jellyfin_id,name,created_at) VALUES(1,'one','One',0),(2,'two','Two',0)");
   const p = h.beginPairing("Home", "win32"); h.approveDevice(p.id, 1); device = p.id;
+});
+it("offers cleanup only for explicitly watched files and respects release protection",()=>{
+  const job={id:"release",title:42,state:"ready",files:[{index:0,episode:1,libraryId:"f1",selected:true,prepareState:"ready"},{index:1,episode:2,libraryId:"f2",selected:true,prepareState:"ready"}]};
+  db.prepare("INSERT INTO watch_cycles(id,user_id,anilist_id,baseline,prior_completed,last_activity,created_at,initial_status) VALUES('cycle',1,42,0,0,100,100,'watching')").run();
+  db.prepare("INSERT INTO watch_episode_events(id,cycle_id,ep,source,actor_id,created_at) VALUES('watched','cycle',1,'manual',1,100)").run();
+  const old=process.env.DESKTOP_WATCHED_CLEANUP;
+  try{
+    process.env.DESKTOP_WATCHED_CLEANUP="0";
+    expect(q.desktopRetention<RetentionJob>(1,[job])[0].files[0].deleteAt).toBeUndefined();
+    process.env.DESKTOP_WATCHED_CLEANUP="1";
+    const active=q.desktopRetention<RetentionJob>(1,[job])[0];
+    expect(active.files[0].deleteAt).toBe(100+3*86400);
+    expect(active.files[1].deleteAt).toBeUndefined();
+    expect(q.desktopRetention<RetentionJob>(1,[{...job,protected:true}])[0].files[0].deleteAt).toBeUndefined();
+  }finally{
+    if(old===undefined)delete process.env.DESKTOP_WATCHED_CLEANUP;
+    else process.env.DESKTOP_WATCHED_CLEANUP=old;
+  }
 });
 it("keeps an offline command in SQL until acknowledged by its device", () => {
   const c = q.enqueue(1, device, "inspect", { magnet: "fixture", episodes: [1, 3] });
@@ -56,7 +75,7 @@ it("recovers badges for old saved jobs while keeping the indexer seeder count", 
   ]);
   const [legacy,indexed]=q.deviceDownloads(1,device).jobs;
   expect(legacy.release).toMatchObject({audio:["RU"],voices:["Dream Cast","AniBaza"],size:350});
-  expect(legacy.release.seeders).toBeUndefined();
+  expect(legacy.release?.seeders).toBeUndefined();
   expect(indexed.release).toMatchObject({audio:["RU"],voices:["Dream Cast","AniBaza"],seeders:23,size:500});
 });
 it("accepts storage and library from a new host while keeping old snapshots readable",()=>{

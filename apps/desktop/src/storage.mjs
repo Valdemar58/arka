@@ -2,7 +2,7 @@ import { stat, statfs } from "node:fs/promises";
 import path from "node:path";
 
 /** Report known media on each actual filesystem; never send local paths to the server. */
-export async function storageSnapshot(downloads, folder, registered) {
+export async function storageSnapshot(downloads, folder, registered, allocations) {
   const locations = new Map(), volumes = new Map();
   const add = (file,title,name) => { if(file) locations.set(path.resolve(file),{title,name}); };
   for(const job of downloads.jobs) if(job.folder) for(const f of job.files) add(path.join(job.folder,f.path),job.title,job.titleName);
@@ -19,12 +19,14 @@ export async function storageSnapshot(downloads, folder, registered) {
   if(registered===undefined)await volume(downloads.library.directory);
   const offline=[];
   for(const location of registered??[]) {
-    try {if(location.online===false)throw new Error("offline");await stat(location.folder);const v=await volume(location.folder);v.label=location.label;v.targetId=location.id;v.default=!!location.default;v.online=true;v.folderName=path.basename(location.folder);}
-    catch {offline.push({id:`offline:${location.id}`,targetId:location.id,label:location.label,total:0,free:0,mediaBytes:0,titles:[],online:false,default:!!location.default});}
+    const driveLetter=location.driveLetter||(process.platform==="win32"?path.parse(location.folder).root.replace(/[\\/]+$/,""):undefined);
+    try {if(location.online===false)throw new Error("offline");await stat(location.folder);const v=await volume(location.folder);v.label=location.label;v.driveLetter=driveLetter;v.targetId=location.id;v.default=!!location.default;v.online=true;v.folderName=path.basename(location.folder);}
+    catch {offline.push({id:`offline:${location.id}`,targetId:location.id,label:location.label,driveLetter,total:0,free:0,mediaBytes:0,titles:[],online:false,default:!!location.default});}
   }
   for(const [file,info] of locations) {
     try { const s=await stat(file); if(!s.isFile())continue; const v=await volume(file);
-      const bytes=typeof s.blocks==="number" ? s.blocks*512 : s.size;
+      const bytes=process.platform!=="win32"&&typeof s.blocks==="number" ? s.blocks*512 : s.size;
+      allocations?.set(file,s.nlink>1?0:bytes);
       v.mediaBytes+=bytes;const t=v.titles.get(info.title) || {id:info.title,name:info.name,bytes:0};t.bytes+=bytes;v.titles.set(info.title,t);
     } catch(e) { if(e.code!=="ENOENT") throw e; }
   }

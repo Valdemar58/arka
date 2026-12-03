@@ -10,14 +10,20 @@ export function windowsVolumes(value) {
   return (Array.isArray(value)?value:value?[value]:[]).filter(v=>/^[a-z]:$/i.test(v.DriveLetter)&&v.DeviceID).map(v=>({id:identity(v.DeviceID),label:v.Label?`${v.DriveLetter} · ${v.Label}`:v.DriveLetter,root:v.DriveLetter+"\\"}));
 }
 export function linuxVolumes(value) {
-  const all=[];const visit=v=>{all.push(v);for(const child of v.children??[])visit(child);};
+  const all=[];const parents=new Map();
+  const visit=(v,physical)=>{
+    const disk=v.type==="disk"&&v.name?identity(v.name):physical;
+    all.push(v);
+    if(disk&&v.uuid){const ids=parents.get(v.uuid)??new Set();ids.add(disk);parents.set(v.uuid,ids);}
+    for(const child of v.children??[])visit(child,disk);
+  };
   for(const v of value.blockdevices??[])visit(v);
   const seen=new Set();
   return all.flatMap(v=>{
     const roots=(v.mountpoints??[v.mountpoint]).filter(p=>typeof p==="string"&&p.startsWith("/")&&!p.startsWith("/boot")&&!p.startsWith("/snap/"));
     if(!v.uuid||v.ro||!roots.length||seen.has(v.uuid)||v.type==="loop")return [];
     seen.add(v.uuid);const root=roots.sort((a,b)=>a.length-b.length)[0];
-    return [{id:identity(v.uuid),root,label:v.label||(root==="/"?"Системный том":path.posix.basename(root))}];
+    return [{id:identity(v.uuid),root,physical:[...(parents.get(v.uuid)??[])],label:v.label||(root==="/"?"Системный том":path.posix.basename(root))}];
   });
 }
 /** Mounted local filesystems only; never mount, unlock or elevate on the user's behalf. */
