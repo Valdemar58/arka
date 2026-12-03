@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { api, usePeople, useSharedLists } from "@/lib/client";
 import type { SharedListSummary } from "@/lib/types";
 import { RoomMemberStack } from "./RoomMemberStack";
-import { UserAvatar, PersonPreview } from "./PersonPreview";
+import { PersonIdentity } from "./PersonPreview";
 import { Img } from "./Img";
 import { Button, EmptyState, ErrorBox, Modal, Skel } from "./ui";
 
@@ -59,7 +59,7 @@ export function CreateListModal({ open, onClose, withTitle }: { open: boolean; o
                   <label className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-gray-700/40">
                     <input type="checkbox" checked={picked.has(f.id)} className="h-4 w-4 accent-indigo-500"
                       onChange={() => setPicked((s) => { const n = new Set(s); if (n.has(f.id)) n.delete(f.id); else n.add(f.id); return n; })} />
-                    <UserAvatar user={f} hoverOnly /><PersonPreview user={f} hoverOnly className="text-sm" />
+                    <PersonIdentity user={f} hoverOnly />
                   </label>
                 </li>
               ))}

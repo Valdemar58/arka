@@ -4,7 +4,7 @@ import { useOpinions } from "@/lib/client";
 import { LIST_LABELS } from "@/lib/labels";
 import { ago } from "@/lib/time";
 import type { FriendOpinion } from "@/lib/types";
-import { UserAvatar, PersonProfileLink } from "./PersonPreview";
+import { PersonIdentity } from "./PersonPreview";
 
 // «Друзья о тайтле»: статус, оценка и «советую» тех, чьи списки мне видны; сверху — с похожим вкусом.
 
@@ -32,11 +32,10 @@ export function FriendOpinions({ id }: { id: number }) {
       <ul className="space-y-2">
         {data.map((o) => (
           <li key={o.user.id} className="flex items-center gap-2.5">
-            <UserAvatar user={o.user} />
             <div className="min-w-0 flex-1 text-sm">
-              <PersonProfileLink user={o.user} className="font-medium hover:text-indigo-300" />
+              <PersonIdentity user={o.user} link />
               {o.taste !== null && <span className="ml-1.5 text-xs text-gray-500" title="Совпадение вкусов с вами">{o.taste}%</span>}
-              <p className="text-xs text-gray-400" title={new Date(o.updatedAt * 1000).toLocaleString("ru-RU")}>
+              <p className="pl-11 text-xs text-gray-400" title={new Date(o.updatedAt * 1000).toLocaleString("ru-RU")}>
                 {progress(o)} · {ago(o.updatedAt)}
               </p>
             </div>

@@ -93,6 +93,13 @@ const directory = `SELECT u.id, u.name, u.visibility, u.jellyfin_id, u.is_admin,
   FROM users u LEFT JOIN local_accounts a ON a.user_id = u.id`;
 const listed = "u.blocked = 0 AND (a.access IS NULL OR a.access = 'approved')";
 
+export function peopleLogins(): Record<number, string> {
+  const rows = db.prepare<[], { id: number; login: string }>(
+    `SELECT u.id, a.login FROM users u JOIN local_accounts a ON a.user_id = u.id WHERE ${listed}`,
+  ).all();
+  return Object.fromEntries(rows.map(({ id, login }) => [id, login]));
+}
+
 export function people(meId: number): Promise<Person[]> {
   const users = db.prepare<[number], UserRow>(`${directory} WHERE u.id != ? AND ${listed} ORDER BY u.name, u.id`).all(meId);
   return describePeople(meId, users);

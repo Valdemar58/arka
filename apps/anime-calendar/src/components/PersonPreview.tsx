@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
+import { api } from "@/lib/client";
 import { Avatar } from "./Avatar";
 import { usePersonHover } from "./HoverCard";
 import type { PreviewUser } from "./PersonHoverCard";
@@ -37,4 +39,25 @@ export function PersonProfileLink({ user, children, onClick, ...props }: Props &
     event.preventDefault();
     open(event.currentTarget);
   }}>{children ?? user.name}</Link>;
+}
+
+export function PersonIdentity({ user, children, className, avatarClass, textClass, link, hoverOnly, onProfileClick }: Props & {
+  avatarClass?: string; textClass?: string; link?: boolean; hoverOnly?: boolean; onProfileClick?: () => void;
+}) {
+  const { data: logins } = useQuery({
+    queryKey: ["people-logins"],
+    queryFn: () => api<Record<number, string>>("/api/friends?logins"),
+    enabled: user.login === undefined,
+    staleTime: 60_000,
+  });
+  const login = user.login ?? logins?.[user.id];
+  const identity = <>
+    <span className="block truncate text-sm font-medium">{children ?? user.name}</span>
+    {login && <span className="block truncate text-xs leading-tight text-gray-400" title={`@${login}`}>@{login}</span>}
+  </>;
+  return <span className={cx("inline-flex min-w-0 max-w-full items-center gap-2.5", className)}>
+    <UserAvatar user={user} hoverOnly={hoverOnly} className={avatarClass ?? "size-9 text-sm"} />
+    {link ? <PersonProfileLink user={user} onClick={onProfileClick} aria-label={`Открыть профиль ${user.name}`} className={cx("min-w-0 rounded-sm hover:text-accent-200", textClass)}>{identity}</PersonProfileLink>
+      : <PersonPreview user={user} hoverOnly className={cx("min-w-0", textClass)}>{identity}</PersonPreview>}
+  </span>;
 }

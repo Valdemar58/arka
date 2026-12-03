@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/client";
-import { UserAvatar, PersonPreview } from "./PersonPreview";
+import { PersonIdentity } from "./PersonPreview";
 import { ErrorBox, cx } from "./ui";
 type File = {
   id: string;
@@ -90,19 +90,10 @@ function HostRow({
   return (
     <article className="min-w-0 space-y-3">
       <header className="flex items-center gap-3">
-        <span
-          className={cx(
-            "rounded-full",
-            h.online &&
-              "ring-2 ring-emerald-400 ring-offset-2 ring-offset-gray-900",
-          )}
-          aria-label={h.online ? "Хост онлайн" : "Хост офлайн"}
-        >
-          <UserAvatar user={{ id: h.userId, name: h.name }} />
-        </span>
         <div className="min-w-0">
-          <PersonPreview user={{id:h.userId,name:h.name}} hoverOnly className="block max-w-full truncate font-medium" />
-          <p className="truncate text-xs text-gray-400">{h.label}</p>
+          <PersonIdentity user={{ id: h.userId, name: h.name }}
+            avatarClass={cx("size-9 text-sm", h.online && "ring-2 ring-emerald-400 ring-offset-2 ring-offset-gray-900")} />
+          <p className="truncate pl-11 text-xs text-gray-400">{h.label}</p>
         </div>
       </header>
       <div className="space-y-3">

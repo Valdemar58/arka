@@ -10,7 +10,7 @@ import { displayTitle } from "@/lib/schedule";
 import { ago } from "@/lib/time";
 import type { ListEntryWithMedia, ListStatus, MediaLite, SharedItem, SharedListDetail } from "@/lib/types";
 import { useUrlState } from "@/lib/useUrlState";
-import { UserAvatar, PersonPreview } from "./PersonPreview";
+import { UserAvatar, PersonIdentity } from "./PersonPreview";
 import { useHoverCard } from "./HoverCard";
 import { Img } from "./Img";
 import { useConfirm } from "./Dialogs";
@@ -227,7 +227,7 @@ export function SharedListView({ id }: { id: number }) {
       <div className="flex flex-wrap items-center gap-2">
         <RoomMemberStack members={list.members} label="Участники комнаты" />
         {owner && <details className="relative"><summary className="cursor-pointer text-xs text-gray-400 hover:text-white">Управление участниками</summary>
-          <div className="absolute left-0 top-full z-20 mt-2 w-64 rounded-xl bg-gray-800 p-3 shadow-xl">{list.members.filter(m => m.id !== me?.id).map(m => <div key={m.id} className="flex items-center gap-2 py-2"><UserAvatar user={m} className="h-6 w-6 text-xs" /><PersonPreview user={m} hoverOnly className="min-w-0 flex-1 truncate text-sm">{m.name}{m.status === "invited" ? " · приглашён" : ""}</PersonPreview><button aria-label={`Убрать ${m.name}`} className="rounded p-2 text-gray-400 hover:bg-gray-700 hover:text-white" onClick={async () => { if (await confirm({ title: `Убрать ${m.name} из группы?`, confirm: "Убрать", danger: true })) void action({ action: "remove", userId: m.id }); }}><XMarkIcon className="h-4 w-4" /></button></div>)}</div>
+          <div className="absolute left-0 top-full z-20 mt-2 w-64 rounded-xl bg-gray-800 p-3 shadow-xl">{list.members.filter(m => m.id !== me?.id).map(m => <div key={m.id} className="flex items-center gap-2 py-2"><PersonIdentity user={m} className="flex-1">{m.name}{m.status === "invited" ? " · приглашён" : ""}</PersonIdentity><button aria-label={`Убрать ${m.name}`} className="rounded p-2 text-gray-400 hover:bg-gray-700 hover:text-white" onClick={async () => { if (await confirm({ title: `Убрать ${m.name} из группы?`, confirm: "Убрать", danger: true })) void action({ action: "remove", userId: m.id }); }}><XMarkIcon className="h-4 w-4" /></button></div>)}</div>
         </details>}
         {list.capabilities?.invite && friendsOut.length > 0 && (
           <div className="relative">
@@ -237,7 +237,7 @@ export function SharedListView({ id }: { id: number }) {
                 {friendsOut.map((f) => (
                   <button key={f.id} onClick={() => { setInvite(false); void action({ action: "invite", userId: f.id }); }}
                     className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-gray-700">
-                    <UserAvatar user={f} hoverOnly className="h-6 w-6 text-xs" /><PersonPreview user={f} hoverOnly />
+                    <PersonIdentity user={f} hoverOnly />
                   </button>
                 ))}
               </div>

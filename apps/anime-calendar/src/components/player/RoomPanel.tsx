@@ -3,7 +3,7 @@ import { UserGroupIcon } from "@heroicons/react/24/outline";
 import { useState } from "react";
 import { netTone, type RoomAction, type RoomMember, type RoomState, type RoomView } from "@/lib/room";
 import { RoomMemberStack } from "../RoomMemberStack";
-import { UserAvatar, PersonPreview } from "../PersonPreview";
+import { PersonIdentity, PersonPreview } from "../PersonPreview";
 import { Badge, Button, cx, Spinner, ErrorBox } from "../ui";
 import { clock } from "./Player";
 import type { RoomHandle } from "./useRoom";
@@ -108,8 +108,7 @@ function Create({ friends, groups, ended, onCreate }: { friends: Friend[]; group
             <label key={f.id} className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 hover:bg-gray-700/50">
               <input type="checkbox" checked={pick.has(f.id)} className="accent-accent-500"
                 onChange={() => setPick((s) => { const n = new Set(s); if (n.has(f.id)) n.delete(f.id); else n.add(f.id); return n; })} />
-              <UserAvatar hoverOnly user={f} className="h-6 w-6 text-xs" />
-              <PersonPreview user={f} hoverOnly className="truncate" />
+              <PersonIdentity user={f} hoverOnly />
             </label>
           ))}
         </div>
@@ -140,10 +139,9 @@ function InRoom({ room, handle, friends, onLeave }: { room: RoomView; handle: Ro
           const p = m.presence;
           return (
             <li key={m.id} className="flex items-center gap-2 rounded-md px-1 py-1">
-              <UserAvatar user={m} className={cx("h-7 w-7 text-xs", !p?.online && "opacity-50")} />
               <div className="min-w-0 flex-1">
                 <p className="flex items-center gap-1.5 truncate">
-                  <PersonPreview user={m} hoverOnly className="truncate" />
+                  <PersonIdentity user={m} avatarClass={cx("size-9 text-sm", !p?.online && "opacity-50")} />
                   {m.host && <Badge tone="special">организатор</Badge>}
                   {room.preset === "host" && !m.host && m.control && <Badge tone="info">управляет</Badge>}
                 </p>
@@ -197,7 +195,7 @@ function InRoom({ room, handle, friends, onLeave }: { room: RoomView; handle: Ro
           {outside.length ? outside.map((f) => (
             <button key={f.id} onClick={() => void handle.act({ action: "invite", users: [f.id] })}
               className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left hover:bg-gray-700/50">
-              <UserAvatar hoverOnly user={f} className="h-6 w-6 text-xs" /><PersonPreview user={f} hoverOnly className="flex-1 truncate" /><span className="text-xs text-accent-300">позвать</span>
+              <PersonIdentity user={f} hoverOnly className="flex-1" /><span className="text-xs text-accent-300">позвать</span>
             </button>
           )) : <p className="text-xs text-gray-500">Все друзья уже в комнате.</p>}
         </div>
