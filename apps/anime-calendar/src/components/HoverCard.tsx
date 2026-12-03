@@ -15,6 +15,7 @@ import { NextEpisode } from "./NextEpisode";
 import { RequestButton } from "./RequestButton";
 import { Scores } from "./Scores";
 import { VoicesButton } from "./VoicesButton";
+import { PersonHoverCard, type PreviewUser } from "./PersonHoverCard";
 import { Badge, TONE_CLASS, cx, matchTone, modalsOpen } from "./ui";
 
 // Всплывающая карточка тайтла при наведении — одна на всё приложение (календарь, каталог, «Похожее»,
@@ -33,8 +34,8 @@ export type CharacterHoverData = {
 };
 
 /** sheet — на телефоне: карточка шторкой снизу по тапу (наведения нет) */
-type Shown = { id: number; media?: MediaLite; rect: DOMRect; extra?: HoverExtra; character?: CharacterHoverData; sheet?: boolean };
-type Ctx = { show: (s: Shown) => void; hide: () => void; keep: () => void; close: () => void };
+type Shown = { id: number; media?: MediaLite; rect: DOMRect; extra?: HoverExtra; character?: CharacterHoverData; person?: PreviewUser; trigger?: HTMLElement; sheet?: boolean };
+type Ctx = { show: (s: Shown) => void; hide: () => void; keep: () => void; close: () => void; personId?: number };
 
 const HoverCtx = createContext<Ctx | null>(null);
 
@@ -50,6 +51,17 @@ type AnchorHandlers = Partial<Pick<React.DOMAttributes<HTMLElement>, "onPointerE
 
 export function useHoverCard(media: MediaLite | number, extra?: HoverExtra): AnchorHandlers {
   return useAnchor(() => (typeof media === "number" ? { id: media, extra } : { id: media.id, media, extra }));
+}
+
+export function usePersonHover(person: PreviewUser) {
+  const ctx = useContext(HoverCtx);
+  const anchor = useAnchor(() => ({ id: person.id, person }));
+  return {
+    anchor,
+    open(trigger: HTMLElement) {
+      ctx?.show({ id: person.id, person, trigger, rect: trigger.getBoundingClientRect() });
+    },
+  };
 }
 
 /**
@@ -71,6 +83,10 @@ function useAnchor(make: () => Omit<Shown, "rect">, tapSheet = false): AnchorHan
       const el = e.currentTarget;
       if (timer.current) clearTimeout(timer.current);
       const s = make();
+      if (s.person && ctx.personId === s.person.id) {
+        ctx.keep();
+        return;
+      }
       timer.current = setTimeout(() => ctx.show({ ...s, rect: el.getBoundingClientRect() }), OPEN_DELAY);
     },
     onPointerLeave: () => {
@@ -97,7 +113,7 @@ export function HoverCardHost({ children }: { children: React.ReactNode }) {
   const hide = useCallback(() => {
     keep();
     // Из карточки открыто окно (озвучки, запрос) — не закрываем, иначе закроется и окно
-    closeTimer.current = setTimeout(() => { if (!modalsOpen()) setShown(null); }, CLOSE_DELAY);
+    closeTimer.current = setTimeout(() => setShown(current => current?.person || !modalsOpen() ? null : current), CLOSE_DELAY);
   }, [keep]);
   const show = useCallback((s: Shown) => { keep(); setShown(s); }, [keep]);
   const close = useCallback(() => { keep(); setShown(null); }, [keep]);
@@ -112,19 +128,39 @@ export function HoverCardHost({ children }: { children: React.ReactNode }) {
     // Прокрутка внутри самой карточки (развёрнутый синопсис) — не повод закрывать
     const close = (e: Event) => {
       if (e.target instanceof Node && floating.current?.contains(e.target)) return;
-      if (!modalsOpen()) setShown(null);
+      if (shown.person || !modalsOpen()) setShown(null);
     };
     window.addEventListener("scroll", close, { passive: true, capture: true });
     window.addEventListener("popstate", close);
     return () => { window.removeEventListener("scroll", close, { capture: true }); window.removeEventListener("popstate", close); };
   }, [shown]);
 
+  useEffect(() => {
+    if (!shown?.person) return;
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !floating.current?.contains(event.target) && !shown.trigger?.contains(event.target)) close();
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopImmediatePropagation();
+      close();
+      shown.trigger?.focus();
+    };
+    document.addEventListener("pointerdown", dismiss);
+    window.addEventListener("keydown", escape, true);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      window.removeEventListener("keydown", escape, true);
+    };
+  }, [shown, close]);
+
   return (
-    <HoverCtx.Provider value={{ show, hide, keep, close }}>
+    <HoverCtx.Provider value={{ show, hide, keep, close, personId: shown?.person?.id }}>
       {children}
       {shown && createPortal(shown.sheet && shown.character
         ? <Sheet key={shown.id} ref={floating} character={shown.character} onClose={() => setShown(null)} />
-        : <Floating key={shown.id} ref={floating} shown={shown} onEnter={keep} onLeave={hide} onClose={() => setShown(null)} />, document.body)}
+        : <Floating key={shown.person ? `person-${shown.id}` : shown.id} ref={floating} shown={shown} onEnter={keep} onLeave={shown.trigger ? keep : hide}
+          onClose={() => { close(); shown.trigger?.focus(); }} />, shown.person ? document.fullscreenElement ?? document.body : document.body)}
     </HoverCtx.Provider>
   );
 }
@@ -134,28 +170,42 @@ function Floating({ ref, shown, onEnter, onLeave, onClose }: {
 }) {
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const { rect } = shown;
-  const width = shown.character ? CHAR_WIDTH : WIDTH;
+  const preferredWidth = shown.person ? 395 : shown.character ? CHAR_WIDTH : WIDTH;
 
   // Справа от якоря, если влезает, иначе слева; по вертикали — не вылезая за окно
   useLayoutEffect(() => {
-    const h = ref.current?.offsetHeight ?? 400;
-    const gap = 12;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    // Имя в строке текста — карточка под ним (сбоку от слова мешает читать), постер — справа или слева
-    const inline = Boolean(shown.character) && rect.height < 40;
-    const left = inline ? Math.min(Math.max(8, rect.left), vw - width - 8)
-      : rect.right + gap + width <= vw - 8 ? rect.right + gap : Math.max(8, rect.left - gap - width);
-    const below = rect.bottom + 6 + h <= vh - 8;
-    const top = inline ? (below ? rect.bottom + 6 : Math.max(8, rect.top - 6 - h)) : Math.min(Math.max(8, rect.top), Math.max(8, vh - h - 8));
-    setPos({ left, top });
-  }, [rect, width, shown.character, ref]);
+    const place = () => {
+      const h = ref.current?.offsetHeight ?? 400;
+      const gap = 12;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const width = shown.person ? Math.min(preferredWidth, vw - 16) : preferredWidth;
+      const fitsRight = rect.right + gap + width <= vw - 8;
+      const fitsLeft = rect.left - gap - width >= 8;
+      const inline = (Boolean(shown.character) && rect.height < 40) || (Boolean(shown.person) && !fitsRight && !fitsLeft);
+      const left = inline ? Math.min(Math.max(8, rect.left), vw - width - 8)
+        : fitsRight ? rect.right + gap : Math.max(8, rect.left - gap - width);
+      const below = rect.bottom + 6 + h <= vh - 8;
+      const top = inline ? (below ? rect.bottom + 6 : Math.max(8, rect.top - 6 - h)) : Math.min(Math.max(8, rect.top), Math.max(8, vh - h - 8));
+      setPos({ left, top });
+    };
+    place();
+    if (!shown.person || !ref.current) return;
+    const observer = new ResizeObserver(place);
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [rect, preferredWidth, shown.character, shown.person, ref]);
+
+  useEffect(() => {
+    if (shown.trigger && pos && document.activeElement === shown.trigger) ref.current?.focus({ preventScroll: true });
+  }, [shown.trigger, pos, ref]);
 
   return (
-    <div ref={ref} onPointerEnter={onEnter} onPointerLeave={onLeave}
-      className="fixed z-50 rounded-xl bg-gray-800/97 p-4 shadow-2xl ring-1 ring-gray-600 backdrop-blur"
-      style={{ width, left: pos?.left ?? -9999, top: pos?.top ?? 0, visibility: pos ? "visible" : "hidden" }}>
-      {shown.character
+    <div ref={ref} data-person-preview={shown.person ? "" : undefined} tabIndex={shown.trigger ? -1 : undefined} onPointerEnter={onEnter} onPointerLeave={onLeave}
+      className={shown.person ? "fixed z-[80] max-h-[calc(100dvh-1rem)] overflow-y-auto overscroll-contain rounded-2xl shadow-2xl"
+        : "fixed z-50 rounded-xl bg-gray-800/97 p-4 shadow-2xl ring-1 ring-gray-600 backdrop-blur"}
+      style={{ width: preferredWidth, maxWidth: shown.person ? "calc(100vw - 16px)" : undefined, left: pos?.left ?? -9999, top: pos?.top ?? 0, visibility: pos ? "visible" : "hidden" }}>
+      {shown.person ? <PersonHoverCard person={shown.person} onClose={onClose} /> : shown.character
         ? <CharacterHoverBody data={shown.character} onNavigate={onClose} />
         : <HoverBody id={shown.id} media={shown.media} extra={shown.extra} onNavigate={onClose} />}
     </div>

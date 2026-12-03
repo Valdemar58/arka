@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/client";
-import { Avatar } from "./Avatar";
+import { UserAvatar, PersonPreview } from "./PersonPreview";
 import { ErrorBox, cx } from "./ui";
 type File = {
   id: string;
@@ -98,10 +98,10 @@ function HostRow({
           )}
           aria-label={h.online ? "Хост онлайн" : "Хост офлайн"}
         >
-          <Avatar user={{ id: h.userId, name: h.name }} />
+          <UserAvatar user={{ id: h.userId, name: h.name }} />
         </span>
         <div className="min-w-0">
-          <p className="truncate font-medium">{h.name}</p>
+          <PersonPreview user={{id:h.userId,name:h.name}} hoverOnly className="block max-w-full truncate font-medium" />
           <p className="truncate text-xs text-gray-400">{h.label}</p>
         </div>
       </header>

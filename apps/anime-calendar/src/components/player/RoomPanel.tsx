@@ -2,7 +2,8 @@
 import { UserGroupIcon } from "@heroicons/react/24/outline";
 import { useState } from "react";
 import { netTone, type RoomAction, type RoomMember, type RoomState, type RoomView } from "@/lib/room";
-import { Avatar } from "../Avatar";
+import { RoomMemberStack } from "../RoomMemberStack";
+import { UserAvatar, PersonPreview } from "../PersonPreview";
 import { Badge, Button, cx, Spinner, ErrorBox } from "../ui";
 import { clock } from "./Player";
 import type { RoomHandle } from "./useRoom";
@@ -19,9 +20,13 @@ const ACTION_TEXT: Record<RoomAction["kind"], string> = {
   hold: "грузится, ждём", resume: "загрузилось", skip: "смотрим без ожидания",
 };
 
-export function actionText(a: RoomAction, name: string) {
+export function actionDescription(a: RoomAction) {
   const at = a.kind === "ep" ? ` ${a.ep}` : a.pos !== null && ["play", "pause", "seek"].includes(a.kind) ? ` · ${clock(a.pos)}` : "";
-  return `${name}: ${ACTION_TEXT[a.kind]}${at}`;
+  return `${ACTION_TEXT[a.kind]}${at}`;
+}
+
+export function actionText(a: RoomAction, name: string) {
+  return `${name}: ${actionDescription(a)}`;
 }
 
 function memberLine(m: RoomMember, s: RoomState): { text: string; tone: string; busy?: boolean } {
@@ -68,7 +73,7 @@ function Invite({ room, onJoin }: { room: RoomView; onJoin: (id: string) => void
   const joined = room.members.filter((m) => m.status === "joined");
   return (
     <div className="space-y-2 text-sm">
-      <p className="text-gray-300"><b>{owner?.name}</b> зовёт смотреть {room.state.ep} серию{joined.length > 1 ? ` (в комнате ${joined.length})` : ""}.</p>
+      <p className="text-gray-300"><b>{owner && <PersonPreview user={owner} />}</b> зовёт смотреть {room.state.ep} серию{joined.length > 1 ? ` (в комнате ${joined.length})` : ""}.</p>
       <Button size="sm" variant="primary" onClick={() => onJoin(room.id)}>Присоединиться</Button>
     </div>
   );
@@ -87,12 +92,13 @@ function Create({ friends, groups, ended, onCreate }: { friends: Friend[]; group
       {groups.length > 0 && (
         <div className="space-y-1">
           {groups.map((g) => (
-            <button key={g.id} disabled={busy} onClick={() => void run(() => onCreate([], g.id))}
-              className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left ring-1 ring-gray-700 hover:bg-gray-700/50">
-              <span className="flex -space-x-1.5">{g.members.slice(0, 4).map((m) => <Avatar key={m.id} user={m} className="h-5 w-5 text-[10px] ring-1 ring-gray-900" />)}</span>
-              <span className="min-w-0 flex-1 truncate">Позвать группу «{g.name}»</span>
-              <span className="text-xs text-gray-500">{g.members.length}</span>
-            </button>
+            <div key={g.id} className="flex items-center gap-2 rounded-md p-1 ring-1 ring-gray-700">
+              <RoomMemberStack members={g.members} label={`Участники комнаты «${g.name}»`} compact />
+              <button type="button" disabled={busy} onClick={() => void run(() => onCreate([], g.id))}
+                className="min-w-0 flex-1 truncate rounded px-1 py-1 text-left hover:bg-gray-700/50">
+                Позвать группу «{g.name}»
+              </button>
+            </div>
           ))}
         </div>
       )}
@@ -102,8 +108,8 @@ function Create({ friends, groups, ended, onCreate }: { friends: Friend[]; group
             <label key={f.id} className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 hover:bg-gray-700/50">
               <input type="checkbox" checked={pick.has(f.id)} className="accent-accent-500"
                 onChange={() => setPick((s) => { const n = new Set(s); if (n.has(f.id)) n.delete(f.id); else n.add(f.id); return n; })} />
-              <Avatar user={f} className="h-6 w-6 text-xs" />
-              <span className="truncate">{f.name}</span>
+              <UserAvatar hoverOnly user={f} className="h-6 w-6 text-xs" />
+              <PersonPreview user={f} hoverOnly className="truncate" />
             </label>
           ))}
         </div>
@@ -120,13 +126,13 @@ function Create({ friends, groups, ended, onCreate }: { friends: Friend[]; group
 function InRoom({ room, handle, friends, onLeave }: { room: RoomView; handle: RoomHandle; friends: Friend[]; onLeave: () => void }) {
   const isOwner = room.me === room.ownerId;
   const [inviting, setInviting] = useState(false);
-  const names = new Map(room.members.map((m) => [m.id, m.name]));
+  const members = new Map(room.members.map(m => [m.id, m]));
   const outside = friends.filter((f) => (!room.groupId || room.members.some(m => m.id === f.id)) && !room.members.some((m) => m.id === f.id && m.status !== "left"));
   const shown = room.members.filter((m) => m.status !== "left" || m.presence?.online);
-  const waiting = room.state.hold.map((u) => names.get(u)).filter(Boolean);
+  const waiting = room.state.hold.flatMap(id => members.get(id) ?? []);
   return (
     <div className="space-y-3 text-sm">
-      {waiting.length > 0 && <p className="tone-warning soft rounded-md px-2 py-1 text-xs ring-1 ring-inset">Ждём: {waiting.join(", ")}</p>}
+      {waiting.length > 0 && <p className="tone-warning soft rounded-md px-2 py-1 text-xs ring-1 ring-inset">Ждём: {waiting.map((person, i) => <span key={person.id}>{i > 0 && ", "}<PersonPreview user={person} /></span>)}</p>}
       <ul className="space-y-1">
         {shown.map((m) => {
           const line = memberLine(m, room.state);
@@ -134,10 +140,10 @@ function InRoom({ room, handle, friends, onLeave }: { room: RoomView; handle: Ro
           const p = m.presence;
           return (
             <li key={m.id} className="flex items-center gap-2 rounded-md px-1 py-1">
-              <Avatar user={m} className={cx("h-7 w-7 text-xs", !p?.online && "opacity-50")} />
+              <UserAvatar user={m} className={cx("h-7 w-7 text-xs", !p?.online && "opacity-50")} />
               <div className="min-w-0 flex-1">
                 <p className="flex items-center gap-1.5 truncate">
-                  <span className="truncate">{m.name}</span>
+                  <PersonPreview user={m} hoverOnly className="truncate" />
                   {m.host && <Badge tone="special">организатор</Badge>}
                   {room.preset === "host" && !m.host && m.control && <Badge tone="info">управляет</Badge>}
                 </p>
@@ -174,12 +180,15 @@ function InRoom({ room, handle, friends, onLeave }: { room: RoomView; handle: Ro
 
       {room.actions.length > 0 && (
         <div className="space-y-0.5 border-t border-gray-700 pt-2">
-          {room.actions.slice(-5).reverse().map((a, i) => (
+          {room.actions.slice(-5).reverse().map((a, i) => {
+            const person = members.get(a.userId);
+            return (
             <p key={`${a.at}:${i}`} className="flex gap-2 text-xs text-gray-400">
-              <span className="min-w-0 flex-1 truncate">{actionText(a, names.get(a.userId) ?? "?")}</span>
+              <span className="min-w-0 flex-1 truncate">{person ? <><PersonPreview user={person} />: {actionDescription(a)}</> : actionText(a, "?")}</span>
               <span className="tabular-nums text-gray-600">{new Date(a.at).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}</span>
             </p>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -188,7 +197,7 @@ function InRoom({ room, handle, friends, onLeave }: { room: RoomView; handle: Ro
           {outside.length ? outside.map((f) => (
             <button key={f.id} onClick={() => void handle.act({ action: "invite", users: [f.id] })}
               className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left hover:bg-gray-700/50">
-              <Avatar user={f} className="h-6 w-6 text-xs" /><span className="flex-1 truncate">{f.name}</span><span className="text-xs text-accent-300">позвать</span>
+              <UserAvatar hoverOnly user={f} className="h-6 w-6 text-xs" /><PersonPreview user={f} hoverOnly className="flex-1 truncate" /><span className="text-xs text-accent-300">позвать</span>
             </button>
           )) : <p className="text-xs text-gray-500">Все друзья уже в комнате.</p>}
         </div>

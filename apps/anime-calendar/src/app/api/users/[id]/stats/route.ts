@@ -4,6 +4,7 @@ import { achievementsOf, achievementValues } from "@/server/achievements";
 import { db, now } from "@/server/db";
 import { publicList, visibleTo } from "@/server/social";
 import { ApiError, authed, intParam, json } from "@/server/route";
+import { getUserById } from "@/server/session";
 
 type Titled = { id: number; title: string };
 
@@ -28,22 +29,57 @@ export type ProfileStatsResponse = {
   weekly: { week: number; hours: number; episodes: number }[] | null;
 };
 
+export type ProfilePreviewResponse = {
+  login: string | null;
+  role: "admin" | "moderator" | null;
+  profile: {
+    level: RpgStats["level"];
+    genres: RpgStats["genres"];
+    medals: AchievementProgress[];
+  } | null;
+};
+
 const WEEK = 7 * 86400;
 const SHOWCASE = 6;
 
 // Богатая статистика профиля (RPG-характеристика) — только если профиль виден
-export const GET = authed<{ id: string }>(async (_req, user, { id }) => {
+export const GET = authed<{ id: string }>(async (req, user, { id }) => {
   const ownerId = intParam(id, "id");
+  const preview = new URL(req.url).searchParams.has("preview");
+  let identity: Omit<ProfilePreviewResponse, "profile"> | null = null;
+  if (preview) {
+    const account = getUserById(ownerId);
+    if (!account || account.blocked) throw new ApiError(404, "Пользователь не найден");
+    const local = db.prepare<[number], { login: string; access: string }>(
+      "SELECT login, access FROM local_accounts WHERE user_id = ?",
+    ).get(ownerId);
+    if (local && local.access !== "approved") throw new ApiError(404, "Пользователь не найден");
+    identity = { login: local?.login ?? null, role: account.is_admin ? "admin" : account.is_moderator ? "moderator" : null };
+  }
   const owner = visibleTo(user.id, ownerId);
+  if (!owner && identity) return json({ ...identity, profile: null } satisfies ProfilePreviewResponse);
   if (!owner) throw new ApiError(403, "Профиль скрыт");
   const self = ownerId === user.id;
   const list = publicList(ownerId, user.id);
   const v = achievementValues(ownerId);
-  const achievements = achievementsOf(ownerId, { notify: self });
+  const achievements = achievementsOf(ownerId, { notify: self && !preview });
   const stats = rpgStats(list, { friends: v.get("friends") ?? 0, comments: v.get("critic") ?? 0, together: v.get("together") ?? 0 }, now(), achievements);
 
   const prefs = db.prepare<[number], { profile_banner: number | null; showcase: string | null; hall: string | null; portrait: string | null }>(
     `SELECT u.profile_banner, u.showcase, u.hall, t.portrait FROM users u LEFT JOIN user_taste t ON t.user_id = u.id WHERE u.id = ?`).get(ownerId);
+  const earned = achievements.filter((a) => a.tier > 0);
+  const picked = (prefs?.showcase ?? "").split(",").filter((x) => earned.some((a) => a.id === x));
+  const showcase = picked.length
+    ? { ids: picked.slice(0, SHOWCASE), chosen: true }
+    : { ids: [...earned].sort((a, z) => z.tier - a.tier || z.value - a.value).slice(0, SHOWCASE).map((a) => a.id), chosen: false };
+  if (identity) return json({
+    ...identity,
+    profile: {
+      level: stats.level,
+      genres: stats.genres.slice(0, 4),
+      medals: showcase.ids.flatMap(id => earned.find(medal => medal.id === id) ?? []),
+    },
+  } satisfies ProfilePreviewResponse);
   const p = prefs?.portrait ? (JSON.parse(prefs.portrait) as { portrait_ru?: string; likes?: string[]; dislikes?: string[] }) : null;
 
   const title = (e: (typeof list)[number]) => e.media?.title.ru ?? e.media?.title.romaji ?? e.media?.title.english ?? `#${e.anilistId}`;
@@ -54,12 +90,6 @@ export const GET = authed<{ id: string }>(async (_req, user, { id }) => {
     .sort((a, b) => b.score - a.score || b.updatedAt - a.updatedAt);
   const chosen = prefs?.profile_banner ? withBanner.find((e) => e.anilistId === prefs.profile_banner) : undefined;
   const b = chosen ?? withBanner[0];
-
-  const earned = achievements.filter((a) => a.tier > 0);
-  const picked = (prefs?.showcase ?? "").split(",").filter((x) => earned.some((a) => a.id === x));
-  const showcase = picked.length
-    ? { ids: picked.slice(0, SHOWCASE), chosen: true }
-    : { ids: [...earned].sort((a, z) => z.tier - a.tier || z.value - a.value).slice(0, SHOWCASE).map((a) => a.id), chosen: false };
 
   const inList = new Set(list.map((e) => e.anilistId));
   const hallPicked = (prefs?.hall ?? "").split(",").map(Number).filter((x) => inList.has(x));

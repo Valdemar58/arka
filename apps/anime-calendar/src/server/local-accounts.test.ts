@@ -81,6 +81,27 @@ it("paginates the directory and searches approved users by their distinct login"
   expect((await searchPeople(owner.id, false, "@pending.frame", 1)).total).toBe(0);
   expect((await searchPeople(owner.id, true, "@pending.frame", 1)).people.map(row => row.id)).toEqual([pending.id]);
 });
+it("returns public identity without private stats in the shared person preview", async () => {
+  const viewer = await auth.register({ login: "preview.viewer", name: "Viewer", password });
+  const target = await auth.register({ login: "preview.target", name: "Target", password });
+  auth.decide(owner, viewer.id, true);
+  auth.decide(owner, target.id, true);
+  session.userId = viewer.id;
+  session.authVersion = auth.credential(viewer.id)!.session_version;
+  const { GET } = await import("@/app/api/users/[id]/stats/route");
+  const request = () => GET(new Request(`http://localhost/api/users/${target.id}/stats?preview=1`),
+    { params: Promise.resolve({ id: String(target.id) }) });
+  db.prepare("UPDATE users SET visibility='private' WHERE id=?").run(target.id);
+  const closed = await request();
+  expect(closed.status).toBe(200);
+  expect(await closed.json()).toEqual({ login: "preview.target", role: null, profile: null });
+  db.prepare("UPDATE users SET visibility='all' WHERE id=?").run(target.id);
+  const visible = await request();
+  expect(visible.status).toBe(200);
+  expect(await visible.json()).toMatchObject({ login: "preview.target", profile: { level: { level: 1 }, genres: [], medals: [] } });
+  auth.manage(owner, target.id, "block");
+  expect((await request()).status).toBe(404);
+});
 it("accepts an invitation for the existing pending identity, once, with provenance", async () => {
   const pending=await auth.register({login:"invited-pending",name:"Pending",password});
   const invitation=auth.issueToken(owner,"invite",null);

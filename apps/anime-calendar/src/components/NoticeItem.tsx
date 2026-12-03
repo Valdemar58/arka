@@ -12,7 +12,7 @@ import { ago } from "@/lib/time";
 import type { Notice, NoticeAction } from "@/lib/types";
 import { achievementDef, GROUP_SHAPE, type Tier } from "@/lib/achievements";
 import { AchievementBadge } from "./AchievementBadge";
-import { Avatar } from "./Avatar";
+import { UserAvatar, PersonPreview } from "./PersonPreview";
 import { Img } from "./Img";
 import { TONE_CLASS, cx } from "./ui";
 
@@ -96,10 +96,10 @@ export function NoticeItem({ n, onNavigate, toast }: { n: Notice; onNavigate?: (
           <div className="relative h-full w-full overflow-hidden rounded-md ring-1 ring-gray-700" style={{ backgroundColor: n.media.color ?? "#1f2937" }}>
             {n.media.cover && <Img src={n.media.cover} size="thumb" className="absolute inset-0 h-full w-full object-cover" />}
           </div>
-          {n.actor && <span className="absolute -bottom-1.5 -right-1.5 flex rounded-full ring-2 ring-gray-800"><Avatar user={n.actor} className="h-6 w-6 text-[10px]" /></span>}
+          {n.actor && <span className="absolute -bottom-1.5 -right-1.5 flex rounded-full ring-2 ring-gray-800"><UserAvatar user={n.actor} className="h-6 w-6 text-[10px]" /></span>}
         </div>
       ) : n.actor ? (
-        <Avatar user={n.actor} className="h-11 w-11 text-base" />
+        <UserAvatar user={n.actor} className="h-11 w-11 text-base" />
       ) : (
         <span className={cx("flex h-11 w-11 shrink-0 items-center justify-center rounded-full soft", tone)}><Icon className="h-5 w-5" /></span>
       )}
@@ -110,7 +110,7 @@ export function NoticeItem({ n, onNavigate, toast }: { n: Notice; onNavigate?: (
           <span className={cx("inline-flex items-center gap-1 font-medium tone-text", tone)}><Icon className="h-3.5 w-3.5" />{info.label}</span>
           <span className="whitespace-nowrap text-gray-400" title={new Date(n.createdAt * 1000).toLocaleString("ru-RU")}>· {ago(n.createdAt)}</span>
         </div>
-        {subject && <p className={cx("mt-0.5 truncate text-sm", n.read ? "font-medium text-gray-200" : "font-semibold text-white")}>{subject}</p>}
+        {subject && <p className={cx("mt-0.5 truncate text-sm", n.read ? "font-medium text-gray-200" : "font-semibold text-white")}>{!n.media && n.actor ? <PersonPreview user={n.actor} hoverOnly={!n.achievement} /> : subject}</p>}
         <p className={cx("text-sm leading-snug", subject ? "text-gray-300" : "font-semibold text-white", "line-clamp-2")}>{n.title}</p>
         {/* Подробности и действия — одной строкой (кнопки маленькие и не добавляют высоты) */}
         {(n.body || n.actions.length > 0) && (

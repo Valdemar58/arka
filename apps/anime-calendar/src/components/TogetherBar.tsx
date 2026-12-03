@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, useTogether } from "@/lib/client";
 import { episodesRange } from "@/lib/together-rules";
 import type { MediaLite, TogetherEvent } from "@/lib/types";
-import { Avatar } from "./Avatar";
+import { UserAvatar, PersonPreview } from "./PersonPreview";
 import { Button, ErrorBox, MENU_ITEM_CLASS, Modal, cx } from "./ui";
 import { WatchTogetherDialog } from "./WatchTogetherDialog";
 
@@ -90,9 +90,9 @@ export function TogetherBar({ media, together, undo, renderActions }: { media: M
         <div className="flex flex-wrap items-center gap-2 rounded-lg bg-emerald-500/10 px-3 py-2 text-sm text-emerald-100 ring-1 ring-emerald-500/30">
           <PlayIcon className="h-4 w-4 shrink-0" />
           {s.mine ? (
-            <span>Смотрите вместе с <b>{s.members.map((m) => m.name).join(", ")}</b> — отмеченные вами серии засчитываются и им</span>
+            <span>Смотрите вместе с <b>{s.members.map((m, i) => <span key={m.id}>{i > 0 && ", "}<PersonPreview user={m} /></span>)}</b> — отмеченные вами серии засчитываются и им</span>
           ) : (
-            <span><b>{s.owner.name}</b> смотрит вместе с вами — его серии засчитываются и вам</span>
+            <span><b><PersonPreview user={s.owner} /></b> смотрит вместе с вами — его серии засчитываются и вам</span>
           )}
           <span className="ml-auto flex gap-1.5">
             {s.mine && <Button size="sm" variant="ghost" onClick={() => setSession(true)}>Кто смотрит</Button>}
@@ -141,8 +141,8 @@ function SessionModal({ media, open, onClose, friends, current, onDone }: {
               <label className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-gray-700/40">
                 <input type="checkbox" checked={picked.has(f.id)} className="h-4 w-4 accent-indigo-500"
                   onChange={() => setPicked((s) => { const n = new Set(s); if (n.has(f.id)) n.delete(f.id); else n.add(f.id); return n; })} />
-                <Avatar user={f} />
-                <span className="text-sm">{f.name}</span>
+                <UserAvatar user={f} hoverOnly />
+                <PersonPreview user={f} hoverOnly className="text-sm" />
               </label>
             </li>
           ))}

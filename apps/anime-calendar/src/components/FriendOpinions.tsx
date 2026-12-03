@@ -1,11 +1,10 @@
 "use client";
 import { HandThumbDownIcon, HandThumbUpIcon } from "@heroicons/react/24/solid";
-import Link from "next/link";
 import { useOpinions } from "@/lib/client";
 import { LIST_LABELS } from "@/lib/labels";
 import { ago } from "@/lib/time";
 import type { FriendOpinion } from "@/lib/types";
-import { Avatar } from "./Avatar";
+import { UserAvatar, PersonProfileLink } from "./PersonPreview";
 
 // «Друзья о тайтле»: статус, оценка и «советую» тех, чьи списки мне видны; сверху — с похожим вкусом.
 
@@ -33,9 +32,9 @@ export function FriendOpinions({ id }: { id: number }) {
       <ul className="space-y-2">
         {data.map((o) => (
           <li key={o.user.id} className="flex items-center gap-2.5">
-            <Link href={`/users/${o.user.id}`}><Avatar user={o.user} /></Link>
+            <UserAvatar user={o.user} />
             <div className="min-w-0 flex-1 text-sm">
-              <Link href={`/users/${o.user.id}`} className="font-medium hover:text-indigo-300">{o.user.name}</Link>
+              <PersonProfileLink user={o.user} className="font-medium hover:text-indigo-300" />
               {o.taste !== null && <span className="ml-1.5 text-xs text-gray-500" title="Совпадение вкусов с вами">{o.taste}%</span>}
               <p className="text-xs text-gray-400" title={new Date(o.updatedAt * 1000).toLocaleString("ru-RU")}>
                 {progress(o)} · {ago(o.updatedAt)}

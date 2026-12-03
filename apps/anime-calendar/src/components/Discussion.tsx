@@ -1,13 +1,12 @@
 "use client";
 import { UserGroupIcon, ChatBubbleLeftRightIcon } from "@heroicons/react/24/outline";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, useMe } from "@/lib/client";
 import { buildTree, MAX_DEPTH, type CommentNode } from "@/lib/comments-tree";
 import { ago } from "@/lib/time";
 import type { CommentItem } from "@/lib/types";
-import { Avatar } from "./Avatar";
+import { UserAvatar, PersonProfileLink } from "./PersonPreview";
 import { Button, cx, ErrorBox } from "./ui";
 import { useConfirm } from "./Dialogs";
 
@@ -111,12 +110,12 @@ function Comment({ node, anilistId, isAdmin, highlight, onFocus, refresh, active
   return (
     <li id={`c${c.id}`} onMouseEnter={e=>{e.stopPropagation();setActive(c.id);}} onMouseLeave={()=>setActive(null)} className={cx("relative scroll-mt-24 before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-px before:transition-colors",c.depth<2?"pl-2":"pl-0",active===c.id||reply?"before:bg-accent-400":"before:bg-transparent")}>
       <div className={cx("flex gap-3 rounded-lg p-2 transition", highlight === c.id && "bg-indigo-500/10 ring-1 ring-indigo-500/40")}>
-        {c.deleted ? <span className="h-8 w-8 shrink-0 rounded-full bg-gray-800" /> : <Link href={`/users/${c.user.id}`}><Avatar user={c.user} /></Link>}
+        {c.deleted ? <span className="h-8 w-8 shrink-0 rounded-full bg-gray-800" /> : <UserAvatar user={c.user} />}
         <div className="min-w-0 flex-1">
           {c.deleted ? <p className="py-1 text-sm italic text-gray-500">Комментарий удалён</p> : (
             <>
               <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                <Link href={`/users/${c.user.id}`} className="font-semibold hover:text-indigo-300">{c.user.name}</Link>
+                <PersonProfileLink user={c.user} className="font-semibold hover:text-indigo-300" />
                 {c.friend&&<UserGroupIcon className="h-3.5 w-3.5 text-special-300" aria-label="Друг"/>}
                 {c.score !== null && <span className="text-xs font-semibold text-amber-300" title="Его оценка тайтла">★ {c.score}</span>}
                 {c.episode !== null && <span className="rounded bg-gray-700 px-1.5 text-[11px] text-gray-300">серия {c.episode}</span>}

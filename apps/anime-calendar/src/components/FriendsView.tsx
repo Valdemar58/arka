@@ -1,18 +1,18 @@
 "use client";
 import { CheckIcon, EllipsisHorizontalIcon, UserPlusIcon, XMarkIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { api, useMe, usePeople, useSharedLists } from "@/lib/client";
 import type { FriendState } from "@/lib/social-rules";
 import type { Account } from "@/lib/accounts";
 import { formatDateTime } from "@/lib/time";
 import type { PeoplePage, Person } from "@/lib/types";
-import { Avatar } from "./Avatar";
 import { Badge, Button, EmptyState, ErrorBox, Modal, Skel } from "./ui";
 import { useAlert, useConfirm } from "./Dialogs";
 import { InvitePanel } from "./InvitePanel";
 import { AccountFeedback, AccountRequests, useAccountManagement } from "./AccountsView";
+import { PersonPreview, PersonProfileLink, UserAvatar } from "./PersonPreview";
+import { RoomInvitePreview } from "./RoomInvitePreview";
 
 type Action = "request" | "accept" | "decline" | "cancel" | "remove";
 
@@ -116,7 +116,6 @@ function GroupInvite({ person, onClose }: { person: Person; onClose: () => void 
   const [sent, setSent] = useState(false);
   const groups = lists?.filter(list => (list.canInvite ?? list.role === "owner") && !list.members.some(member => member.id === person.id)) ?? [];
   const selected = groups.find(list => String(list.id) === group);
-  const members = selected?.members.filter(member => member.status === "member") ?? [];
   const input = "min-h-10 w-full rounded-lg bg-gray-900 px-3 text-sm ring-1 ring-gray-700 focus-visible:outline-2 focus-visible:outline-accent-300";
   return <Modal open onClose={() => { if (!busy) onClose(); }} title={`Пригласить ${person.name} в группу`}>
     {sent ? <div className="space-y-4"><p role="status" className="text-sm text-positive-300">Приглашение отправлено</p><Button onClick={onClose}>Готово</Button></div>
@@ -144,16 +143,7 @@ function GroupInvite({ person, onClose }: { person: Person; onClose: () => void 
         {group === "new" && <label className="block space-y-2 text-sm"><span>Название группы</span>
           <input className={input} value={name} onChange={event => setName(event.target.value)} maxLength={80} required />
         </label>}
-        {selected && <div className="flex items-center justify-between gap-3 rounded-lg bg-gray-900/70 p-3">
-          <div className="min-w-0">
-            <p className="truncate font-medium" title={selected.name}>{selected.name}</p>
-            <p className="text-xs text-gray-400">Участников {members.length} · тайтлов {selected.counts.total}</p>
-          </div>
-          <div className="flex shrink-0 -space-x-2">
-            {members.slice(0, 3).map(member => <Avatar key={member.id} user={member} className="size-8 text-xs ring-2 ring-gray-900" />)}
-            {members.length > 3 && <span className="grid size-8 place-items-center rounded-full bg-gray-800 text-xs ring-2 ring-gray-900">+{members.length - 3}</span>}
-          </div>
-        </div>}
+        {selected && <RoomInvitePreview room={selected} />}
         {error || listsError ? <ErrorBox error={error || listsError} /> : null}
         <Button type="submit" variant="primary" disabled={busy || !group || (group === "new" && !name.trim())}>
           {group === "new" ? "Создать и пригласить" : "Пригласить"}
@@ -184,7 +174,7 @@ function AssignRole({ account, onClose, act }: { account: Account; onClose: () =
 function PersonRow({ person, account, self, management, showAttribution }: {
   person: Person; account?: Account; self: boolean; management: ReturnType<typeof useAccountManagement>; showAttribution: boolean;
 }) {
-  const { id, name, login, state, visible, role, taste } = person;
+  const { id, name, login, state, visible, role } = person;
   const mutation = useFriendAction();
   const confirm = useConfirm();
   const alert = useAlert();
@@ -217,18 +207,15 @@ function PersonRow({ person, account, self, management, showAttribution }: {
     if (!self && account.linked) adminAction(account.blocked ? "Вернуть доступ" : "Заблокировать", account.blocked ? "unblock" : "block", !account.blocked);
   }
   const roleBadge = role ? <Badge>{role === "admin" ? "Администратор" : "Модератор"}</Badge> : null;
-  const profileStatus = taste !== null ? `Совпадение вкусов · ${taste}%` : visible ? "Профиль открыт" : "Профиль скрыт";
+  const identity = <><span className="block truncate font-medium">{name}</span>{login && <span className="block truncate text-xs text-gray-400" title={`@${login}`}>@{login}</span>}</>;
   return <li className="rounded-xl bg-gray-800/55 px-3 py-2.5 ring-1 ring-gray-700">
     <div className="flex items-center gap-2 sm:gap-3">
-    <div className="group relative flex min-w-0 flex-1 items-center gap-3">
-      {visible ? <Link href={`/users/${id}`} aria-label={`Открыть профиль ${name}`} className="flex min-w-0 items-center gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-accent-300">
-        <Avatar user={person} className="size-9 text-sm" /><span className="min-w-0"><span className="block truncate font-medium">{name}</span>{login && <span className="block truncate text-xs text-gray-400" title={`@${login}`}>@{login}</span>}</span>
-      </Link> : <div tabIndex={0} className="flex min-w-0 items-center gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-accent-300">
-        <Avatar user={person} className="size-9 text-sm" /><span className="min-w-0"><span className="block truncate font-medium">{name}</span>{login && <span className="block truncate text-xs text-gray-400" title={`@${login}`}>@{login}</span>}</span>
-      </div>}
-      <div className="pointer-events-none absolute left-0 top-full z-20 hidden w-64 max-w-[calc(100vw-2rem)] translate-y-2 space-y-3 rounded-xl bg-gray-800 p-3 shadow-xl ring-1 ring-gray-700 motion-safe:transition-opacity group-focus-within:block [@media(hover:hover)]:group-hover:block" aria-hidden="true">
-        <div className="flex items-center gap-3"><Avatar user={person} className="size-10 text-base" /><p className="min-w-0 break-words font-medium">{name}</p></div>
-        <div className="flex flex-wrap items-center gap-2 text-xs text-gray-300">{roleBadge}<span>{profileStatus}</span></div>
+    <div className="min-w-0 flex-1">
+      <div className="inline-flex max-w-full items-center gap-3 align-middle">
+        <UserAvatar user={person} className="size-9 text-sm" />
+        {visible ? <PersonProfileLink user={person} aria-label={`Открыть профиль ${name}`}
+          className="min-w-0 rounded-md hover:text-accent-200 focus-visible:outline-2 focus-visible:outline-accent-300">{identity}</PersonProfileLink>
+          : <PersonPreview user={person} hoverOnly className="min-w-0">{identity}</PersonPreview>}
       </div>
     </div>
     <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-2">
@@ -239,8 +226,8 @@ function PersonRow({ person, account, self, management, showAttribution }: {
     </div>
     </div>
     {showAttribution && account && ((account.invitedBy || account.invitedAt) || account.approvedAt) && <div className="mt-1 break-words pl-12 text-xs text-gray-400">
-      {(account.invitedBy || account.invitedAt) && <p>Пригласил {account.invitedBy?.name || "удалённый аккаунт"}{account.invitedAt ? ` · ${formatDateTime(account.invitedAt)}` : ""}</p>}
-      {account.approvedAt && <p>Доступ одобрил {account.approvedBy?.name || "удалённый аккаунт"} · {formatDateTime(account.approvedAt)}</p>}
+      {(account.invitedBy || account.invitedAt) && <p>Пригласил {account.invitedBy ? <PersonPreview user={account.invitedBy} /> : "удалённый аккаунт"}{account.invitedAt ? ` · ${formatDateTime(account.invitedAt)}` : ""}</p>}
+      {account.approvedAt && <p>Доступ одобрил {account.approvedBy ? <PersonPreview user={account.approvedBy} /> : "удалённый аккаунт"} · {formatDateTime(account.approvedAt)}</p>}
     </div>}
     {invite && <GroupInvite person={person} onClose={() => setInvite(false)} />}
     {assign && account && <AssignRole account={account} onClose={() => setAssign(false)} act={action => void management.act(account, action)} />}

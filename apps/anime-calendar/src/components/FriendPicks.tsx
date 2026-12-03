@@ -1,5 +1,6 @@
 "use client";
 import { useFriendPicks } from "@/lib/client";
+import { PersonPreview } from "./PersonPreview";
 import { TitleCard } from "./TitleCard";
 
 // Полка «Советуют друзья» на странице «Для тебя»: «рекомендую» друзей, ближе по вкусу — выше.
@@ -15,7 +16,7 @@ export function FriendPicks() {
           <TitleCard key={p.media.id} media={p.media}
             footer={
               <p className="text-xs text-green-300">
-                {p.by.map((b, i) => <span key={b.id}>{i > 0 && ", "}{b.name}{b.taste !== null && <span className="text-gray-500"> {b.taste}%</span>}</span>)}
+                {p.by.map((b, i) => <span key={b.id}>{i > 0 && ", "}<PersonPreview user={b} />{b.taste !== null && <span className="text-gray-500"> {b.taste}%</span>}</span>)}
               </p>
             } />
         ))}

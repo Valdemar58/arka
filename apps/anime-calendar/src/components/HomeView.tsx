@@ -7,7 +7,7 @@ import { api } from "@/lib/client";
 import { displayTitle } from "@/lib/schedule";
 import { episodeLabel, sessionTimeline } from "@/lib/session-plan";
 import type { homeData } from "@/server/home";
-import { Avatar } from "./Avatar";
+import { RoomMemberStack } from "./RoomMemberStack";
 import { Button, ErrorBox } from "./ui";
 
 type Home = ReturnType<typeof homeData>;
@@ -45,7 +45,7 @@ export function HomeView() {
       <section aria-labelledby="session-heading"><div className="mb-4 flex items-center justify-between gap-3"><h2 id="session-heading" className="text-xl font-semibold">{next?.status === "live" ? "Сейчас в комнате" : "Ближайший сеанс"}</h2><Link href="/groups" className="py-2 text-sm text-accent-300 hover:underline">Все комнаты</Link></div>
         {next ? <div className="rounded-2xl bg-gray-800/50 p-5 sm:p-6"><div className="flex flex-wrap items-start justify-between gap-5"><div><p className="flex items-center gap-2 text-accent-300"><CalendarDaysIcon className="h-5 w-5"/>{next.status === "live" ? "Просмотр идёт" : date(next.startsAt)}</p><h3 className="mt-2 text-xl font-semibold">{next.groupName}</h3></div><Link className={next.status === "live" ? primary : quiet} href={`/groups/${next.groupId}`}>{next.status === "live" ? "Присоединиться" : "Открыть сеанс"}<ArrowRightIcon className="h-4 w-4"/></Link></div>
           <div className="mt-5 space-y-4">{next.titles.map((block,i)=><div key={`${block.anilistId}-${i}`} className="flex items-center gap-4"><Cover media={block.media}/><div className="min-w-0 flex-1"><Link href={`/anime/${block.anilistId}`} className="font-medium hover:text-accent-300">{block.media ? displayTitle(block.media.title) : `Тайтл ${block.anilistId}`}</Link><p className="mt-1 text-sm text-gray-400">Серии {episodeLabel(block.episodes)}{timeline[i] ? ` · ≈ ${clock(timeline[i].start)}–${clock(timeline[i].end)}` : ""}{i<next.titles.length-1 && block.breakMinutes>0 ? ` · перерыв ${block.breakMinutes} мин` : ""}</p></div></div>)}</div>
-          {next.attendees.length>0 && <div className="mt-5 flex items-center gap-3"><div className="flex -space-x-2">{next.attendees.slice(0,5).map(u=><Avatar key={u.id} user={u} className="h-8 w-8 ring-2 ring-gray-800"/>)}</div><span className="text-sm text-gray-400">{next.attendees.length>5 ? `+${next.attendees.length-5} · ` : ""}Подтвердили участие</span></div>}
+          {next.attendees.length>0 && <div className="mt-5 flex items-center gap-3"><RoomMemberStack members={next.attendees} label="Подтвердили участие" limit={5} /><span className="text-sm text-gray-400">Подтвердили участие</span></div>}
         </div> : <div className="border-t border-gray-800 py-5"><p className="text-gray-300">Ближайших встреч пока нет</p><p className="mt-2 text-sm text-gray-400">Выберите комнату, чтобы спланировать просмотр с друзьями.</p></div>}
       </section>
       <section aria-labelledby="downloads-heading"><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 id="downloads-heading" className="text-xl font-semibold">Устройства и загрузки</h2><div className="flex max-w-full flex-wrap items-center gap-3"><DeviceSelector/><Link href={downloadsPath} className="py-2 text-sm text-accent-300 hover:underline">Все загрузки</Link></div></div>
