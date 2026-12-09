@@ -15,13 +15,15 @@ function ask(client, lease, offset, length, signal) {
 async function serve(event, lease) {
   const meta = await fetch(`/api/desktop/media/${lease}`, { cache: "no-store", signal: event.request.signal });
   if (!meta.ok) return meta;
-  const { bytes } = await meta.json(), range = event.request.headers.get("range");
+  const { bytes, relayEnabled } = await meta.json(), range = event.request.headers.get("range");
   const m = range && /^bytes=(\d*)-(\d*)$/.exec(range);
   if (range && (!m || (!m[1] && !m[2]))) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${bytes}` } });
   let start = m ? m[1] ? Number(m[1]) : Math.max(0, bytes - Number(m[2])) : 0;
   const end = m && m[1] && m[2] ? Math.min(bytes - 1, Number(m[2])) : bytes - 1;
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || start >= bytes) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${bytes}` } });
-  const length = end - start + 1, client = await self.clients.get(event.clientId);
+  const length = end - start + 1, client = event.clientId && await self.clients.get(event.clientId);
+  // Without a tab there is no direct channel. Never try HTTP video on an implicit grant.
+  if (!client && relayEnabled !== true) return new Response(null, { status: 503 });
   const controller = new AbortController();
   event.request.signal.addEventListener("abort", () => controller.abort(), { once: true });
   const body = new ReadableStream({

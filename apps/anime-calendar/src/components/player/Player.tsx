@@ -329,8 +329,14 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
     startAt.current = at;
     const attach = async () => {
       if (info.desktop) {
-        disconnectDesktop = await connectDesktop(info.desktop.lease, value => { if (alive) { setDesktopNet(value); connectionReport.current?.(value); } }, new URLSearchParams(location.search).get("relay") === "1");
+        let unavailable = false;
+        disconnectDesktop = await connectDesktop(info.desktop.lease, value => {
+          unavailable = value.mode === "closed" && !value.directBytes && !value.relayBytes;
+          if (alive) { setDesktopNet(value); connectionReport.current?.(value); }
+        }, new URLSearchParams(location.search).get("relay") === "1");
         if (!alive) { disconnectDesktop(); return; }
+        // An unsupported direct-only browser must not start a native HTTP media request.
+        if (unavailable) { setLoading(false); return; }
       }
       hls.current?.destroy();
       hls.current = null;

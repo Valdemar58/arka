@@ -47,6 +47,21 @@ it("direct-only connection ends initial loading after 30 seconds without attempt
   expect(reports.at(-1)?.reason).toContain("ретрансляция отключена");
   expect(fetch).not.toHaveBeenCalled(); expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ error: expect.stringContaining("30 секунд") }));
 });
+it("an incomplete first range cannot disable the startup timeout forever", async () => {
+  await start();
+  const dc = Peer.all.at(-1)!.dc;
+  dc.open();
+  dc.send = raw => {
+    const packet = new Uint8Array(9);
+    new DataView(packet.buffer).setUint32(0, JSON.parse(raw).id);
+    dc.onmessage?.({ data: packet.buffer });
+  };
+  const port = range();
+  await vi.advanceTimersByTimeAsync(31000);
+  expect(reports.at(-1)).toMatchObject({ mode: "closed", directBytes: 0, progress: { packets: 1 } });
+  expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ error: expect.stringContaining("30 секунд") }));
+  expect(fetch).not.toHaveBeenCalled();
+});
 it("a successful direct read cancels the initial deadline and preserves later buffered recovery", async () => {
   await start(); Peer.all.at(-1)!.dc.open(); const port = range(); await vi.advanceTimersByTimeAsync(1);
   expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ bytes: expect.any(ArrayBuffer) }), expect.any(Array));
@@ -61,8 +76,15 @@ it("missing browser transport produces an actionable failure instead of an endle
   vi.stubGlobal("navigator", {}); await start();
   expect(reports.at(-1)?.mode).toBe("closed"); expect(reports.at(-1)?.reason).toContain("Браузер"); expect(fetch).not.toHaveBeenCalled();
 });
-it("older servers without relay capability information retain the existing HTTP fallback", async () => {
+it("a missing capability never authorizes HTTP fallback, including after signaling polls", async () => {
   mocks.api.mockResolvedValue({ generation: 1, recovering: false, iceServers: [] });
+  await start(); const port = range(); await vi.advanceTimersByTimeAsync(30000);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(reports.at(-1)?.mode).toBe("closed");
+  expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ error: expect.stringContaining("ретрансляция отключена") }));
+});
+it("uses the HTTP fallback when the server explicitly allows it", async () => {
+  mocks.api.mockResolvedValue({ generation: 1, recovering: false, relayEnabled: true, iceServers: [] });
   await start(); const port = range(); await vi.advanceTimersByTimeAsync(1);
   expect(fetch).toHaveBeenCalledWith(expect.stringContaining("?offset=0&length=4"), expect.any(Object));
   expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ bytes: expect.any(ArrayBuffer) }), expect.any(Array)); expect(reports.at(-1)?.mode).toBe("relay");

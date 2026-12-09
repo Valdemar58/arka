@@ -81,7 +81,10 @@ const changed = (id: string) => roomEvents.emit(id);
 /** Persist the same pause for every viewer before the updater takes its snapshot. */
 export function pauseRoomsForMaintenance() {
   const timestamp = Date.now();
-  const rows = db.prepare<[], RoomRow>("SELECT * FROM watch_rooms WHERE ended_at IS NULL").all();
+  // Match roomForTitle's strict cutoff before saveState can refresh last_activity.
+  const rows = db.prepare<[number], Pick<RoomRow, "id" | "state">>(
+    "SELECT id, state FROM watch_rooms WHERE ended_at IS NULL AND last_activity > ?"
+  ).all(Math.floor(timestamp / 1000) - ROOM_IDLE);
   for (const row of rows) {
     const state = JSON.parse(row.state) as RoomState;
     if (!state.playing && !state.hold.length && (!state.session || !state.session.autoplay)) continue;

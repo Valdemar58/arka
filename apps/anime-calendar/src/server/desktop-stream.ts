@@ -5,6 +5,7 @@ import { ApiError } from "./route";
 import { roomView } from "./rooms";
 import { canControl } from "@/lib/room";
 import { roomHosts, type HostFile } from "./desktop";
+import { desktopRelayEnabled } from "./desktop-relay";
 
 // Ephemeral signaling/relay state follows the existing single-process room coordinator.
 // No media is persisted on the server. All requests re-check membership and grants.
@@ -40,7 +41,7 @@ export function sourceState(user: number, room: string) {
   const release = choice?.release_title === r.anilistId ? choice.release_id : null;
   const files = selected && release ? releaseFiles(selected, release, r.anilistId) : null;
   const active = [...state.leases.values()].find(l => l.room === room && l.title === r.anilistId && l.ep === r.state.ep)?.device ?? selected;
-  return { selected, active, release, relayEnabled: process.env.DESKTOP_RELAY_ENABLED !== "0", hosts: roomHosts(r.groupId!, user).map(h => ({ ...h, online: h.online && Date.now() - (hostPolls.get(h.id) ?? 0) < HOST_TIMEOUT, files: h.files.filter(f => f.title === r.anilistId && f.state === "ready" && f.preparedVersion && (!files || h.id !== selected || files.has(f.id))) })) };
+  return { selected, active, release, relayEnabled: desktopRelayEnabled(), hosts: roomHosts(r.groupId!, user).map(h => ({ ...h, online: h.online && Date.now() - (hostPolls.get(h.id) ?? 0) < HOST_TIMEOUT, files: h.files.filter(f => f.title === r.anilistId && f.state === "ready" && f.preparedVersion && (!files || h.id !== selected || files.has(f.id))) })) };
 }
 export function selectSource(user: number, room: string, device: string | null, release?: string) {
   const r = joined(user, room);
@@ -125,7 +126,7 @@ export function viewerSignal(key: string, user: number, offer?: string, generati
     if (typeof offer !== "string" || offer.length > 32000 || !offer.startsWith("v=0")) throw new ApiError(400, "Некорректное предложение связи");
     if (l.offer !== offer) { l.offer = offer; l.negotiation = id(); l.answer = undefined; }
   }
-  return { device: l.device, generation: l.generation, recovering: Date.now() - (hostPolls.get(l.device) ?? l.created) >= HOST_TIMEOUT, answer: l.answer, bytes: l.bytes, relayBytes: l.relayBytes, relayEnabled: process.env.DESKTOP_RELAY_ENABLED !== "0", iceServers: iceServers() };
+  return { device: l.device, generation: l.generation, recovering: Date.now() - (hostPolls.get(l.device) ?? l.created) >= HOST_TIMEOUT, answer: l.answer, bytes: l.bytes, relayBytes: l.relayBytes, relayEnabled: desktopRelayEnabled(), iceServers: iceServers() };
 }
 function iceServers() {
   // Administrator-provided STUN; no hidden third-party endpoint or static TURN secrets.
@@ -156,7 +157,7 @@ export function hostAnswer(device: string, key: string, answer: string, generati
 export function relayChunk(l: Lease, offset: number, length: number, signal?: AbortSignal): Promise<Uint8Array> {
   check(l);
   if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length < 1 || length > CHUNK || offset + length > l.bytes) throw new ApiError(416, "Некорректный диапазон");
-  if (process.env.DESKTOP_RELAY_ENABLED === "0") throw new ApiError(503, "Ретрансляция отключена администратором");
+  if (!desktopRelayEnabled()) throw new ApiError(503, "Ретрансляция отключена администратором");
   if (state.jobs.size >= 32 || [...state.jobs.values()].filter(j => j.lease === l.id).length >= 4) throw new ApiError(429, "Ретранслятор занят");
   if (Date.now() - l.windowAt > 60000) { l.windowAt = Date.now(); l.windowBytes = 0; }
   if (l.windowBytes + length > 256 * CHUNK) throw new ApiError(429, "Лимит ретрансляции: 256 МиБ в минуту на зрителя");

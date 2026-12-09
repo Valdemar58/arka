@@ -8,7 +8,7 @@ export async function connectDesktop(lease: string, report: (d: DesktopDiagnosti
   let generation = 1, lastNegotiation = 0;
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   let initialTimer: ReturnType<typeof setTimeout> | undefined;
-  let initialFailure = "", relayEnabled = true;
+  let initialFailure = "", relayEnabled = false;
   const lifetime = new AbortController();
   function closePeer() { const old = pc; pc = null; channel = null; old?.close(); if (pending) { clearTimeout(pending.timer); pending.reject(new Error("Соединение заменено")); pending = null; } }
   const diagnostic: DesktopDiagnostics = { mode: "connecting", reason: "Проверяем прямой канал", directBytes: 0, relayBytes: 0 };
@@ -85,7 +85,7 @@ export async function connectDesktop(lease: string, report: (d: DesktopDiagnosti
   };
   const initial = await signal();
   generation = initial.generation;
-  relayEnabled = initial.relayEnabled !== false;
+  relayEnabled = initial.relayEnabled === true;
   let canBridge = false;
   if ("serviceWorker" in navigator && window.isSecureContext) {
     navigator.serviceWorker.addEventListener("message", message);
@@ -94,14 +94,21 @@ export async function connectDesktop(lease: string, report: (d: DesktopDiagnosti
       await Promise.race([navigator.serviceWorker.ready, new Promise((_, reject) => setTimeout(() => reject(new Error("Service worker timeout")), 5000))]);
       if (!navigator.serviceWorker.controller) await new Promise<void>(resolve => { const t = setTimeout(done, 2000); function done() { clearTimeout(t); navigator.serviceWorker.removeEventListener("controllerchange", done); resolve(); } navigator.serviceWorker.addEventListener("controllerchange", done, { once: true }); });
       canBridge = Boolean(navigator.serviceWorker.controller);
-    } catch { /* Native HTTP Range relay remains available without a service worker. */ }
+    } catch { /* Native HTTP Range is only available with explicit server permission. */ }
   }
   if (!relayEnabled && (forceRelay || !canBridge || typeof RTCPeerConnection === "undefined")) {
     progress.browser = "unsupported";
     failInitial(forceRelay ? "Передача через сервер отключена. Откройте просмотр без параметра relay." : "Браузер не подключил прямой видеоканал. Перезагрузите страницу; серверная ретрансляция отключена.");
-  } else initialTimer = setTimeout(() => {
-    if (!diagnostic.directBytes && !diagnostic.relayBytes) failInitial(relayEnabled ? "Хост не начал передачу за 30 секунд. Проверьте устройство и повторите подключение." : "Прямое соединение не установлено за 30 секунд. Возможна блокировка UDP, NAT или VPN. Серверная ретрансляция отключена; попробуйте другую сеть и повторите подключение.");
-  }, 30000);
+  } else watchFirstRange();
+  // A single packet is progress, but the browser cannot play an incomplete range.
+  // Keep the timeout until the first range completes, then allow buffered failover.
+  function watchFirstRange() {
+    if (diagnostic.directBytes || diagnostic.relayBytes || stopped || initialFailure) return;
+    clearTimeout(initialTimer);
+    initialTimer = setTimeout(() => {
+      failInitial(relayEnabled ? "Хост не передал данные за 30 секунд. Проверьте устройство и повторите подключение." : "Не удалось получить видео напрямую за 30 секунд. Сеть или VPN могут блокировать соединение. Серверная ретрансляция отключена. Попробуйте другую сеть.");
+    }, 30000);
+  }
   async function negotiate(iceServers: RTCIceServer[]) {
     closePeer();
     if (initialFailure || !(canBridge && !forceRelay && typeof RTCPeerConnection !== "undefined")) return;
@@ -136,7 +143,7 @@ export async function connectDesktop(lease: string, report: (d: DesktopDiagnosti
       p.bytes.set(new Uint8Array(data, 8), p.offset); p.offset += data.byteLength - 8;
       if (data.byteLength > 8) {
         progress.packets++; if (progress.packets === 1) snapshot();
-        clearTimeout(initialTimer); clearTimeout(p.timer);
+        watchFirstRange(); clearTimeout(p.timer);
         p.timer = setTimeout(() => { if (pending !== p) return; pending = null; closePeer(); p.reject(new Error("Прямой канал перестал передавать данные")); }, 8000);
       }
       if (p.offset === p.bytes.length) { clearTimeout(p.timer); pending = null; p.resolve(p.bytes.buffer as ArrayBuffer); }
@@ -156,7 +163,7 @@ export async function connectDesktop(lease: string, report: (d: DesktopDiagnosti
     if (polling || stopped || initialFailure) return; polling = true;
     try {
       const s = await signal(); if (stopped || initialFailure) return;
-      relayEnabled = s.relayEnabled !== false;
+      relayEnabled = s.relayEnabled === true;
       if (s.generation !== generation) { generation = s.generation; publish("recovering", "Переключаемся на хост с той же версией файла"); await negotiate(s.iceServers); return; }
       if (!pc && canBridge && !forceRelay && !s.recovering && Date.now() - lastNegotiation > 10000) { await negotiate(s.iceServers); return; }
       if (s.recovering) publish("recovering", "Связь с хостом потеряна · ищем доступную копию");
