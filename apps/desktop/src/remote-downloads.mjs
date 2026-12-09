@@ -2,6 +2,30 @@ import { readFile, writeFile, rename } from "node:fs/promises";
 import path from "node:path";
 import { storageSnapshot } from "./storage.mjs";
 import { volumeFor } from "./volumes.mjs";
+
+function offlineSelection(job, episodes) {
+  // A saved mapping is authoritative even when filenames are ambiguous across seasons.
+  if (job.mapping?.length) {
+    return episodes.map(episode => {
+      const file = job.mapping.find(entry => entry.episode === episode);
+      if (!file) throw new Error(`Для серии ${episode} нужно уточнить файл в загрузках.`);
+      return file;
+    });
+  }
+  // An offline request names episodes, not a season/folder. Never guess a group.
+  const videos = job.files.filter(f => f.video);
+  const folders = new Set(videos.map(f => (f.path || f.name || "").replaceAll("\\", "/").split("/").slice(0, -1).join("/")));
+  const seasons = new Set(videos.map(f => (f.path || f.name || "").match(/(?:^|[\s._\-\[\]()/])S(?:EASON)?[ ._-]*0*(\d{1,2})(?=E\d|\b|[._-])/i)?.[1]).filter(Boolean).map(Number));
+  const titles = new Set(videos.map(f => (f.name || "").match(/^(.*?)(?:S\d{1,2}E\d|\bEP?\s*\d|\s-\s\d)/i)?.[1]?.replace(/\[[^\]]*\]/g, "").replace(/[._-]+/g, " ").trim().toLowerCase()).filter(Boolean));
+  const extra = videos.some(f => /(?:^|[\s._\-\[\]()/])(?:S\d{1,2})?(?:NCOP|NCED|OP|ED|OADS?|OVAS?|SP|SPECIALS?|EXTRAS?|PV|CM|SAMPLE)(?=$|[\s._\-\[\]()/\d])/i.test(f.path || f.name || ""));
+  if (folders.size > 1 || seasons.size > 1 || titles.size > 1 || extra) throw new Error("В раздаче несколько групп или дополнительные материалы. Выберите группу и файлы в загрузках; автоматический выбор остановлен.");
+  return episodes.map(episode => {
+    const matches = job.files.filter(f => f.video && f.episode === episode);
+    if (matches.length !== 1) throw new Error(`Для серии ${episode} нужно уточнить файл в загрузках. Автоматический выбор остановлен.`);
+    return { index: matches[0].index, episode };
+  });
+}
+
 // Commands may be delivered again after a lost acknowledgement. Persist receipts
 // before sending; inspect also persists its command ID with the actual local job.
 export class RemoteDownloads {
@@ -83,21 +107,15 @@ export class RemoteDownloads {
         job.release = { ...p.release, seeders };
         await d.save();
       });
-      if (p.episodes?.length && d.get(j.id).state === "selecting") {
-        // An offline request names episodes, not a season/folder. Never guess a group.
-        const videos = j.files.filter(f => f.video);
-        const folders = new Set(videos.map(f => (f.path || f.name || "").replaceAll("\\", "/").split("/").slice(0, -1).join("/")));
-        const seasons = new Set(videos.map(f => (f.path || f.name || "").match(/(?:^|[\s._\-\[\]()/])S(?:EASON)?[ ._-]*0*(\d{1,2})(?=E\d|\b|[._-])/i)?.[1]).filter(Boolean).map(Number));
-        const titles = new Set(videos.map(f => (f.name || "").match(/^(.*?)(?:S\d{1,2}E\d|\bEP?\s*\d|\s-\s\d)/i)?.[1]?.replace(/\[[^\]]*\]/g, "").replace(/[._-]+/g, " ").trim().toLowerCase()).filter(Boolean));
-        const extra = videos.some(f => /(?:^|[\s._\-\[\]()/])(?:S\d{1,2})?(?:NCOP|NCED|OP|ED|OADS?|OVAS?|SP|SPECIALS?|EXTRAS?|PV|CM|SAMPLE)(?=$|[\s._\-\[\]()/\d])/i.test(f.path || f.name || ""));
-        if (folders.size > 1 || seasons.size > 1 || titles.size > 1 || extra) throw new Error("В раздаче несколько групп или дополнительные материалы. Выберите группу и файлы в загрузках; автоматический выбор остановлен.");
-        const selections = p.episodes.map(episode => {
-          const matches = j.files.filter(f => f.video && f.episode === episode);
-          if (matches.length !== 1) throw new Error(`Для серии ${episode} нужно уточнить файл в загрузках. Автоматический выбор остановлен.`);
-          return { index: matches[0].index, episode };
-        });
-        if(this.options.locations)d.get(j.id).storageId=p.target||this.options.locations.defaultId;
-        await d.start(j.id, selections,this.options.locations?await this.options.locations.checkedRoot(p.target):this.folder(),true);
+      if (p.episodes?.length) {
+        const job = d.get(j.id);
+        const requested = p.episodes.filter(episode => !job.selected?.some(file => file.episode === episode));
+        if (!requested.length) return { job: j.id };
+        const selections = offlineSelection(job, requested);
+        if (job.state === "selecting") {
+          if(this.options.locations)job.storageId=p.target||this.options.locations.defaultId;
+          await d.start(j.id, selections,this.options.locations?await this.options.locations.checkedRoot(p.target):this.folder(),true);
+        } else await d.extend(j.id, selections);
       }
       return { job: j.id };
     }

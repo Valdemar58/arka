@@ -135,6 +135,15 @@ export class Downloads {
     j.state = "paused"; await this.save(); await this._resume(id);
   }
   async resume(id) { return this._resume(id); }
+  // Adding a file never requires reopening the torrent. During verification the
+  // ready callback will select all files from the updated plan.
+  appendActive(job, additions) {
+    const torrent = this.active.get(job.id);
+    if (!torrent || torrent.destroyed) return false;
+    job.selected.push(...additions);
+    if (torrent.ready) for (const file of additions) torrent.files[file.index].select();
+    return true;
+  }
   async configureRelease(id, { mapping, selections, prefetch }, folder) {
     const j = this.get(id);
     if (j.removing || j.deleting || j.state === "cancelled") throw new Error("Эту раздачу нельзя изменить");
@@ -162,6 +171,16 @@ export class Downloads {
       const disk = await statfs(j.folder);
       const needed = next.reduce((n, s) => n + Math.max(0, j.files[s.index].bytes - s.downloaded), 0);
       if (needed && disk.bavail * disk.bsize < needed + 256 * 1024 * 1024) throw new Error("Недостаточно места для выбранных серий");
+      const additions = next.filter(s => !old.has(s.index));
+      const appendOnly = additions.length > 0 && j.selected.every(s => selections.includes(s.index) && mapped.get(s.index) === s.episode);
+      if (appendOnly && this.appendActive(j, additions)) {
+        j.mapping = mapping; j.prefetch = prefetch;
+        await this.save();
+        return;
+      }
+      if (!active && this.active.size >= 2 && next.some(s => !s.libraryId) && (j.state !== "paused" || !old.size)) {
+        throw new Error("Уже скачиваются две раздачи. Приостановите одну из них.");
+      }
       await this.detach(j);
       j.selected = next;
     }
@@ -214,7 +233,7 @@ export class Downloads {
   }
   async extend(id, selections) {
     const job = this.get(id);
-    if (!job.folder || job.removing || ["selecting", "cancelled"].includes(job.state)) throw new Error("Эту раздачу нельзя дополнить");
+    if (!job.folder || job.removing || job.deleting || ["selecting", "cancelled"].includes(job.state)) throw new Error("Эту раздачу нельзя дополнить");
     const byIndex = new Map(job.selected.map(file => [file.index, file]));
     const occupied = new Set(job.selected.map(file => file.episode));
     const additions = [];
@@ -229,14 +248,16 @@ export class Downloads {
     if (byIndex.size > 500) throw new Error("Выберите до 500 серий");
     await this.options.validateFolder?.(job.folder, job.storageId);
     const disk = await statfs(job.folder);
-    const needed = [...byIndex.values()].reduce((sum, file) => sum + Math.max(0, job.files[file.index].bytes - (file.downloaded || 0)), 0);
+    const active = this.active.get(id);
+    const needed = [...byIndex.values()].reduce((sum, file) => sum + Math.max(0, job.files[file.index].bytes - (active?.files[file.index]?.downloaded ?? file.downloaded ?? 0)), 0);
     if (disk.bavail * disk.bsize < needed + 256 * 1024 * 1024) throw new Error("Недостаточно места для выбранных серий");
-    if (!this.active.has(id) && this.active.size >= 2) throw new Error("Уже скачиваются две раздачи. Приостановите одну из них.");
-    await this.detach(job);
+    const keepPaused = job.state === "paused" && job.selected.length > 0;
+    if (!keepPaused && !active && this.active.size >= 2) throw new Error("Уже скачиваются две раздачи. Приостановите одну из них.");
+    if (this.appendActive(job, additions)) { await this.save(); return; }
     job.selected.push(...additions);
     job.state = "paused";
     await this.save();
-    await this._resume(id);
+    if (!keepPaused) await this._resume(id);
   }
   async _resume(id) {
     const j = this.get(id);

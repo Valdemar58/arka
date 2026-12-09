@@ -22,6 +22,25 @@ test("lost acknowledgement and process restart do not start a download twice", a
     assert.equal(starts, 1);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+test("offline requests extend the existing release once using its saved season mapping", async () => {
+  const job = {
+    id: "original", state: "ready", selected: [{ index: 1, episode: 1 }],
+    files: ["S01E02", "S02E01", "S02E02"].map((name, index) => ({ index, name, video: true, episode: index === 1 ? 1 : 2 })),
+    mapping: [{ index: 1, episode: 1 }, { index: 2, episode: 2 }],
+  };
+  const calls = [];
+  const worker = new RemoteDownloads({
+    inspect: async () => job, get: () => job,
+    extend: async (id, files) => { calls.push({ id, files }); job.selected.push(...files); },
+  }, null, "unused", () => assert.fail("must keep the release folder"));
+  const request = episodes => worker.execute({ id: "inspect", kind: "inspect", payload: { torrent: "fixture", title: 42, episodes } });
+  await assert.rejects(request([2, 3]), /уточнить/);
+  assert.equal(calls.length, 0);
+  await request([1, 2]);
+  await request([2]);
+  assert.deepEqual(calls, [{ id: "original", files: [{ index: 2, episode: 2 }] }]);
+});
+
 test("offline episode selection refuses ambiguous file mappings instead of downloading arbitrary files", async () => {
   let starts = 0;
   const job = { id: "job", state: "selecting", files: [{ index: 0, video: true, episode: 1 }, { index: 1, video: true, episode: 1 }] };
