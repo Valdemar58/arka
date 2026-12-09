@@ -1,7 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: npm
-    directories: ['/apps/anime-calendar', '/apps/desktop']
+    directories: ['/apps/anime-calendar', '/apps/desktop', '/scripts/ci/layout']
     schedule:
       interval: weekly
     open-pull-requests-limit: 3

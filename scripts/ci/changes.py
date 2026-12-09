@@ -13,7 +13,7 @@ def classify(paths):
             continue
         if path.startswith("apps/desktop/"):
             desktop = True
-        elif path.startswith("apps/anime-calendar/"):
+        elif path.startswith(("apps/anime-calendar/", "scripts/ci/layout/")):
             server = True
             if path.startswith(tuple("apps/anime-calendar/" + p for p in (
                 "database/", "migrations/", "src/server/", "src/app/api/"
