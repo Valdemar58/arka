@@ -69,7 +69,12 @@ def vectorize(img_bgr, labels):
             # Точка чуть ниже подписи — на высоту строки (на самой надписи модель выделит буквы)
             lh = l["lines"][0][3] - l["lines"][0][1]
             p = (int((l["x0"] + l["x1"]) / 2), min(H - 1, int(l["y1"] + lh * 0.8)))
-            for m in _masks(pred, W, H, [p], neg):
+            masks = _masks(pred, W, H, [p], neg)
+            # На простых картах много точек моря иногда подавляют все ответы SAM 2.
+            # Повторяем только с точкой суши, но проверяем результат по всем точкам моря.
+            if not masks and neg:
+                masks = _masks(pred, W, H, [p])
+            for m in masks:
                 # Маска на полкарты или с точкой моря — это море или вся бумага, а не суша
                 if 0.002 < m.mean() < 0.45 and not any(m[y, x] for x, y in neg):
                     land |= m
