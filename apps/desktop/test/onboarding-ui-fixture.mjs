@@ -1,9 +1,10 @@
 // Browser-only visual fixture for the real renderer. No account, file or network operations.
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
+import { brand } from '../src/brand.mjs';
 const bridge=`
 const scenario=new URLSearchParams(location.search).get('scenario')||'fresh';
-const s={product:{name:'home_theater',server:{name:'Пивосинема',origin:'https://cinema.example'}},profiles:[{id:'one',name:'Пивосинема',origin:'https://cinema.example'},{id:'two',name:'Разработка',origin:'https://dev.example'}],active:'one',server:'https://cinema.example',step:({fresh:'welcome',password:'auth',register:'auth',waiting:'access',blocked:'access',links:'links',import:'links',server:'server'})[scenario]||'welcome',linked:false,secureStorage:true,signedIn:!['fresh','server','password','register'].includes(scenario),access:['links','import'].includes(scenario)?'approved':scenario==='blocked'?'blocked':'pending'};
+const s={product:{name:${JSON.stringify(brand.displayName)},server:{name:'Пивосинема',origin:'https://cinema.example'}},profiles:[{id:'one',name:'Пивосинема',origin:'https://cinema.example'},{id:'two',name:'Разработка',origin:'https://dev.example'}],active:'one',server:'https://cinema.example',step:({fresh:'welcome',password:'auth',register:'auth',waiting:'access',blocked:'access',links:'links',import:'links',server:'server'})[scenario]||'welcome',linked:false,secureStorage:true,signedIn:!['fresh','server','password','register'].includes(scenario),access:['links','import'].includes(scenario)?'approved':scenario==='blocked'?'blocked':'pending'};
 window.fixture=s;
 window.host={call:async(action,data={})=>{
 if(action==='setup-state')return structuredClone(s);
@@ -22,9 +23,9 @@ return{};
 export function serveOnboarding(port=5077){return createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost'),name=url.pathname.slice(1)||'onboarding.html';
  if(name==='fixture.js'){res.setHeader('Content-Type','text/javascript');res.end(bridge);return;}
- if(!['onboarding.html','onboarding.js','onboarding.css','server-picker.js'].includes(name)){res.writeHead(404);res.end();return;}
+ if(!['onboarding.html','onboarding.js','onboarding.css','server-picker.js','arka.svg','brand.mjs','brand-page.js'].includes(name)){res.writeHead(404);res.end();return;}
  let text=await readFile(new URL('../src/'+name,import.meta.url),'utf8');
- if(name==='onboarding.html')text=text.replace('<script type="module"','<script src="fixture.js"></script><script type="module"');
- res.setHeader('Content-Type',name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript');res.end(text);
+ if(name==='onboarding.html')text=text.replace('<script type="module" src="onboarding.js"','<script src="fixture.js"></script><script type="module" src="onboarding.js"');
+ res.setHeader('Content-Type',name.endsWith('.svg')?'image/svg+xml':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript');res.end(text);
 }).listen(port,'127.0.0.1');}
 if(process.argv[1]?.endsWith('onboarding-ui-fixture.mjs'))serveOnboarding();

@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import brand from "../brand.json";
 vi.mock("server-only", () => ({}));
 vi.mock("./maintenance", () => ({ maintenanceActive: () => false, maintenanceProgressAllowed: () => false, MAINTENANCE_MESSAGE: "maintenance" }));
 const { proxy } = await import("../proxy");
@@ -7,7 +8,7 @@ const { GET } = await import("../app/api/desktop/info/route");
 it("publishes a public non-cacheable compatibility contract without account state", async () => {
   const response = GET(), body = await response.json();
   expect(response.headers.get("cache-control")).toBe("no-store");
-  expect(body).toEqual({ service: "home_theater", desktopProtocol: 2, name: "Пивосинема", desktop: { manifestVersion: 1, protocol: { min: 2, max: 2 }, capabilities: ["accounts-v1", "device-binding-v1", "desktop-commands-v1", "host-transport-v2"], requiredClientCapabilities: ["accounts-v1", "device-binding-v1", "desktop-commands-v1", "host-transport-v2"] } });
+  expect(body).toEqual({ service: "home_theater", product: { name: brand.displayName, slug: brand.slug }, desktopProtocol: 2, name: "Пивосинема", desktop: { manifestVersion: 1, protocol: { min: 2, max: 2 }, capabilities: ["accounts-v1", "device-binding-v1", "desktop-commands-v1", "host-transport-v2"], requiredClientCapabilities: ["accounts-v1", "device-binding-v1", "desktop-commands-v1", "host-transport-v2"] } });
 });
 it("rejects incompatible desktop APIs before login, binding and commands; ordinary web and protocol 2 keep working", () => {
   for (const pathname of ["/api/auth/login", "/api/auth/register", "/api/desktop/binding", "/api/desktop/commands", "/api/rooms/abc"]) {

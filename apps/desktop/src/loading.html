@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'none'">
-  <title>home_theater</title>
+  <title></title>
+  <script type="module" src="brand-page.js"></script>
   <link rel="stylesheet" href="loading.css">
 </head>
 <body>
@@ -12,12 +13,10 @@
     <button id="back" class="back quiet" type="button" aria-label="Назад" title="Назад" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
     </button>
-    <span>home_theater</span>
+    <span data-brand-name></span>
   </header>
   <main id="startup" class="startup">
-    <div class="emblem" aria-hidden="true">
-      <svg viewBox="0 0 24 24"><path d="M3 10h18v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Zm0 0L2 5l18-3 1 5ZM7 4l4 4m3-5 4 4"/></svg>
-    </div>
+    <img class="emblem" src="arka.svg" width="120" height="40" data-brand-name alt="">
     <div class="heading" aria-live="polite">
       <h1 id="heading">Проверяем обновления</h1>
       <p id="detail">Проверяем, доступна ли новая версия приложения.</p>

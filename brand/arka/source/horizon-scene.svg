@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="560" viewBox="0 0 1440 560">
+  <title>Arka — Горизонт. Панорамная композиция</title>
+  <defs>
+    <linearGradient id="twilight" x1="0" x2="0" y1="0" y2="1">
+      <stop stop-color="#0D1025"/><stop offset=".46" stop-color="#1A1D49"/><stop offset=".74" stop-color="#434198"/><stop offset=".9" stop-color="#A993E8"/><stop offset="1" stop-color="#FFD8C2"/>
+    </linearGradient>
+    <radialGradient id="sunset" cx=".51" cy="1" r=".53">
+      <stop stop-color="#FFE7CE"/><stop offset=".28" stop-color="#FBBFD5" stop-opacity=".85"/><stop offset=".78" stop-color="#B798FF" stop-opacity=".18"/><stop offset="1" stop-color="#B798FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="left" x2="1" y2=".23">
+      <stop stop-color="#20245B"/><stop offset="1" stop-color="#655EBE"/>
+    </linearGradient>
+    <linearGradient id="right" x2="1" y2="0">
+      <stop stop-color="#675BC1"/><stop offset="1" stop-color="#22255C"/>
+    </linearGradient>
+    <linearGradient id="front" x2=".95" y2=".25">
+      <stop stop-color="#0D1125"/><stop offset=".61" stop-color="#26265A"/><stop offset="1" stop-color="#10142F"/>
+    </linearGradient>
+    <linearGradient id="light" x2="0" y2="1">
+      <stop stop-color="#FFF1DD"/><stop offset=".3" stop-color="#E9CAED"/><stop offset="1" stop-color="#9C94FF"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#twilight)" d="M0 0h1440v560H0z"/>
+  <path fill="url(#sunset)" d="M0 0h1440v560H0z"/>
+  <g fill="#F4F1FF">
+    <g opacity=".8"><circle cx="87" cy="76" r="1.7"/><circle cx="228" cy="136" r="1.3"/><circle cx="356" cy="46" r="1.8"/><circle cx="482" cy="149" r="1.1"/><circle cx="573" cy="62" r="1.2"/><circle cx="734" cy="105" r="1.1"/><circle cx="974" cy="61" r="1.8"/><circle cx="1020" cy="177" r="1.1"/><circle cx="1290" cy="147" r="1.8"/><circle cx="1372" cy="248" r="1.2"/><circle cx="1087" cy="303" r="1.8"/><circle cx="303" cy="310" r="1.1"/><circle cx="71" cy="233" r="1.5"/><circle cx="416" cy="265" r="1.2"/><circle cx="1123" cy="94" r="1.2"/></g>
+    <path d="M340 173Q341 182 348 183 341 184 340 193 339 184 332 183 339 182 340 173M1156 211Q1157 217 1162 218 1157 219 1156 225 1155 219 1150 218 1155 217 1156 211M841 53Q842 58 846 59 842 60 841 65 840 60 836 59 840 58 841 53"/>
+  </g>
+  <path fill="#7967C8" d="M0 430 185 346Q243 319 331 359L698 473 1010 366Q1070 342 1183 371L1440 394V560H0Z"/>
+  <path fill="url(#left)" d="M0 289C302 305 378 416 752 478L478 560H0Z"/>
+  <path fill="url(#right)" d="M1440 278C1100 316 967 438 701 476L650 560H1440Z"/>
+  <path fill="#4A428E" d="M0 425Q422 419 723 477C778 486 1091 474 1440 472V560H0Z"/>
+  <path fill="#252859" d="M0 336C197 346 353 496 818 513L811 560H0Z"/>
+  <path fill="url(#front)" d="M1440 344C1199 371 1132 472 857 493 580 514 522 488 0 540V560H1440Z"/>
+  <path fill="url(#light)" d="M735 474C705 482 663 482 693 486 721 490 837 487 836 499 835 511 602 525 566 560H394C482 523 788 507 796 500 801 494 665 492 666 486 667 481 719 478 731 474Z"/>
+</svg>

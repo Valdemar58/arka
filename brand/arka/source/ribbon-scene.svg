@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="560" viewBox="0 0 1440 560">
+  <title>Arka — Переплёт. Сгибы</title>
+  <defs>
+    <linearGradient id="fold" x1="0" x2=".97" y1=".3" y2=".65">
+      <stop stop-color="#171937"/><stop offset=".47" stop-color="#3D3694"/><stop offset="1" stop-color="#A39FF5"/>
+    </linearGradient>
+    <linearGradient id="spine" x1=".3" x2=".6" y1=".6" y2=".12">
+      <stop stop-color="#1B1A45"/><stop offset="1" stop-color="#6352CC"/>
+    </linearGradient>
+  </defs>
+  <path fill="#121328" d="M0 0H1440V560H0Z"/>
+  <path fill="url(#spine)" d="M0 0H491L300 393Q212 580 0 483Z"/>
+  <path fill="url(#fold)" d="M0 0H310L136 348Q62 504 0 492Z"/>
+  <path fill="url(#fold)" d="M1440 52Q1299 28 1226 187L1049 560H1440Z"/>
+  <path fill="url(#spine)" d="M1440 51Q1376 56 1339 146L1149 560H1440Z"/>
+</svg>

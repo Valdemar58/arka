@@ -1,0 +1,14 @@
+{
+  "displayName": "Arka",
+  "slug": "arka",
+  "identity": {
+    "service": "home_theater",
+    "appId": "org.hometheater.desktop",
+    "packageName": "home-theater-desktop",
+    "windowsExecutable": "home_theater",
+    "linuxDesktop": "home_theater.desktop",
+    "deviceDirectory": "home_theater-device",
+    "mediaDirectory": "home_theater",
+    "updateBasename": "home_theater"
+  }
+}

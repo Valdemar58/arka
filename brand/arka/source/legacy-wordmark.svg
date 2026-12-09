@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 255 92" width="255" height="92" role="img">
+  <title>Arka</title>
+  <g fill="#F4F5FF" fill-rule="evenodd">
+    <path d="M1 85 29 11Q30.5 7 35 7h9q4.5 0 6 4l28 74H60L54 68H25L19 85ZM30 54H49L39.5 26Z"/>
+    <path d="M83 85V28H99V38Q105 25 122 27V43C109 41 100 48 100 61V85Z"/>
+    <path d="M130 85V4H147V51L168 28H188L164 54 189 85H168L150 62 147 65V85Z"/>
+    <path d="M259 28V85H243V78C239 84 232 87 224 87 208 87 196 74 196 56.5 196 39 208 26 224 26 232 26 239 29 243 35V28ZM213 56.5C213 66 219 72 228 72 237 72 243 65.5 243 56.5S237 41 228 41C219 41 213 47.5 213 56.5Z" transform="translate(-5 0)"/>
+  </g>
+</svg>

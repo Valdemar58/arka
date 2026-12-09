@@ -9,7 +9,7 @@ const builderRequire = createRequire(require.resolve("electron-builder"));
 const { extractFile } = createRequire(builderRequire.resolve("app-builder-lib"))("@electron/asar");
 const yaml=createRequire(require.resolve("electron-updater"))("js-yaml");
 for (const archive of process.argv.slice(2)) {
-  for (const file of ["device-identity.mjs", "main.mjs", "chrome-preload.cjs", "storage.mjs", "library.mjs", "remote-downloads.mjs", "downloads.mjs", "magnet.mjs", "prepare.mjs", "renderer.js", "style.css", "index.html", "profiles.mjs", "product.mjs", "onboarding.html", "onboarding.css", "onboarding.js", "server-picker.js", "rtc.html", "preload.cjs", "embedded-view.mjs", "loading.html", "loading.css", "loading.js", "onboarding-endpoints.mjs", "updates.mjs", "electron-updates.mjs"]) {
+  for (const file of ["brand.mjs", "brand-page.js", "arka.svg", "icon.png", "icon.ico", "device-identity.mjs", "main.mjs", "chrome-preload.cjs", "storage.mjs", "library.mjs", "remote-downloads.mjs", "downloads.mjs", "magnet.mjs", "prepare.mjs", "renderer.js", "style.css", "index.html", "profiles.mjs", "product.mjs", "onboarding.html", "onboarding.css", "onboarding.js", "server-picker.js", "rtc.html", "preload.cjs", "embedded-view.mjs", "loading.html", "loading.css", "loading.js", "onboarding-endpoints.mjs", "updates.mjs", "electron-updates.mjs"]) {
     assert.deepEqual(extractFile(resolve(archive), `src/${file}`), await readFile(new URL(`../src/${file}`,import.meta.url)), `${archive}: ${file}`);
   }
   assert.equal(JSON.parse(extractFile(resolve(archive),"package.json")).version,JSON.parse(await readFile(new URL("../package.json",import.meta.url))).version);

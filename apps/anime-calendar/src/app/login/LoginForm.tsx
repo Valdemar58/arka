@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { ArkaLogo } from "@/components/ArkaLogo";
 import { useEffect, useState } from "react";
 import { Button, ErrorBox } from "@/components/ui";
 import { api } from "@/lib/client";
@@ -97,9 +98,9 @@ export function LoginForm({
       <div className="page-compact">
         <Link
           href="/login"
-          className="mb-8 inline-flex text-sm font-semibold text-accent-200 hover:text-white focus-visible:outline-2 focus-visible:outline-accent-300"
+          className="mb-8 inline-flex align-top focus-visible:outline-2 focus-visible:outline-accent-300"
         >
-          home_theater
+          <ArkaLogo className="h-9 w-auto" />
         </Link>
         <h1 className="text-2xl font-semibold text-gray-100">{title}</h1>
         <p className="mb-7 mt-2 text-sm leading-relaxed text-gray-300">

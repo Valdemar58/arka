@@ -1,7 +1,8 @@
 import "server-only";
+import brand from "@/brand.json";
 import { env } from "./env";
 
-const AUTH = 'MediaBrowser Client="Anime Calendar", Device="Server", DeviceId="anime-calendar", Version="1.0"';
+const AUTH = `MediaBrowser Client="${brand.slug}", Device="Server", DeviceId="anime-calendar", Version="1.0"`;
 
 /** Проверка логина/пароля через Jellyfin. Токен Jellyfin не храним, нужен только факт входа. */
 export async function jellyfinLogin(username: string, password: string) {

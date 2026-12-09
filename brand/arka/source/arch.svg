@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img">
+  <title>Arka</title>
+  <path fill="#6551DB" fill-rule="evenodd" d="M8 120V62C8 26 30 6 64 6C77 6 88 9 97 15C112 25 120 41 120 62V120H90V80C68 80 50 91 38 106V120H8Z M38 79C53 63 75 55 90 55C89 41 80 31 64 31C48 31 38 42 38 60Z"/>
+  <path fill="#8D7AF5" d="M8 120V62C8 26 30 6 64 6C77 6 88 9 97 15C70 11 38 23 38 60V120Z"/>
+</svg>

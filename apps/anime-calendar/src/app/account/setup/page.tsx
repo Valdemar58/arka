@@ -1,6 +1,6 @@
 import { LoginForm } from "../../login/LoginForm";
 export const metadata = {
-  title: "Настройка аккаунта · home_theater",
+  title: "Настройка аккаунта",
   robots: { index: false, follow: false },
   referrer: "no-referrer",
 };

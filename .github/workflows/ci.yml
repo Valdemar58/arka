@@ -79,6 +79,10 @@ jobs:
           cache: npm
           cache-dependency-path: apps/anime-calendar/package-lock.json
       - run: npm ci
+      - name: Verify brand and installation identity
+        run: |
+          node --test ../../brand/config.test.mjs
+          node ../../brand/arka/export.mjs --check
       - run: npm audit --audit-level=low
       - run: npm run typecheck
       - run: npm test -- --reporter=default --reporter=junit --outputFile=test-results.xml
