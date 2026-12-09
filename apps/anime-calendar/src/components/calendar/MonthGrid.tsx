@@ -47,15 +47,15 @@ function DayCell({ day, items, today, past, onOpen, loading }: {
         </span>
         {/* Не влезло — счётчик в заголовке, а не отдельной строкой: так в дне видно больше тайтлов */}
         {hidden > 0 && (
-          <span className="hidden rounded-full bg-gray-800 px-1.5 text-[10px] font-semibold text-indigo-300 group-hover:bg-indigo-600 group-hover:text-white sm:inline">
+          <span className="hidden rounded-full bg-gray-800 px-1.5 text-[10px] font-semibold text-indigo-300 group-hover:bg-indigo-600 group-hover:text-white @min-[49rem]/month:inline">
             +{hidden}
           </span>
         )}
       </button>
       {items.length > 0 && <button onClick={() => onOpen(day.key)} aria-label={`${day.day}: ${items.length} выпусков, открыть день`}
-        className="flex min-h-9 flex-1 items-center justify-center rounded-md bg-indigo-500/15 text-xs font-semibold text-indigo-200 sm:hidden">{items.length}</button>}
-      {loading && <Skel className="h-9 w-full sm:hidden" />}
-      <div className={cx("hidden min-h-0 space-y-0.5 sm:block", (!day.inMonth || past) && "opacity-60")}>
+        className="flex min-h-9 flex-1 items-center justify-center rounded-md bg-indigo-500/15 text-xs font-semibold text-indigo-200 @min-[49rem]/month:hidden">{items.length}</button>}
+      {loading && <Skel className="h-9 w-full @min-[49rem]/month:hidden" />}
+      <div className={cx("hidden min-h-0 space-y-0.5 @min-[49rem]/month:block", (!day.inMonth || past) && "opacity-60")}>
         {/* Пока расписание грузится — строки-заглушки разной длины, число дня уже настоящее */}
         {loading && Array.from({ length: Math.min(capacity, 1 + (day.day % 3)) }, (_, i) => <Skel key={i} className={cx("h-5.5", i % 2 ? "w-2/3" : "w-full")} />)}
         {shown.map((item) => (
@@ -79,7 +79,7 @@ export function MonthGrid({ days, byDay, today, onOpen, height, loading }: {
 }) {
 
   return (
-    <div className="overflow-hidden rounded-xl ring-1 ring-gray-800" aria-busy={loading || undefined}>
+    <div className="@container/month overflow-hidden rounded-xl ring-1 ring-gray-800" aria-busy={loading || undefined}>
       <div className="grid grid-cols-7 bg-gray-800/80 text-center text-[11px] font-semibold uppercase tracking-wider text-gray-400">
         {WEEKDAYS.map((d, i) => <div key={d} className={cx("py-2", i >= 5 && "text-indigo-300/80")}>{d}</div>)}
       </div>

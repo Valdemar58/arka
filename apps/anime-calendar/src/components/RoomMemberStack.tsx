@@ -9,8 +9,8 @@ import { cx } from "./ui";
 
 type Member = PreviewUser & { unavailable?: boolean };
 
-export function RoomMemberStack({ members, label, limit = 4, compact = false }: {
-  members: Member[]; label: string; limit?: number; compact?: boolean;
+export function RoomMemberStack({ members, label, limit = 4, compact = false, showHeading = true }: {
+  members: Member[]; label: string; limit?: number; compact?: boolean; showHeading?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -83,7 +83,7 @@ export function RoomMemberStack({ members, label, limit = 4, compact = false }: 
     {open && createPortal(<div ref={panel} id={id} role="dialog" aria-label={label} data-room-member-popup
       className="fixed z-[70] max-h-[min(22rem,calc(100dvh-1rem))] w-64 max-w-[calc(100vw-1rem)] overflow-auto overscroll-contain rounded-xl bg-gray-800 p-2 shadow-xl ring-1 ring-gray-700"
       style={position}>
-      <p className="px-2 pt-1.5 pb-2 text-xs font-medium text-gray-400">{label}</p>
+      {showHeading&&<p className="px-2 pt-1.5 pb-2 text-xs font-medium text-gray-400">{label}</p>}
       <ul className="space-y-1">
         {members.map(member => <li key={member.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-gray-700/50">
           {member.unavailable ? <span className="text-sm text-gray-400">{member.name}</span> : <PersonIdentity user={member} link />}

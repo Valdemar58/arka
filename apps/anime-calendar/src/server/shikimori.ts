@@ -1,7 +1,7 @@
 import "server-only";
 import type { ListStatus } from "@/lib/types";
 import { cached } from "./cache";
-import { now, stmt } from "./db";
+import { db, now, stmt } from "./db";
 import { env } from "./env";
 import { expectOk, fetchWithRetry, RateLimiter } from "./http";
 import { guarded, sourceDown } from "./sources";
@@ -39,8 +39,31 @@ async function shikiRaw<T>(path: string, init: RequestInit & { token?: string; j
 
 export type ShikiInfo = { russian: string | null; score: number | null };
 
-const getTitle = stmt<[number], { russian: string | null; score: number | null; fetched_at: number }>(
-  "SELECT russian, score, fetched_at FROM titles_ru WHERE mal_id = ?");
+type CachedTitle = { mal_id: number; russian: string | null; score: number | null; fetched_at: number };
+function cachedTitles(ids: number[]) {
+  const rows = new Map<number, CachedTitle>();
+  for (let i = 0; i < ids.length; i += 250) {
+    const batch = ids.slice(i, i + 250);
+    for (const row of db.prepare<number[], CachedTitle>(
+      `SELECT mal_id, russian, score, fetched_at FROM titles_ru WHERE mal_id IN (${batch.map(() => "?").join(",")})`).all(...batch)) {
+      rows.set(row.mal_id, row);
+    }
+  }
+  return rows;
+}
+
+export function shikiInfoCached(ttl: ReadonlyMap<number, number>) {
+  const rows = cachedTitles([...ttl.keys()]);
+  const ts = now();
+  const info = new Map<number, ShikiInfo>();
+  let complete = true;
+  for (const [id, fresh] of ttl) {
+    const row = rows.get(id);
+    if (row) info.set(id, { russian: row.russian, score: row.score || null });
+    if (!row || row.score === null || row.fetched_at < ts - fresh) complete = false;
+  }
+  return { info, complete };
+}
 const putTitle = stmt(
   "INSERT INTO titles_ru (mal_id, russian, score, fetched_at) VALUES (?, ?, ?, ?) " +
   "ON CONFLICT(mal_id) DO UPDATE SET russian = excluded.russian, score = excluded.score, fetched_at = excluded.fetched_at");
@@ -77,8 +100,10 @@ export async function shikiInfo(malIds: number[], ttl: (malId: number) => number
   const result = new Map<number, ShikiInfo>();
   const missing: number[] = [];
   const stale: number[] = [];
-  for (const id of new Set(malIds)) {
-    const row = getTitle().get(id);
+  const ids = [...new Set(malIds)];
+  const cached = cachedTitles(ids);
+  for (const id of ids) {
+    const row = cached.get(id);
     if (row) result.set(id, { russian: row.russian, score: row.score || null });
     // score IS NULL — запись из версии без оценок
     if (!row) missing.push(id);

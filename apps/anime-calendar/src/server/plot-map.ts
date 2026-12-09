@@ -9,7 +9,7 @@ import { getDetails } from "./anilist";
 import { db, now } from "./db";
 import { originalFile } from "./img-cache";
 import { bestOutput, hashOf, recordOutput } from "./knowledge";
-import { LlmUnavailable, runTask } from "./llm";
+import { LlmUnavailable, runTask, taskDisabled } from "./llm";
 import { prequelChain } from "./plot";
 import { currentImage, hrefOf, nameAt, seen, titleCursor, viewerCursor } from "./plot-graph";
 import { fandomHost, wikiJson } from "./plot-looks";
@@ -325,7 +325,7 @@ export async function mapView(userId: number, anilistId: number): Promise<PlotMa
   cursor.set(anilistId, cursorInfo.ep);
   const root = rootOf(anilistId);
   const map = root === null ? null : db.prepare<[number], { url: string; width: number; height: number; crop: string | null }>("SELECT url, width, height, crop FROM plot_map WHERE root_id = ?").get(root) ?? null;
-  if (root === null || !map) return { cursor: cursorInfo, map: null, masks: [], places: [], events: [], people: [], hidden: 0, vector: null };
+  if (root === null || !map) return { cursor: cursorInfo, map: null, masks: [], places: [], events: [], people: [], hidden: 0, vector: null, analysisDisabled: taskDisabled("plot_graph") };
   const d = await getDetails(anilistId);
   const order = [...(await prequelChain(d)), d].map((t) => t.id);
   const rank = (a: number, ep: number) => Math.max(0, order.indexOf(a)) * 10000 + ep;

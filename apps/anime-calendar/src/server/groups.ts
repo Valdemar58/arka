@@ -3,20 +3,21 @@ import { episodeAvailability, legacyBlocks, type SessionDraft } from "@/lib/sess
 import { GROUP_CAPABILITIES, type GroupPermissions } from "@/lib/group-policy";
 import { groupAccess, requireGroupCapability } from "./group-policy";
 import {
-  groupProgress, pollWinner, sessionDue, sessionEps, SESSION_MAX_EPS, type GroupPlan, type GroupPoll, type GroupSession, type Rsvp,
+  groupProgress, pollWinner, sessionDue, sessionEps, SESSION_MAX_EPS, type ArchivedPoll, type GroupPlan, type GroupPoll, type GroupSession, type MeetingFilter, type RoomArchivePage, type Rsvp,
 } from "@/lib/groups";
-import type { RoomPreset } from "@/lib/room";
+import { positionAt, type RoomPreset, type RoomState } from "@/lib/room";
+import type { GroupDirectory, GroupDirectorySession } from "@/lib/types";
 import { displayTitle } from "@/lib/schedule";
 import { db, now } from "./db";
-import { getMedia } from "./lists";
+import { ensureMedia, getMedia, getMediaBatch } from "./lists";
 import { notify } from "./notifications";
 import { episodeItems } from "./playback";
-import { createRoom, roomEnded } from "./rooms";
+import { createRoom, groupRoomAttendees, roomEnded } from "./rooms";
 import { ApiError } from "./route";
 import { setVoicePref, voicePref } from "./stream-voices";
 import { startTask } from "./tasks";
-import { itemsOf, listRow, membersOf, requireMember } from "./together";
-import { groupEpisodes, meetingResult } from "./meeting-history";
+import { listRow, membersOf, requireMember } from "./together";
+import { groupMeetingResults, type meetingResult } from "./meeting-history";
 import { groupSyncPolicy, saveGroupSyncPolicy } from "./room-sync-config";
 
 // Группа просмотра (TASKS 9.4в) — общий список, который смотрят вместе: пресет управления комнатой и пульт, очередь
@@ -28,7 +29,7 @@ type SessionRow = {
   id: number; list_id: number; anilist_id: number; ep: number; count: number; starts_at: number; created_by: number;
   status: GroupSession["status"]; room_id: string | null; prepared: number; reminded: number;
 };
-type PollRow = { id: number; list_id: number; created_by: number; created_at: number; closes_at: number; closed_at: number | null; winner: number | null };
+type PollRow = { id: number; list_id: number; created_by: number; created_at: number; closes_at: number; closed_at: number | null; winner: number | null; single_choice: number; ballot_submit: number; cancelled: number };
 
 const userName = (id: number) => db.prepare<[number], { name: string }>("SELECT name FROM users WHERE id = ?").get(id)?.name ?? "?";
 const plural = (n: number, one: string, few: string, many: string) =>
@@ -49,45 +50,241 @@ function tell(listId: number, except: number | null, n: { title: string; body?: 
   for (const u of activeMembers(listId)) if (u !== except) notify(u, { kind: "group", href: `/groups/${listId}`, subject: listRow(listId)?.name ?? null, ...n });
 }
 
-const sessionView = (s: SessionRow): GroupSession => ({
-  result: meetingResult(s.id),
-  plan: s.plan_json ? JSON.parse(s.plan_json) as SessionDraft : { blocks: legacyBlocks({ anilistId: s.anilist_id, ep: s.ep, count: s.count }), skipCredits: false, timeZone: "UTC" }, revision: s.revision,
-  id: s.id, anilistId: s.anilist_id, ep: s.ep, count: s.count, startsAt: s.starts_at, createdBy: s.created_by, status: s.status, roomId: s.room_id,
-  rsvp: db.prepare<[number], { user_id: number; answer: Rsvp }>("SELECT user_id, answer FROM group_rsvp WHERE session_id = ?").all(s.id)
-    .map((r) => ({ userId: r.user_id, answer: r.answer })),
-});
+const sessionPlan = (s: SessionRow): SessionDraft => s.plan_json ? JSON.parse(s.plan_json) as SessionDraft
+  : { blocks: legacyBlocks({ anilistId: s.anilist_id, ep: s.ep, count: s.count }), skipCredits: false, timeZone: "UTC" };
 
-function pollView(p: PollRow): GroupPoll {
-  const votes = db.prepare<[number], { user_id: number; anilist_id: number }>("SELECT user_id, anilist_id FROM group_poll_votes WHERE poll_id = ?").all(p.id);
+export function roomHostSessionBlocks(userId: number, listId: number, sessionId: number) {
+  requireMember(listId, userId);
+  const row = db.prepare<[number, number], SessionRow>(
+    "SELECT * FROM group_sessions WHERE list_id=? AND id=? AND status IN ('planned','live')",
+  ).get(listId,sessionId);
+  if (!row) throw new ApiError(404,"Сеанс уже недоступен");
+  return sessionPlan(row).blocks;
+}
+
+export function dashboardSession(userId: number) {
+  const session = db.prepare<[number, number], SessionRow & { group_name: string }>(`
+    SELECT s.*, l.name AS group_name FROM group_sessions s
+    JOIN shared_lists l ON l.id = s.list_id JOIN shared_list_members m ON m.list_id = l.id
+    WHERE m.user_id = ? AND m.status = 'member'
+      AND (s.status = 'live' OR (s.status = 'planned' AND s.starts_at > ?))
+    ORDER BY CASE WHEN s.status = 'live' THEN 0 ELSE 1 END, s.starts_at LIMIT 1`).get(userId, now() - 7200);
+  if (!session) return null;
+  const plan = sessionPlan(session);
+  const attendees = db.prepare<[number, number], { id: number; name: string }>(`
+    SELECT u.id, u.name FROM group_rsvp r JOIN shared_list_members m ON m.user_id = r.user_id
+    JOIN users u ON u.id = m.user_id
+    WHERE r.session_id = ? AND r.answer = 'yes' AND m.list_id = ? ORDER BY m.joined_at`).all(session.id, session.list_id);
   return {
-    id: p.id, createdBy: p.created_by, createdAt: p.created_at, closesAt: p.closes_at, closedAt: p.closed_at, winner: p.winner,
-    options: db.prepare<[number], { anilist_id: number }>("SELECT anilist_id FROM group_poll_options WHERE poll_id = ? ORDER BY ord").all(p.id)
-      .map((o) => ({ anilistId: o.anilist_id, votes: votes.filter((v) => v.anilist_id === o.anilist_id).map((v) => v.user_id) })),
+    id: session.id, status: session.status, startsAt: session.starts_at,
+    groupId: session.list_id, groupName: session.group_name, plan,
+    titles: plan.blocks.map(b => ({ ...b, media: getMedia(b.anilistId) })), attendees,
   };
 }
 
-export function groupPlan(userId: number, listId: number): GroupPlan {
+const sessionView = (s: SessionRow, result: ReturnType<typeof meetingResult>, rsvp: GroupSession["rsvp"]): GroupSession => ({
+  result, plan: sessionPlan(s), revision: s.revision,
+  id: s.id, anilistId: s.anilist_id, ep: s.ep, count: s.count, startsAt: s.starts_at, createdBy: s.created_by, status: s.status, roomId: s.room_id,
+  rsvp,
+});
+
+function pollView(p: PollRow, viewer?: number): GroupPoll {
+  const votes = db.prepare<[number], { user_id: number; anilist_id: number }>("SELECT user_id, anilist_id FROM group_poll_votes WHERE poll_id = ?").all(p.id);
+  const visible = !p.cancelled && (viewer === undefined || p.closed_at !== null || votes.some(v => v.user_id === viewer));
+  return {
+    singleChoice: Boolean(p.single_choice), locked: viewer === undefined || viewer === p.created_by ? votes.length > 0 : undefined, cancelled: Boolean(p.cancelled),
+    id: p.id, createdBy: p.created_by, createdAt: p.created_at, closesAt: p.closes_at, closedAt: p.closed_at, winner: p.winner,
+    options: db.prepare<[number], { anilist_id: number }>("SELECT anilist_id FROM group_poll_options WHERE poll_id = ? ORDER BY ord").all(p.id)
+      .map((o) => ({ anilistId: o.anilist_id, votes: (visible ? votes : []).filter((v) => v.anilist_id === o.anilist_id).map((v) => v.user_id) })),
+  };
+}
+
+function groupSessionRsvps(ids: readonly number[]) {
+  const rsvps = new Map<number, GroupSession["rsvp"]>();
+  for (let start=0; start<ids.length; start+=250) {
+    const batch = ids.slice(start,start+250);
+    const rows = db.prepare<number[], {session_id:number;user_id:number;answer:Rsvp}>(`
+      SELECT session_id,user_id,answer FROM group_rsvp
+      WHERE session_id IN (${batch.map(()=>"?").join(",")})`).all(...batch);
+    for (const row of rows) {
+      const entries=rsvps.get(row.session_id)??[];
+      entries.push({userId:row.user_id,answer:row.answer});
+      rsvps.set(row.session_id,entries);
+    }
+  }
+  return rsvps;
+}
+
+export function groupDirectory(userId: number): GroupDirectory {
+  const lists = db.prepare<[number], {
+    id: number; name: string; status: "member" | "invited"; revision: string | null;
+    inviter_id: number | null; inviter_name: string | null;
+  }>(`
+    SELECT l.id, l.name, mine.status, CAST(a.revision AS TEXT) AS revision,
+      u.id AS inviter_id, u.name AS inviter_name
+    FROM shared_list_members mine JOIN shared_lists l ON l.id = mine.list_id
+    LEFT JOIN shared_list_avatars a ON a.list_id = l.id
+    LEFT JOIN users u ON u.id = mine.invited_by AND mine.status = 'invited'
+    WHERE mine.user_id = ? ORDER BY l.created_at DESC, l.id DESC`
+  ).all(userId);
+  const invitations = lists.filter(l => l.status === "invited").map(l => ({
+    id: l.id, name: l.name,
+    inviter: l.inviter_id !== null && l.inviter_name !== null ? { id: l.inviter_id, name: l.inviter_name } : null,
+  }));
+  const rooms: GroupDirectory["rooms"] = lists.filter(l => l.status === "member").map(l => ({
+    id: l.id, name: l.name, avatarRevision: l.revision, members: [], covers: [], session: null,
+  }));
+  if (!rooms.length) return { rooms, invitations, media: [] };
+
+  const byId = new Map(rooms.map(room => [room.id, room]));
+  const members = db.prepare<[number], { list_id: number; id: number; name: string }>(`
+    SELECT m.list_id, u.id, u.name FROM shared_list_members mine
+    JOIN shared_list_members m ON m.list_id = mine.list_id AND m.status = 'member'
+    JOIN users u ON u.id = m.user_id WHERE mine.user_id = ? AND mine.status = 'member'
+    ORDER BY m.joined_at, u.id`).all(userId);
+  for (const { list_id, id, name } of members) byId.get(list_id)?.members.push({ id, name, status: "member" });
+
+  const covers = db.prepare<[number], { list_id: number; anilist_id: number }>(`
+    WITH ranked AS (
+      SELECT i.list_id, i.anilist_id, ROW_NUMBER() OVER (
+        PARTITION BY i.list_id ORDER BY i.added_at DESC, i.anilist_id DESC
+      ) AS ord
+      FROM shared_list_items i JOIN shared_list_members mine ON mine.list_id = i.list_id
+      WHERE mine.user_id = ? AND mine.status = 'member'
+    ) SELECT list_id, anilist_id FROM ranked WHERE ord <= 4 ORDER BY list_id, ord`).all(userId);
+  const sessions = db.prepare<[number, number], SessionRow & { room_state: string | null; live_title: number | null }>(`
+    WITH ranked AS (
+      SELECT s.*, r.state AS room_state, r.anilist_id AS live_title, ROW_NUMBER() OVER (
+        PARTITION BY s.list_id, s.status ORDER BY s.starts_at, s.id
+      ) AS ord
+      FROM group_sessions s JOIN shared_list_members mine ON mine.list_id = s.list_id
+      LEFT JOIN watch_rooms r ON r.id = s.room_id AND r.group_id = s.list_id
+      WHERE mine.user_id = ? AND mine.status = 'member'
+        AND ((s.status = 'live' AND r.ended_at IS NULL AND r.id IS NOT NULL)
+          OR (s.status = 'planned' AND s.starts_at > ?))
+    ) SELECT * FROM ranked WHERE ord = 1 ORDER BY CASE WHEN status = 'live' THEN 0 ELSE 1 END`
+  ).all(userId, now() - 7200);
+  const rsvps = groupSessionRsvps(sessions.filter(s => s.status === "planned").map(s => s.id));
+  const titleIds = new Set<number>();
+  const timestamp = Date.now();
+  for (const s of sessions) {
+    const room = byId.get(s.list_id);
+    if (!room || room.session) continue;
+    let live: GroupDirectorySession["live"] = null;
+    let attendeeIds: number[];
+    if (s.status === "live") {
+      if (!s.room_id || !s.live_title || !s.room_state || roomEnded(s.room_id)) continue;
+      const state = JSON.parse(s.room_state) as RoomState;
+      live = {
+        anilistId: s.live_title, episode: state.ep, elapsed: Math.floor(positionAt(state, timestamp)),
+        onBreak: state.session?.phase === "break",
+      };
+      attendeeIds = groupRoomAttendees(s.room_id, room.id);
+      titleIds.add(live.anilistId);
+    } else {
+      attendeeIds = (rsvps.get(s.id) ?? []).filter(r => r.answer === "yes").map(r => r.userId);
+    }
+    const plan = sessionPlan(s);
+    for (const block of plan.blocks) titleIds.add(block.anilistId);
+    room.session = { id: s.id, startsAt: s.starts_at, plan, attendeeIds, live };
+  }
+  const library = new Map(getMediaBatch([...new Set([...titleIds, ...covers.map(row => row.anilist_id)])]).map(m => [m.id, m]));
+  for (const row of covers) {
+    const cover = library.get(row.anilist_id)?.coverImage.large;
+    if (cover) byId.get(row.list_id)?.covers.push(cover);
+  }
+  const media = [...titleIds].flatMap(id => {
+    const m = library.get(id);
+    return m ? [{ id, title: m.title, coverImage: m.coverImage, bannerImage: m.bannerImage, popularity: m.popularity, format: m.format }] : [];
+  });
+  return { rooms, invitations, media };
+}
+
+const ARCHIVE_PAGE = 15;
+export function meetingArchive(user: number, list: number, status: MeetingFilter, offset: number): RoomArchivePage<GroupSession> {
+  requireMember(list,user);
+  const sessions = db.prepare<(string|number)[],SessionRow>(`
+    SELECT * FROM group_sessions WHERE list_id=? AND starts_at>0 AND status NOT IN ('planned','live')
+    ${status==="all" ? "" : "AND status=?"} ORDER BY starts_at DESC,id DESC LIMIT ? OFFSET ?`)
+    .all(list,...(status==="all"?[]:[status]),ARCHIVE_PAGE+1,offset);
+  const selected = sessions.slice(0,ARCHIVE_PAGE);
+  const ids = selected.map(row=>row.id);
+  const results = groupMeetingResults(list,ids);
+  const rsvps = groupSessionRsvps(ids);
+  const items = selected.map(row=>sessionView(row,results.forSession(row.id),rsvps.get(row.id)??[]));
+  const media = getMediaBatch([...new Set(items.flatMap(item=>[
+    ...item.plan?.blocks.map(block=>block.anilistId)??[item.anilistId],
+    ...(item.result?.results.map(result=>result.anilistId)??[]),
+    ...(item.result?.journal.flatMap(event=>event.payload.results.map(result=>result.anilistId))??[]),
+  ]))]);
+  return {items,media,next:sessions.length>ARCHIVE_PAGE?offset+ARCHIVE_PAGE:null};
+}
+
+export function pollArchive(user: number, list: number, offset: number): RoomArchivePage<ArchivedPoll> {
+  requireMember(list,user);
+  const rows = db.prepare<[number,number,number],{id:number;closed_at:number;winner:number|null;cancelled:number}>(`
+    SELECT id,closed_at,winner,cancelled FROM group_polls WHERE list_id=? AND closed_at IS NOT NULL
+    ORDER BY closed_at DESC,id DESC LIMIT ? OFFSET ?`).all(list,ARCHIVE_PAGE+1,offset);
+  const items=rows.slice(0,ARCHIVE_PAGE).map(row=>({id:row.id,closedAt:row.closed_at,winner:row.winner,cancelled:Boolean(row.cancelled)}));
+  const media=getMediaBatch([...new Set(items.flatMap(item=>item.winner?[item.winner]:[]))]);
+  return {items,media,next:rows.length>ARCHIVE_PAGE?offset+ARCHIVE_PAGE:null};
+}
+
+export function archivedPollResult(user: number, list: number, id: number) {
+  requireMember(list,user);
+  const row=db.prepare<[number,number],PollRow>(
+    "SELECT * FROM group_polls WHERE list_id=? AND id=? AND closed_at IS NOT NULL",
+  ).get(list,id);
+  if (!row) throw new ApiError(404,"Завершённое голосование не найдено");
+  const poll=pollView(row,user);
+  return {poll,media:getMediaBatch(poll.options.map(option=>option.anilistId))};
+}
+
+export function groupPlan(userId: number, listId: number, overview = false): GroupPlan {
   requireMember(listId, userId);
   const g = groupRow(listId);
   const access = groupAccess(listId, userId);
-  const items = itemsOf(listId, membersOf(listId));
+  const results = groupMeetingResults(listId);
+  const watchedByTitle = results.byTitle();
   const queued = db.prepare<[number], { anilist_id: number; voice: string | null }>(
     "SELECT anilist_id, voice FROM shared_list_items WHERE list_id = ? AND queue_pos IS NOT NULL ORDER BY queue_pos").all(listId);
-  const sessions = db.prepare<[number, number], SessionRow>(
-    `SELECT * FROM group_sessions WHERE list_id = ? AND (status IN ('planned', 'live') OR starts_at > ?) ORDER BY starts_at`).all(listId, 0);
+  const sessions = overview ? db.prepare<[number, number], SessionRow>(`
+    SELECT * FROM group_sessions WHERE list_id = ? AND
+      (status IN ('planned', 'live') OR id = (
+        SELECT id FROM group_sessions WHERE list_id = ? AND status NOT IN ('planned', 'live') AND starts_at > 0
+        ORDER BY starts_at DESC, id LIMIT 1))
+    ORDER BY starts_at`).all(listId, listId)
+    : db.prepare<[number], SessionRow>(`
+      SELECT * FROM group_sessions WHERE list_id = ? AND (status IN ('planned', 'live') OR starts_at > 0) ORDER BY starts_at`).all(listId);
+  const rsvps = groupSessionRsvps(sessions.map(session=>session.id));
   // Голосование: открытое, иначе недавно закрытое (показать итог)
   const poll = db.prepare<[number, number], PollRow>(
     "SELECT * FROM group_polls WHERE list_id = ? AND (closed_at IS NULL OR closed_at > ?) ORDER BY id DESC LIMIT 1").get(listId, now() - 3 * 86400);
+  const currentPoll = poll ? pollView(poll, userId) : null;
+  const sessionViews = sessions.map(s => {
+    const session = sessionView(s, results.forSession(s.id), rsvps.get(s.id) ?? []);
+    if (s.status === "live" && s.room_id) session.liveAttendees = groupRoomAttendees(s.room_id, listId);
+    return session;
+  });
+  const pollHistory = db.prepare<[number], PollRow>(`SELECT * FROM group_polls WHERE list_id = ? AND closed_at IS NOT NULL
+    ORDER BY closed_at DESC, id DESC ${overview ? "LIMIT 1" : ""}`).all(listId)
+    .map(p => currentPoll?.id === p.id ? currentPoll : pollView(p, userId));
+  const media = overview ? getMediaBatch([...new Set([
+    ...queued.slice(0, 3).map(item => item.anilist_id),
+    ...sessionViews.flatMap(session => [session.anilistId, ...(session.plan?.blocks.map(block => block.anilistId) ?? [])]),
+    ...[currentPoll, ...pollHistory].flatMap(poll => poll?.options.map(option => option.anilistId) ?? []),
+  ])]) : undefined;
   return {
     preset: g.preset, control: g.control, canPlan: access.can("schedule"),
     permissions: access.permissions, syncPolicy: groupSyncPolicy(listId),
     capabilities: Object.fromEntries(GROUP_CAPABILITIES.map(k => [k, access.can(k)])) as GroupPlan["capabilities"],
     canPoll: g.owner_id === userId, legacyPermissions: access.legacy,
-    sessions: sessions.map(sessionView),
-    poll: poll ? pollView(poll) : null,
+    sessions: sessionViews,
+    poll: currentPoll,
+    pollHistory,
+    media,
     queue: queued.map((q) => {
-      const it = items.find((i) => i.media.id === q.anilist_id);
-      const watchedEpisodes = groupEpisodes(listId,q.anilist_id);
+      const watchedEpisodes = watchedByTitle.get(q.anilist_id) ?? [];
       return { anilistId: q.anilist_id, voice: q.voice, progress: watchedEpisodes.length, watchedEpisodes };
     }),
   };
@@ -99,13 +296,17 @@ export type GroupAction =
   | { action: "preset"; preset: RoomPreset }
   | { action: "grant"; userId: number; control: boolean }
   | { action: "queue-add" | "queue-remove"; anilistId: number }
+  | { action: "title-accept" | "title-drop" | "title-restore"; anilistId: number }
   | { action: "queue-move"; anilistId: number; dir: -1 | 1 }
   | { action: "voice"; anilistId: number; voice: string | null }
   | { action: "session-create"; anilistId: number; ep: number; count: number; startsAt: number }
   | { action: "session-save"; sessionId?: number; revision?: number; startsAt: number; plan: SessionDraft }
   | { action: "session-cancel"; sessionId: number }
   | { action: "rsvp"; sessionId: number; answer: Rsvp }
-  | { action: "poll-create"; options: number[]; hours: number }
+  | { action: "poll-create"; options: number[]; hours?: number; closesAt?: number; singleChoice?: boolean }
+  | { action: "poll-edit"; pollId: number; options: number[]; closesAt: number; singleChoice: boolean }
+  | { action: "poll-cancel"; pollId: number }
+  | { action: "poll-submit"; pollId: number; options: number[] }
   | { action: "vote"; pollId: number; anilistId: number }
   | { action: "poll-close"; pollId: number };
 
@@ -114,10 +315,45 @@ const inList = (listId: number, anilistId: number) =>
 
 function queueAppend(listId: number, anilistId: number) {
   const max = db.prepare<[number], { m: number | null }>("SELECT MAX(queue_pos) m FROM shared_list_items WHERE list_id = ?").get(listId)?.m ?? 0;
-  db.prepare("UPDATE shared_list_items SET queue_pos = ?, planning_state = 'accepted' WHERE list_id = ? AND anilist_id = ? AND queue_pos IS NULL").run(max + 1, listId, anilistId);
+  db.prepare("UPDATE shared_list_items SET queue_pos = ?, planning_state = 'accepted', group_dropped = 0 WHERE list_id = ? AND anilist_id = ? AND queue_pos IS NULL").run(max + 1, listId, anilistId);
+}
+export async function addQueueTitles(userId: number, listId: number, selection: unknown, overview = false): Promise<GroupPlan> {
+  requireGroupCapability(listId, userId, "queue");
+  if (!Array.isArray(selection) || !selection.length || selection.some(id => !Number.isSafeInteger(id) || id <= 0))
+    throw new ApiError(400, "Выберите тайтлы для очереди");
+  const ids = [...new Set<number>(selection)];
+  for (const id of ids) if (!getMedia(id)) await ensureMedia(id);
+  db.transaction(() => {
+    db.prepare("UPDATE shared_lists SET name = name WHERE id = ?").run(listId);
+    requireGroupCapability(listId, userId, "queue");
+    const insert = db.prepare("INSERT INTO shared_list_items (list_id, anilist_id, added_by, added_at, planning_state) VALUES (?, ?, ?, ?, 'accepted') ON CONFLICT DO NOTHING");
+    for (const id of ids) {
+      insert.run(listId, id, userId, now());
+      queueAppend(listId, id);
+    }
+  })();
+  return groupPlan(userId, listId, overview);
 }
 
-export function groupAction(user: { id: number; name: string }, listId: number, a: GroupAction): GroupPlan {
+function pollDeadline(value: number) {
+  if (!Number.isSafeInteger(value) || value <= now() || !Number.isFinite(new Date(value * 1000).getTime())) throw new ApiError(400, "Выберите будущую дату завершения");
+  return value;
+}
+function optionsForPoll(listId: number, input: number[]) {
+  const options = [...new Set(Array.isArray(input) ? input.filter(Number.isSafeInteger) : [])].filter(id => inList(listId, id));
+  if (options.length < 2) throw new ApiError(400, "Нужно хотя бы два тайтла");
+  return options;
+}
+function writePollOptions(id: number, options: number[]) {
+  options.forEach((value, index) => db.prepare("INSERT INTO group_poll_options (poll_id, anilist_id, ord) VALUES (?, ?, ?)").run(id, value, index));
+}
+function activePoll(listId: number, pollId: number) {
+  const poll = db.prepare<[number, number], PollRow>("SELECT * FROM group_polls WHERE id = ? AND list_id = ?").get(pollId, listId);
+  if (!poll || poll.closed_at !== null || poll.closes_at <= now()) throw new ApiError(400, "Голосование закончилось");
+  return poll;
+}
+
+export function groupAction(user: { id: number; name: string }, listId: number, a: GroupAction, overview = false): GroupPlan {
   requireMember(listId, user.id);
   if (!a || typeof a !== "object") throw new ApiError(400, "Неверное действие");
   db.transaction(() => {
@@ -221,7 +457,9 @@ export function groupAction(user: { id: number; name: string }, listId: number, 
           .run(listId, first.anilistId, first.episodes[0], first.episodes.length, a.startsAt, user.id, now(), JSON.stringify(plan)).lastInsertRowid);
         db.prepare("INSERT INTO group_rsvp (session_id, user_id, answer) VALUES (?, ?, 'yes')").run(id, user.id);
       }
-      for (const b of blocks) queueAppend(listId, b.anilistId);
+      for (const b of blocks) {
+        db.prepare("UPDATE shared_list_items SET planning_state = 'accepted', group_dropped = 0 WHERE list_id = ? AND anilist_id = ?").run(listId, b.anilistId);
+      }
       tell(listId, user.id, { title: old ? "План сеанса изменён" : "Назначен сеанс", body: blocks.map(b => titleOf(b.anilistId)).join(" · "), actorId: user.id });
       break;
     }
@@ -241,21 +479,65 @@ export function groupAction(user: { id: number; name: string }, listId: number, 
         ON CONFLICT (session_id, user_id) DO UPDATE SET answer = excluded.answer`).run(a.sessionId, user.id, a.answer);
       break;
     }
+    case "title-accept":
+    case "title-drop":
+    case "title-restore": {
+      requireGroupCapability(listId, user.id, "queue");
+      if (!inList(listId, a.anilistId)) throw new ApiError(404, "Тайтла нет в комнате");
+      if (a.action === "title-drop") db.prepare("UPDATE shared_list_items SET group_dropped = 1, queue_pos = NULL WHERE list_id = ? AND anilist_id = ?").run(listId, a.anilistId);
+      else db.prepare("UPDATE shared_list_items SET group_dropped = 0, planning_state = 'accepted' WHERE list_id = ? AND anilist_id = ?").run(listId, a.anilistId);
+      break;
+    }
     case "poll-create": {
       if (!owner) throw new ApiError(403, "Голосование запускает организатор группы");
       if (db.prepare<[number], { x: number }>("SELECT 1 x FROM group_polls WHERE list_id = ? AND closed_at IS NULL").get(listId)) throw new ApiError(400, "Одно голосование уже идёт");
-      const options = [...new Set((Array.isArray(a.options) ? a.options : []).map(Number))].filter((id) => inList(listId, id));
-      if (options.length < 2) throw new ApiError(400, "Нужно хотя бы два тайтла");
-      const hours = Math.min(24 * 7, Math.max(1, Number(a.hours) || 24));
-      const id = Number(db.prepare("INSERT INTO group_polls (list_id, created_by, created_at, closes_at) VALUES (?, ?, ?, ?)").run(listId, user.id, now(), now() + hours * 3600).lastInsertRowid);
-      options.forEach((o, k) => db.prepare("INSERT INTO group_poll_options (poll_id, anilist_id, ord) VALUES (?, ?, ?)").run(id, o, k));
+      const options = optionsForPoll(listId, a.options);
+      const closesAt = a.closesAt === undefined ? now() + Math.round(Math.min(168, Math.max(1, Number(a.hours) || 24)) * 3600) : pollDeadline(a.closesAt);
+      const id = Number(db.prepare("INSERT INTO group_polls (list_id, created_by, created_at, closes_at, single_choice, ballot_submit) VALUES (?, ?, ?, ?, ?, ?)").run(listId, user.id, now(), closesAt, a.singleChoice ? 1 : 0, a.closesAt === undefined ? 0 : 1).lastInsertRowid);
+      writePollOptions(id, options);
       tell(listId, user.id, { title: "Что смотрим дальше? Голосование", body: `Голосование, ${options.length} ${plural(options.length, "тайтл", "тайтла", "тайтлов")}`, actorId: user.id });
+      break;
+    }
+    case "poll-edit":
+    case "poll-cancel": {
+      if (!owner) throw new ApiError(403, "Голосованием управляет организатор");
+      const p = activePoll(listId, a.pollId);
+      if (a.action === "poll-cancel") {
+        db.prepare("UPDATE group_polls SET closed_at = ?, cancelled = 1 WHERE id = ?").run(now(), p.id);
+      } else {
+        const deadline = pollDeadline(a.closesAt);
+        const hasBallots = db.prepare("SELECT 1 FROM group_poll_votes WHERE poll_id = ? LIMIT 1").get(p.id);
+        if (!hasBallots) {
+          const options = optionsForPoll(listId, a.options);
+          db.prepare("DELETE FROM group_poll_options WHERE poll_id = ?").run(p.id);
+          writePollOptions(p.id, options);
+          db.prepare("UPDATE group_polls SET single_choice = ? WHERE id = ?").run(a.singleChoice ? 1 : 0, p.id);
+        } else {
+          const order = pollView(p).options.map(o => o.anilistId);
+          if (Boolean(p.single_choice) !== a.singleChoice || !Array.isArray(a.options) || order.length !== a.options.length || order.some((id,i) => id !== a.options[i]))
+            throw new ApiError(409, "Уже есть голоса. Можно изменить только срок завершения");
+        }
+        db.prepare("UPDATE group_polls SET closes_at = ? WHERE id = ?").run(deadline, p.id);
+      }
+      break;
+    }
+    case "poll-submit": {
+      requireGroupCapability(listId, user.id, "vote");
+      const p = activePoll(listId, a.pollId);
+      if (db.prepare("SELECT 1 FROM group_poll_votes WHERE poll_id = ? AND user_id = ? LIMIT 1").get(p.id, user.id))
+        throw new ApiError(409, "Ваш голос уже принят");
+      const selected = [...new Set(Array.isArray(a.options) ? a.options : [])];
+      const options = new Set(pollView(p).options.map(o => o.anilistId));
+      if (!selected.length || (p.single_choice && selected.length !== 1) || selected.some(id => !options.has(id)))
+        throw new ApiError(400, "Проверьте выбранные варианты");
+      for (const id of selected) db.prepare("INSERT INTO group_poll_votes (poll_id, user_id, anilist_id) VALUES (?, ?, ?)").run(p.id, user.id, id);
       break;
     }
     case "vote": {
       requireGroupCapability(listId, user.id, "vote");
       const p = db.prepare<[number, number], PollRow>("SELECT * FROM group_polls WHERE id = ? AND list_id = ?").get(a.pollId, listId);
-      if (!p || p.closed_at) throw new ApiError(400, "Голосование закончилось");
+      if (!p || p.closed_at || p.closes_at <= now()) throw new ApiError(400, "Голосование закончилось");
+      if (p.ballot_submit || p.single_choice) throw new ApiError(400, "Подтвердите выбранные варианты одним голосом");
       const had = db.prepare("DELETE FROM group_poll_votes WHERE poll_id = ? AND user_id = ? AND anilist_id = ?").run(p.id, user.id, a.anilistId).changes;
       if (!had && db.prepare<[number, number], { x: number }>("SELECT 1 x FROM group_poll_options WHERE poll_id = ? AND anilist_id = ?").get(p.id, a.anilistId))
         db.prepare("INSERT INTO group_poll_votes (poll_id, user_id, anilist_id) VALUES (?, ?, ?)").run(p.id, user.id, a.anilistId);
@@ -274,7 +556,7 @@ export function groupAction(user: { id: number; name: string }, listId: number, 
     default: throw new ApiError(400, "Неизвестное действие");
   }
   })();
-  return groupPlan(user.id, listId);
+  return groupPlan(user.id, listId, overview);
 }
 
 /** Итог голосования: победитель — в очередь, участникам — уведомление. */
@@ -304,7 +586,7 @@ function applyGroupVoice(s: SessionRow, users: number[]) {
 /** За час до сеанса: серии «Стрима» — в подготовку (буфер и озвучка группы); каких нет совсем — сказать назначившему. */
 async function prepareSession(s: SessionRow) {
   const users = goingTo(s);
-  for (const block of sessionView(s).plan!.blocks) {
+  for (const block of sessionPlan(s).blocks) {
   const current = { ...s, anilist_id: block.anilistId };
   applyGroupVoice(current, users);
   const items = await episodeItems(block.anilistId);
@@ -326,7 +608,13 @@ async function prepareSession(s: SessionRow) {
 /** Раз в минуту: голосования по сроку, сеансы (подготовка, напоминание, комната, завершение). */
 export async function groupTick() {
   const t = now();
-  for (const p of db.prepare<[number], { id: number }>("SELECT id FROM group_polls WHERE closed_at IS NULL AND closes_at <= ?").all(t)) closePoll(p.id);
+  for (const p of db.prepare<[number], { id: number; list_id: number }>("SELECT id,list_id FROM group_polls WHERE closed_at IS NULL AND closes_at <= ?").all(t)) {
+    db.transaction(() => {
+      db.prepare("UPDATE shared_lists SET name = name WHERE id = ?").run(p.list_id);
+      const current = db.prepare<[number], PollRow>("SELECT * FROM group_polls WHERE id = ?").get(p.id);
+      if (current && !current.closed_at && current.closes_at <= now()) closePoll(p.id);
+    })();
+  }
   for (const s of db.prepare<[], SessionRow>("SELECT * FROM group_sessions WHERE status IN ('planned', 'live')").all()) {
     if (s.status === "live") {
       const begun = db.prepare<[number], { actual_started_at: number | null }>("SELECT actual_started_at FROM group_sessions WHERE id=?").get(s.id)?.actual_started_at;
@@ -356,7 +644,7 @@ export async function groupTick() {
         if (!fresh || fresh.status !== "planned" || fresh.revision !== s.revision) return;
         if (db.prepare<[number], { id: number }>("SELECT id FROM group_sessions WHERE list_id = ? AND status = 'live'").get(s.list_id)) return;
         if (s.plan_json) {
-          const first = sessionView(s).plan!.blocks[0];
+          const first = sessionPlan(s).blocks[0];
           const media = getMedia(first.anilistId);
           if (!media || !episodeAvailability(media, first.episodes[0], t).selectable) return;
         }

@@ -15,7 +15,7 @@ const thumb =
   "[&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-indigo-400";
 
 const input =
-  "h-8 w-20 rounded-md border border-gray-600 bg-gray-800 px-2 text-center text-sm tabular-nums text-gray-200 focus:border-indigo-500 focus:outline-none";
+  "form-field h-8 w-20 rounded-md px-2 text-center text-sm tabular-nums text-gray-200";
 
 export function YearRange({ from, to, onChange }: { from: number; to: number; onChange: (from: number, to: number) => void }) {
   const max = maxYear();

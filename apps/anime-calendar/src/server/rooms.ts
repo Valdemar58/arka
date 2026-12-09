@@ -177,6 +177,13 @@ export function roomView(userId: number, id: string): RoomView {
   return view(r, userId);
 }
 
+export function groupRoomAttendees(id: string, groupId: number): number[] {
+  const room = roomRow(id);
+  if (!room || room.group_id !== groupId || !isActive(room)) return [];
+  const { presence } = liveOf(id);
+  return memberRows(id).filter(member => member.status === "joined" && presence.get(member.user_id)?.online).map(member => member.user_id);
+}
+
 /** Short-request fallback when a browser/network cannot retain an SSE stream. */
 export function roomPoll(userId: number, id: string) {
   const { r, m } = mine(userId, id, ["joined", "invited", "left"]);

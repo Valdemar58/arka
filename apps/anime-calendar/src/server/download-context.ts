@@ -4,6 +4,27 @@ import { getMedia, getRow } from "./lists";
 import { latestCycle, cycleEpisodes } from "./watch-history";
 import { displayTitle } from "@/lib/schedule";
 import { groupEpisodes } from "./meeting-history";
+import type { MediaLite } from "@/lib/types";
+
+/** Downloads displays title metadata without room watch history. */
+export function downloadLibraryContext(titles: number[]) {
+  const media = new Map<number, MediaLite>();
+  for (let i = 0; i < titles.length; i += 250) {
+    const batch = titles.slice(i, i + 250);
+    const columns = batch.map(() => "?").join(",");
+    for (const row of db.prepare<number[], {anilist_id: number; json: string}>(
+      `SELECT anilist_id, json FROM media WHERE anilist_id IN (${columns})`,
+    ).all(...batch)) media.set(row.anilist_id, JSON.parse(row.json) as MediaLite);
+  }
+  return Object.fromEntries(titles.map(id => {
+    const title = media.get(id);
+    return [id, {
+      name: title ? displayTitle(title.title) : `Тайтл ${id}`,
+      cover: title?.coverImage.large ?? null,
+      episodes: title?.episodes ?? null,
+    }];
+  }));
+}
 
 export function downloadContext(user:number, titles:number[]) {
   return Object.fromEntries(titles.map(id=>{

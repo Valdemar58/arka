@@ -1,5 +1,5 @@
 import "server-only";
-import { getCached } from "../cache";
+import { getCachedSnapshots } from "../cache";
 import { db } from "../db";
 import { booksForAnime, type AnimeBook } from "./anilist-books";
 
@@ -22,8 +22,9 @@ export function booksFromMyAnime(userId: number, kind: "manga" | "novel"): (Anim
   const reading = new Set(db.prepare<[number], { book_id: number }>("SELECT book_id FROM read_entries WHERE user_id = ? AND deleted = 0").all(userId).map((r) => r.book_id));
   const out = new Map<number, AnimeBook & { anime: number }>();
   const missing: number[] = [];
+  const snapshots = getCachedSnapshots<AnimeBook[]>(anime.map(({ anilist_id }) => `book-meta:anime:${anilist_id}`));
   for (const { anilist_id: id } of anime) {
-    const books = getCached<AnimeBook[]>(`book-meta:anime:${id}`, true);
+    const books = snapshots.get(`book-meta:anime:${id}`);
     if (!books) { missing.push(id); continue; }
     for (const b of books) {
       if (b.relationType !== "SOURCE" && b.relationType !== "ADAPTATION") continue;

@@ -18,5 +18,5 @@ export const GET = authed(async (req) => {
     status: STATUSES.includes(status) ? status : undefined,
     sort: SORTS.includes(sort) ? sort : undefined,
     filters: parseFilters(p),
-  }));
+  }, p.get("stage") === "first"));
 });

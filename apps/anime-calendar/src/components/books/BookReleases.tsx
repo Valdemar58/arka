@@ -19,6 +19,7 @@ type Data = { items: Item[]; books: Record<number, BookLite & { status: string }
 
 const bookName = (b: BookLite) => b.title.ru || b.title.romaji || b.title.english || String(b.id);
 const LANG_CHIP: Record<string, string> = { ru: "tone-positive", orig: "tone-neutral", ai: "tone-special" };
+const releaseRow = "flex gap-3 rounded-xl bg-gray-800/40 p-3 ring-1 ring-gray-700";
 
 function dayLabel(ts: number): string {
   const d = new Date(ts * 1000);
@@ -31,9 +32,8 @@ function dayLabel(ts: number): string {
 
 export function BookReleases() {
   const kind = useBookKind();
-  const { data, error, isLoading } = useQuery({ queryKey: ["book-releases"], queryFn: () => api<Data>("/api/books/releases"), staleTime: 300_000 });
-  if (error) return <ErrorBox error={error} />;
-  const items = (data?.items ?? []).filter((i) => (data!.books[i.bookId]?.kind === "novel") === (kind === "novel"));
+  const { data, error, isLoading } = useQuery({ queryKey: ["book-releases", kind], queryFn: ({ signal }) => api<Data>(`/api/books/releases?kind=${kind}`, { signal }), staleTime: 300_000 });
+  const items = data?.items ?? [];
   // День → книга → главы
   const days = new Map<string, Map<number, Item[]>>();
   for (const it of items) {
@@ -48,7 +48,7 @@ export function BookReleases() {
         <h1 className="text-2xl font-bold">Выход глав <span className="text-lg font-normal text-gray-500">{kind === "novel" ? "ранобэ" : "манга"}</span></h1>
         <p className="text-sm text-gray-400">Новые главы книг из моего списка за последние полтора месяца — у всех провайдеров и на всех языках.</p>
       </div>
-      {isLoading ? <Skel className="h-60 w-full" /> : !days.size ? (
+      {isLoading ? <ReleasesLoading /> : error && !data ? <ErrorBox error={error} /> : !days.size ? (
         <EmptyState title="Новых глав нет">Здесь появятся главы книг из списков «Читаю», «В планах» и «Отложено», как только они выйдут у провайдеров.</EmptyState>
       ) : [...days].map(([day, books]) => (
         <section key={day} className="space-y-2">
@@ -62,10 +62,25 @@ export function BookReleases() {
   );
 }
 
+function ReleasesLoading() {
+  return <div aria-busy="true" className="space-y-6">
+    {[2, 1].map((rows) => <section key={rows} className="space-y-2">
+      <Skel className="h-5 w-24" />
+      {Array.from({ length: rows }, (_, i) => <div key={i} className={releaseRow}>
+        <Skel className="h-20 w-14 shrink-0 rounded-lg" />
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex h-6 items-center"><Skel className="h-3.5 w-3/5 max-w-56" /></div>
+          <div className="flex gap-1.5"><Skel className="h-7 w-20" /><Skel className="h-7 w-20" /></div>
+        </div>
+      </div>)}
+    </section>)}
+  </div>;
+}
+
 function BookDay({ book, chapters }: { book: BookLite & { status: string }; chapters: Item[] }) {
   const list = [...chapters].sort((a, b) => (a.vol ?? 0) - (b.vol ?? 0) || parseFloat(a.numText) - parseFloat(b.numText));
   return (
-    <div className="flex gap-3 rounded-xl bg-gray-800/40 p-3 ring-1 ring-gray-700">
+    <div className={releaseRow}>
       <Link href={`/manga/${book.id}`} className="relative h-20 w-14 shrink-0 overflow-hidden rounded-lg bg-gray-800">
         {book.coverImage.large && <Img src={book.coverImage.large} size="thumb" className="absolute inset-0 h-full w-full object-cover" />}
       </Link>
@@ -78,7 +93,7 @@ function BookDay({ book, chapters }: { book: BookLite & { status: string }; chap
           {list.map((c) => {
             const t = c.langs.find((l) => l.lang === "ru") ?? c.langs[0];
             return (
-              <Link key={c.key} href={readHref(book.id, c.edition, { key: c.key.split("|")[1] }, t)}
+              <Link key={c.key} href={readHref(book.id, c.edition, { key: c.key.split("|")[1] }, t, book.kind)}
                 title={c.langs.map((l) => `${l.team ?? providerName(l.provider)} (${l.lang})`).join("\n")}
                 className={cx("flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm ring-1", c.unread ? "bg-gray-800 ring-gray-600" : "text-gray-500 ring-gray-800")}>
                 {c.vol ? `т. ${c.vol} ` : ""}гл. {c.numText}

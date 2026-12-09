@@ -10,7 +10,7 @@ import { narouNovel, syosetu } from "./providers/syosetu";
 import { suwayomi } from "./providers/suwayomi";
 import type { Content, Hit, Provider } from "./providers/types";
 import { ordered, providerConfig } from "./provider-config";
-import { aiChapter, aiRows } from "./ai-chapters";
+import { aiChapter, aiRows, aiRowsForBooks } from "./ai-chapters";
 import { rememberSource, sourceOf, sourceState, sourceStates } from "./source-state";
 import { parseAiCref } from "@/lib/book-translate";
 import { muFind, muSeries } from "./trackers";
@@ -98,6 +98,7 @@ async function refreshChapters(l: LinkRow): Promise<void> {
 }
 
 type ChRow = { provider: string; ref: string; cref: string; edition: Edition; lang: string; team: string | null; vol: number | null; num: number | null; num_text: string; title: string | null; date: number | null };
+const chapterRow = ({ num_text, ...row }: ChRow): ChapterRow => ({ ...row, numText: num_text });
 
 /** Главы всех привязанных книг (как ChapterRow). */
 export function chapterRows(bookId: number): ChapterRow[] {
@@ -110,8 +111,40 @@ export function chapterRows(bookId: number): ChapterRow[] {
     `SELECT * FROM book_chapters WHERE ${links.map(() => "(provider = ? AND ref = ?)").join(" OR ")}`).all(...links.flatMap((l) => [l.provider, l.ref]));
   const rank = (r: ChRow) => r.provider === "suwayomi" ? cfg.suwayomi.sources.indexOf(sourceOf(r.provider, r.ref) ?? "") : 0;
   rows.sort((a, b) => rank(a) - rank(b));
-  return [...rows.map((r) => ({ provider: r.provider, ref: r.ref, cref: r.cref, edition: r.edition, lang: r.lang, team: r.team, vol: r.vol, num: r.num, numText: r.num_text, title: r.title, date: r.date })),
-    ...aiRows(bookId)];
+  return [...rows.map(chapterRow), ...aiRows(bookId)];
+}
+
+/** Read the calendar window without retrieving complete provider tables of contents. */
+export function recentChapterRows(ids: number[], since: number): Map<number, ChapterRow[]> {
+  const grouped = new Map<number, ChapterRow[]>();
+  const cfg = providerConfig();
+  const sourceRanks = new Map<string, number>();
+  const rank = ({ provider, ref }: ChRow) => {
+    if (provider !== "suwayomi") return 0;
+    const cached = sourceRanks.get(ref);
+    if (cached !== undefined) return cached;
+    const source = sourceOf(provider, ref);
+    const value = source ? cfg.suwayomi.sources.indexOf(source) : -1;
+    sourceRanks.set(ref, source && value < 0 ? Infinity : value);
+    return sourceRanks.get(ref)!;
+  };
+  const add = (bookId: number, chapter: ChapterRow) => {
+    const chapters = grouped.get(bookId);
+    if (chapters) chapters.push(chapter);
+    else grouped.set(bookId, [chapter]);
+  };
+  for (let offset = 0; offset < ids.length; offset += 400) {
+    const batch = ids.slice(offset, offset + 400);
+    const rows = db.prepare<number[], ChRow & { book_id: number }>(
+      `SELECT l.book_id, c.* FROM book_links l JOIN book_chapters c ON c.provider = l.provider AND c.ref = l.ref
+       WHERE l.book_id IN (${batch.map(() => "?").join(",")}) AND l.how != 'hidden' AND l.ref != '' AND c.date >= ?
+       ORDER BY l.book_id, c.provider, c.ref, c.cref`).all(...batch, since);
+    rows.filter((r) => !cfg.disabled.includes(r.provider) && rank(r) !== Infinity)
+      .sort((a, b) => rank(a) - rank(b))
+      .forEach(({ book_id, ...row }) => add(book_id, chapterRow(row)));
+    for (const { bookId, chapter } of aiRowsForBooks(batch, since)) add(bookId, chapter);
+  }
+  return grouped;
 }
 
 // Обновления книги в фоне: одна на книгу за раз
@@ -218,7 +251,9 @@ export async function providerSearch(bookId: number, provider: string, query?: s
 }
 
 /** Глава для ридера: сохранённая или с провайдера (только из привязанных книг). Текст и страницы — без срока. */
-export async function chapterContent(bookId: number, provider: string, cref: string, refresh = false): Promise<Content> {
+export async function chapterContent(bookId: number, provider: string, cref: string, refresh?: boolean): Promise<Content>;
+export async function chapterContent(bookId: number, provider: string, cref: string, refresh: false, cachedOnly: true): Promise<Content | null>;
+export async function chapterContent(bookId: number, provider: string, cref: string, refresh = false, cachedOnly = false): Promise<Content | null> {
   if (provider === "ai") {
     const { edition, key } = parseAiCref(cref);
     const k = aiChapter(bookId, edition as Edition, key);
@@ -232,6 +267,7 @@ export async function chapterContent(bookId: number, provider: string, cref: str
   if (!ch) throw new Error("Этой главы нет у книги");
   const saved = db.prepare<[string, string, string], { kind: string; body: string }>("SELECT kind, body FROM chapter_body WHERE provider = ? AND ref = ? AND cref = ?").get(provider, ch.ref, cref);
   if (saved && !refresh) return { kind: saved.kind, ...JSON.parse(saved.body) } as Content;
+  if (cachedOnly) return null;
   const p = providerById(provider)!;
   const c = await p.content(ch.ref, cref);
   if (c.kind !== "external") {

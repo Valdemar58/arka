@@ -16,9 +16,20 @@ export function aiChapter(bookId: number, edition: Edition, key: string) {
 
 /** Главы ИИ в оглавлении — как строки провайдера «ai». */
 export function aiRows(bookId: number): ChapterRow[] {
-  return db.prepare<[number], { edition: Edition; chapter_key: string; vol: number | null; num: number | null; num_text: string; title: string | null; model: string | null; created_at: number }>(
-    "SELECT * FROM book_ai WHERE book_id = ?").all(bookId).map((r) => ({
-    provider: "ai", ref: "", cref: aiCref(r.edition, r.chapter_key), edition: r.edition, lang: "ai", team: r.model,
-    vol: r.vol, num: r.num, numText: r.num_text, title: r.title, date: r.created_at,
-  }));
+  return aiRowsForBooks([bookId]).map(({ chapter }) => chapter);
+}
+
+export function aiRowsForBooks(ids: number[], since?: number): { bookId: number; chapter: ChapterRow }[] {
+  if (!ids.length) return [];
+  type Row = { book_id: number; edition: Edition; chapter_key: string; vol: number | null; num: number | null; num_text: string; title: string | null; model: string | null; created_at: number };
+  const date = since === undefined ? [] : [since];
+  return db.prepare<number[], Row>(
+    `SELECT * FROM book_ai WHERE book_id IN (${ids.map(() => "?").join(",")})${date.length ? " AND created_at >= ?" : ""}`)
+    .all(...ids, ...date).map((r) => ({
+      bookId: r.book_id,
+      chapter: {
+        provider: "ai", ref: "", cref: aiCref(r.edition, r.chapter_key), edition: r.edition, lang: "ai", team: r.model,
+        vol: r.vol, num: r.num, numText: r.num_text, title: r.title, date: r.created_at,
+      },
+    }));
 }

@@ -15,12 +15,12 @@ export function AgendaView({ days, byDay, today, loading }: { days: GridDay[]; b
         const items = [...byDay.get(d.key)!].sort((a, b) => a.airing.airingAt - b.airing.airingAt);
         return (
           <section key={d.key}>
-            <header className={cx("sticky top-16 z-10 -mx-4 mb-3 flex flex-wrap items-baseline gap-x-3 bg-gray-900/90 px-4 py-2 backdrop-blur lg:-mx-8 lg:px-8",
+            <header className={cx("sticky top-[calc(6.5rem+env(safe-area-inset-top))] z-10 md:top-16 mb-3 flex flex-wrap items-baseline gap-x-3 bg-gray-900/90 py-2 backdrop-blur",
               d.key === today && "text-indigo-300")}>
               <h2 className="text-lg font-bold first-letter:uppercase">{dayTitle(d.key, today)}</h2>
               <span className="text-sm text-gray-500">{dayStats(items)}</span>
             </header>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,26rem),1fr))] gap-3">
               {items.map((item) => (
                 <div key={`${item.media.id}-${item.airing.episode}`}
                   className={cx("rounded-xl bg-gray-800/50 p-3 ring-1", item.kind === "finale" ? "ring-purple-500/60" : "ring-gray-800")}>
@@ -42,7 +42,7 @@ function AgendaSkeleton() {
       {[0, 1].map((d) => (
         <section key={d}>
           <div className="mb-3 flex items-baseline gap-x-3 py-2"><Skel className="h-6 w-40" /><Skel className="h-4 w-24" /></div>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,26rem),1fr))] gap-3">
             {[0, 1, 2].map((i) => (
               <div key={i} className="flex gap-4 rounded-xl bg-gray-800/50 p-3 ring-1 ring-gray-800">
                 <Skel className="aspect-2/3 w-24 shrink-0 rounded-lg sm:w-28" />

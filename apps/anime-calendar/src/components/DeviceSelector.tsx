@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, ChevronDownIcon, ComputerDesktopIcon } from "@heroicons/react/24/outline";
 import { api } from "@/lib/client";
 import { desktopBridge, useCurrentDesktop } from "./CurrentDesktopDevice";
-import { cx } from "./ui";
+import { cx, Skel } from "./ui";
 
 export type DownloadDevice = { id: string; label: string; online: boolean; platform: string; revoked: number };
 const devicesKey = ["desktop-devices"];
@@ -50,9 +50,9 @@ function DeviceIcon({ online }: { online: boolean }) {
   </span>;
 }
 
-type Props = { sidebar?: boolean; labelClass?: string; inline?: boolean; onOpenChange?: (open: boolean) => void; onManageDevices?: () => void; busy?: boolean };
+type Props = { sidebar?: boolean; labelClass?: string; inline?: boolean; onOpenChange?: (open: boolean) => void; onManageDevices?: () => void; busy?: boolean; loading?: boolean };
 
-export function DeviceSelector({ sidebar, labelClass, inline, onOpenChange, onManageDevices, busy }: Props) {
+export function DeviceSelector({ sidebar, labelClass, inline, onOpenChange, onManageDevices, busy, loading }: Props) {
   const selection = useDeviceSelection();
   const qc = useQueryClient();
   const anchor = useRef<HTMLButtonElement>(null);
@@ -146,11 +146,13 @@ export function DeviceSelector({ sidebar, labelClass, inline, onOpenChange, onMa
   </div> : null;
 
   return <>
-    <button ref={anchor} type="button" disabled={busy} onClick={() => show(!open)}
-      aria-controls={open ? id : undefined} aria-expanded={open} aria-label={status ? `${name} · ${status}. Выбрать устройство` : name} title={status ? `${name} · ${status}` : name}
+    <button ref={anchor} type="button" disabled={busy || loading} onClick={() => show(!open)}
+      aria-controls={open ? id : undefined} aria-expanded={open} aria-label={loading ? "Загружаем устройства" : status ? `${name} · ${status}. Выбрать устройство` : name} title={loading ? undefined : status ? `${name} · ${status}` : name}
       className={cx("flex h-11 min-w-0 items-center gap-2 overflow-hidden rounded-lg border border-gray-700 bg-gray-800/50 px-2.5 text-left hover:bg-gray-800 focus-visible:outline-2 focus-visible:outline-accent-300 disabled:opacity-50", sidebar ? "w-full shrink-0" : "w-[200px] max-w-full")}>
       <DeviceIcon online={selected?.online === true || (!selected && binding?.active === true && binding.online === true)}/>
-      <span className={cx("min-w-0 flex-1",labelClass)}><span className="block truncate text-sm font-medium">{name}</span>{status && <span className="block truncate text-xs text-gray-400">{status}</span>}</span>
+      <span className={cx("min-w-0 flex-1",labelClass)}>{loading ? <>
+        <span className="flex h-5 items-center"><Skel className="h-3 w-24"/></span><span className="flex h-4 items-center"><Skel className="h-2.5 w-12"/></span>
+      </> : <><span className="block truncate text-sm font-medium">{name}</span>{status && <span className="block truncate text-xs text-gray-400">{status}</span>}</>}</span>
       <ChevronDownIcon className={cx("size-3.5 shrink-0 text-gray-400",labelClass)} aria-hidden="true"/>
     </button>
     {content && (inline ? content : createPortal(content, document.body))}

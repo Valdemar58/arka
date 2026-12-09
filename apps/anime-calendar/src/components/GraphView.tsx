@@ -1,6 +1,6 @@
 "use client";
 import { ArrowPathIcon, MagnifyingGlassIcon, XMarkIcon } from "@heroicons/react/24/outline";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Graph from "graphology";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -10,7 +10,8 @@ import { api } from "@/lib/client";
 import { FA2_SETTINGS, layoutWeight } from "@/lib/graph-layout";
 import { GENRE_LABELS, LIST_LABELS } from "@/lib/labels";
 import type { GraphNode, GraphResponse } from "@/server/reco/graph";
-import { Button, cx, ErrorBox, Spinner } from "./ui";
+import { Button, cx, EmptyState, Skel } from "./ui";
+import { SectionLoadError } from "./SectionLoadError";
 import { imgSrc } from "@/lib/img";
 
 const EDGE_COLORS = { relation: "#9ca3af", community: "#4b5563", similar: "#3730a3" } as const;
@@ -51,7 +52,7 @@ const drawHover: NodeHoverDrawingFunction = (ctx, data, settings) => {
 
 export function GraphView() {
   const qc = useQueryClient();
-  const { data, error, isLoading, isFetching } = useQuery({
+  const { data, error, isLoading, isFetching, refetch } = useQuery({
     queryKey: ["graph"],
     queryFn: () => api<GraphResponse>("/api/graph"),
     staleTime: 30 * 60_000,
@@ -64,13 +65,15 @@ export function GraphView() {
   const [onlyMine, setOnlyMine] = useState(false);
   const [query, setQuery] = useState("");
   const [ready, setReady] = useState(0);
+  const [renderError, setRenderError] = useState(false);
 
   const byId = useMemo(() => new Map((data?.nodes ?? []).map((n) => [String(n.id), n])), [data]);
   const clusterColor = useMemo(() => new Map((data?.clusters ?? []).map((c) => [c.id, c.color])), [data]);
 
   // Граф и рендерер создаются один раз на набор данных
   useEffect(() => {
-    if (!data || !container.current) return;
+    if (!data?.nodes.length || !container.current) return;
+    setRenderError(false);
     let disposed = false;
     const g = new Graph({ type: "undirected" });
     const clusterOf = new Map(data.nodes.map((n) => [String(n.id), n.cluster]));
@@ -110,6 +113,7 @@ export function GraphView() {
           defaultDrawNodeHover: drawHover,
           zIndex: true,
         });
+        sigmaRef.current = renderer;
         layout = new FA2Layout(g, {
           getEdgeWeight: "layoutWeight",
           settings: { ...FA2_SETTINGS(fa2.inferSettings(g)), slowDown: 6 },
@@ -148,11 +152,10 @@ export function GraphView() {
           if (!moved) setSelected(byId.get(node) ?? null);
         });
         renderer.on("clickStage", () => setSelected(null));
-        sigmaRef.current = renderer;
         setReady((n) => n + 1);
         shake(3000); // лёгкая встряска при открытии: граф «оживает»
       },
-    );
+    ).catch(() => { if (!disposed) setRenderError(true); });
     return () => {
       disposed = true;
       clearTimeout(settle);
@@ -201,36 +204,45 @@ export function GraphView() {
     setSelected(hit);
   };
 
-  const refresh = async () => {
-    qc.setQueryData(["graph"], await api<GraphResponse>("/api/graph?refresh=1"));
-  };
+  const refresh = useMutation({
+    mutationFn: () => api<GraphResponse>("/api/graph?refresh=1"),
+    onSuccess: (graph) => qc.setQueryData(["graph"], graph),
+  });
+  const panelClass = "absolute left-4 top-4 w-72 max-w-[calc(100%-2rem)] max-h-[calc(100%-2rem)] overflow-y-auto space-y-3 rounded-xl bg-gray-900/90 p-4 ring-1 ring-gray-700";
 
   return (
-    <div className="-mx-4 -mb-24 -mt-4 md:-mt-6 lg:-mx-8 lg:-mb-10">
+    <div className="page-canvas -mb-24 -mt-4 md:-mt-6 lg:-mb-10">
       <div className="relative h-[calc(100dvh-14rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] md:h-[calc(100dvh-4rem)] overflow-hidden bg-gray-950">
         {isLoading ? (
-          <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-gray-400">
-            <Spinner className="h-8 w-8" /> Строю граф: профили тайтлов, связи и кластеры…
+          <div className={panelClass} aria-busy="true">
+            <h1 className="text-lg font-bold">Граф аниме</h1>
+            <Skel className="h-8 w-full" /><Skel className="h-4 w-44" />
+            <div className="space-y-2">{[0, 1, 2, 3].map((i) => <Skel key={i} className="h-5 w-3/4" />)}</div>
           </div>
-        ) : error ? (
-          <div className="p-6"><ErrorBox error={error} /></div>
-        ) : (
-          <div ref={container} className="absolute inset-0" />
-        )}
+        ) : error && !data ? (
+          <div className="space-y-3 p-4 sm:p-6"><h1 className="text-lg font-bold">Граф аниме</h1><SectionLoadError title="Не удалось загрузить граф" error={error} retry={() => void refetch()} busy={isFetching} /></div>
+        ) : !data?.nodes.length ? (
+          <div className="space-y-3 p-4 sm:p-6"><h1 className="text-lg font-bold">Граф аниме</h1><EmptyState title="Пока недостаточно данных для графа">
+            <Button size="sm" onClick={() => refresh.mutate()} disabled={refresh.isPending}>Пересчитать</Button>
+          </EmptyState></div>
+        ) : <div ref={container} className="absolute inset-0" />}
+
+        {renderError && <p role="status" className="absolute inset-x-4 bottom-4 rounded-lg bg-gray-900 p-3 text-center text-sm text-gray-200">Не удалось отрисовать граф. Проверьте поддержку WebGL в браузере.</p>}
+        {(refresh.error || (error && data)) && <p role="status" className="absolute inset-x-4 bottom-4 rounded-lg bg-gray-900 p-3 text-center text-sm text-negative-300">Не удалось обновить граф. Попробуйте ещё раз.</p>}
 
         {/* Панель управления */}
-        {data && (
-          <div className="absolute left-4 top-4 w-72 max-w-[calc(100%-2rem)] max-h-[calc(100%-2rem)] overflow-y-auto space-y-3 rounded-xl bg-gray-900/90 p-4 shadow-xl ring-1 ring-gray-700 backdrop-blur">
+        {data && data.nodes.length > 0 && !renderError && (
+          <div className={panelClass}>
             <div className="flex items-center justify-between">
               <h1 className="text-lg font-bold">Граф аниме</h1>
-              <Button size="sm" variant="ghost" onClick={refresh} disabled={isFetching} title="Пересчитать">
-                <ArrowPathIcon className={cx("h-4 w-4", isFetching && "animate-spin")} />
+              <Button size="sm" variant="ghost" onClick={() => refresh.mutate()} disabled={refresh.isPending || isFetching} title="Пересчитать">
+                <ArrowPathIcon className={cx("h-4 w-4", (refresh.isPending || isFetching) && "motion-safe:animate-spin")} />
               </Button>
             </div>
             <form onSubmit={(e) => { e.preventDefault(); jump(); }} className="relative">
               <MagnifyingGlassIcon className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
               <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Найти тайтл"
-                className="w-full rounded-md border border-gray-700 bg-gray-800 py-1.5 pl-8 pr-2 text-sm focus:border-indigo-500 focus:outline-none" />
+                className="form-field w-full rounded-md py-1.5 pl-8 pr-2 text-sm" />
             </form>
             <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-300">
               <input type="checkbox" className="accent-indigo-500" checked={onlyMine} onChange={(e) => setOnlyMine(e.target.checked)} />

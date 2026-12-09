@@ -86,6 +86,24 @@ it("accepts storage and library from a new host while keeping old snapshots read
   expect(q.deviceDownloads(1,device)).toMatchObject({jobs:[],storage:null,library:[],capabilities:[]});
 });
 
+it("returns only the requested title with the download labels and device controls", () => {
+  const titles = [{id:42,name:"First",bytes:100},{id:43,name:"Second",bytes:50}];
+  const storage = {volumes:[{id:"D",targetId:"D",titles}]};
+  q.reportDownloads(device,[{id:"first",title:42},{id:"second",title:43}],{
+    storage,library:[{id:"file-first",title:42,ep:1},{id:"file-second",title:43,ep:1}],capabilities:["episode-delete-v1"],
+  });
+  q.enqueue(1,device,"pause",{job:"first"});
+  const scoped = q.deviceDownloads(1,device,42,true);
+  expect(scoped.jobs.map(job=>job.id)).toEqual(["first"]);
+  expect(scoped.library).toMatchObject([{id:"file-first"}]);
+  expect(scoped.storage.volumes[0].titles).toEqual(titles.slice(0,1));
+  expect(scoped.context).toEqual({42:{name:"Тайтл 42",cover:null,episodes:null}});
+  expect(scoped.capabilities).toEqual(["episode-delete-v1"]);
+  expect(scoped.commands).toMatchObject([{kind:"pause"}]);
+  expect(q.deviceDownloads(1,device).jobs).toHaveLength(2);
+  expect(() => q.deviceDownloads(2,device,42,true)).toThrow();
+});
+
 it("retains the actual addition date after command history is cleaned without dating old jobs today",()=>{
   const c=q.enqueue(1,device,"inspect",{});
   q.finishCommand(device,c.id,{job:"dated"});

@@ -11,6 +11,7 @@ import { characterGlossary } from "./characters";
 import { db, now } from "./db";
 import { ApiError } from "./route";
 import { withShikimori } from "./lists";
+import { taskDisabled } from "./llm";
 
 // Граф сюжета — персонажи (идея #79). Состав тайтла и персонажи AniList с русскими именами Shikimori; разбор серий
 // (plot-graph-build) дописывает сущности без AniList, имена, облики, группы, отношения и события — у каждой записи
@@ -357,9 +358,12 @@ export async function titleCast(userId: number, anilistId: number, at?: number):
   const cursor = viewerCursor(userId);
   cursor.set(anilistId, k);
   const d = await getDetails(anilistId);
-  const chars = await titleCharacters(anilistId, d.idMal);
-  seedCharacters(anilistId, chars);
   const title = db.prepare<[number], { group_word: string | null; power_system: number; up_to: number }>("SELECT group_word, power_system, up_to FROM plot_title WHERE anilist_id = ?").get(anilistId);
+  const chars = await titleCharacters(anilistId, d.idMal).catch((error: unknown) => {
+    if (!title) throw error;
+    return [];
+  });
+  seedCharacters(anilistId, chars);
   const byChar = new Map(chars.map((c) => [c.id, c]));
   if (!title) {
     // Разбора нет: главные и второй план AniList, без сюжета (на тайтле не в списке — только главные)
@@ -367,7 +371,7 @@ export async function titleCast(userId: number, anilistId: number, at?: number):
       id: 0, entities: [], href: `/characters/${c.id}`, anilistCharId: c.id, name: c.nameRu ?? c.name, native: c.native, role: c.role, image: c.image, lookLabel: null,
       description: null, goal: null, groups: [], aka: [], firstEp: null, voice: c.voice,
     }));
-    return { cursor: cursorInfo, built: false, upTo: 0, groupWord: null, powerSystem: false, members, groups: [], hidden: 0, stats: { relations: 0, events: 0, arcs: 0, places: 0, mapPlaces: 0 } };
+    return { cursor: cursorInfo, built: false, analysisDisabled: taskDisabled("plot_graph"), upTo: 0, groupWord: null, powerSystem: false, members, groups: [], hidden: 0, stats: { relations: 0, events: 0, arcs: 0, places: 0, mapPlaces: 0 } };
   }
   type App = { entity_id: number; role: CharacterRole | null; first_ep: number | null; kind: string; anilist_char_id: number | null; name: string; name_ru: string | null; name_ja: string | null };
   const apps = db.prepare<[number], App>(`
@@ -600,7 +604,7 @@ export async function titleEvents(userId: number, anilistId: number): Promise<Ti
     if (last && last.name === b.arc) last.events.push(b);
     else arcs.push({ name: b.arc, events: [b] });
   }
-  return { cursor: cursorInfo, arcs, hidden: all - events.length };
+  return { cursor: cursorInfo, arcs, hidden: all - events.length, ...(!all && { analysisDisabled: taskDisabled("plot_graph") }) };
 }
 
 /** Страница события. После курсора — только серия, в которой оно раскроется. */
@@ -642,6 +646,7 @@ export async function eventDetails(userId: number, anilistId: number, key: strin
 /** Персонажи состава на курсор и отношения между ними (склеенные — под главным именем, кончившиеся — с серией конца). */
 export async function relationMap(userId: number, anilistId: number): Promise<RelationMap> {
   const cast = await titleCast(userId, anilistId);
+  if (!cast.built) return { cursor: cast.cursor, groupWord: null, nodes: [], edges: [], analysisDisabled: cast.analysisDisabled };
   const k = cast.cursor.ep;
   const cursor = viewerCursor(userId);
   cursor.set(anilistId, k);

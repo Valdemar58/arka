@@ -13,7 +13,7 @@ import { Img } from "./Img";
 /** Карточка-постер как в Seerr: бейджи сверху, название при наведении. */
 export type CardCorner = { kind: "match" | "similarity"; value: number };
 
-export function TitleCard({ media, entry, footer, match, corner, hoverExtra }: {
+export function TitleCard({ media, entry, footer, match, corner, hoverExtra, coverPriority = false, listLink = false }: {
   media: MediaLite;
   entry?: ListEntry;
   footer?: React.ReactNode;
@@ -23,6 +23,8 @@ export function TitleCard({ media, entry, footer, match, corner, hoverExtra }: {
   corner?: CardCorner | null;
   /** Доп. секции всплывающей карточки (например, похожесть в «Похожем») */
   hoverExtra?: HoverExtra;
+  coverPriority?: boolean;
+  listLink?: boolean;
 }) {
   const hover = useHoverCard(media, hoverExtra);
   const next = media.nextAiringEpisode;
@@ -30,11 +32,12 @@ export function TitleCard({ media, entry, footer, match, corner, hoverExtra }: {
   return (
     <div className="group min-w-0">
       <Link {...hover}
+        data-list-title={listLink || undefined}
         href={`/anime/${media.id}`}
         className="relative block aspect-[2/3] overflow-hidden rounded-xl bg-gray-800 shadow-lg ring-1 ring-gray-700 transition duration-300 hover:scale-[1.03] hover:ring-gray-500"
         style={{ backgroundColor: media.coverImage.color ?? undefined }}
       >
-        {media.coverImage.large && <Img src={media.coverImage.large} size="card" className="absolute inset-0 h-full w-full object-cover" />}
+        {media.coverImage.large && <Img src={media.coverImage.large} size="card" priority={coverPriority} lazy={!coverPriority} className="absolute inset-0 h-full w-full object-cover" />}
         <div className="absolute inset-x-0 top-0 flex flex-wrap items-start justify-between gap-1 p-2">
           <span className="shrink-0 whitespace-nowrap rounded-full bg-gray-900/80 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-200 ring-1 ring-gray-600">
             {label(FORMAT_LABELS, media.format)}

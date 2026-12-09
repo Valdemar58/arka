@@ -26,7 +26,7 @@ export function Description({ media }: { media: AnimeDetails }) {
   const text = ai ? plot.synopsis! : media.description ? clean(media.description) : null;
   if (!text && !plot?.pending) return null;
   return (
-    <section>
+    <section className="title-description">
       <h2 className="mb-3 text-xl font-bold">Описание</h2>
       {text && <p className="whitespace-pre-line leading-relaxed text-gray-300"><NamedText text={text} anilistId={media.id} upTo={null} names={names} /></p>}
       {ai && (

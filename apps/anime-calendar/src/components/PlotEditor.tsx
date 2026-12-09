@@ -13,7 +13,7 @@ import { Badge, Button, cx, ErrorBox, Modal, Skel } from "./ui";
 // Правка персонажа в графе сюжета (IDEAS #81, этап 1 — админ): связь с AniList, «одно лицо» и разделение, имя
 // и описание с серии N, картинка. Правка — слой поверх графа: переживает пересборку, отменяется из журнала.
 
-const field = "h-9 rounded-lg border border-gray-600 bg-gray-900 px-2 text-sm focus:border-accent-500 focus:outline-none";
+const field = "form-field h-9 px-2 text-sm";
 
 /** Кнопка «Править» (только админ, только у персонажа из разбора серий). */
 export function PlotEditButton({ entityId, anilistId }: { entityId: number; anilistId: number }) {
@@ -179,7 +179,7 @@ function NotePart({ ed, onSave }: { ed: Editor; onSave: (description: string, go
         </details>
       )}
       <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} placeholder="Кто это — только то, что зритель знает к этой серии"
-        className="w-full rounded-lg border border-gray-600 bg-gray-900 p-2 text-sm focus:border-accent-500 focus:outline-none" />
+        className="form-field w-full p-2 text-sm" />
       <div className="flex flex-wrap items-center gap-2">
         <input value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="Цель (необязательно)" className={cx(field, "min-w-0 flex-1")} />
         <EpInput ed={ed} value={ep} onChange={setEp} />

@@ -4,12 +4,15 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAnime, useRelationMap } from "@/lib/client";
 import { graphLayout, REL_TONE, ringLayout, type Pos, type Ring } from "@/lib/relation-layout";
+import { zoomAt } from "@/lib/map-zoom";
 import { displayTitle } from "@/lib/schedule";
 import type { RelationMap } from "@/lib/types";
 import { Breadcrumbs, useRememberTitle } from "./Breadcrumbs";
 import { EpisodePicker } from "./Characters";
 import { Img } from "./Img";
-import { cx, ErrorBox, Segmented, Skel } from "./ui";
+import { cx, Segmented, Skel } from "./ui";
+import { PlotEmpty } from "./PlotEmpty";
+import { SectionLoadError } from "./SectionLoadError";
 
 // Карта персонажей: два режима одной сцены — «Граф» (все связи, группы островами) и «Круги» (окружение одного
 // персонажа). Узлы не перерисовываются: при смене режима или центра они переезжают на новые места.
@@ -55,25 +58,25 @@ function useAnimated(target: Map<number, Pos & { ring?: Ring }>) {
 
 export function RelationMapView({ id }: { id: number }) {
   const { data: anime } = useAnime(id);
-  const { data, error, isLoading } = useRelationMap(id);
+  const { data, error, isLoading, refetch, isFetching } = useRelationMap(id);
   useRememberTitle(id);
-  if (error) return <ErrorBox error={error} />;
   return (
-    <div className="mx-auto max-w-7xl space-y-4 p-4 sm:p-6">
+    <div className="page-showcase @container/plot space-y-4">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="mr-auto">
+        <div className="mr-auto min-w-0">
           <Breadcrumbs items={[{ label: anime ? displayTitle(anime.title) : "Тайтл", href: `/anime/${id}` }, { label: "Карта персонажей" }]} />
           <h1 className="mt-1 text-2xl font-bold">Карта персонажей</h1>
         </div>
-        {data ? <EpisodePicker anilistId={id} cursor={data.cursor} /> : <Skel className="h-9 w-44 rounded-full" />}
+        {data ? <EpisodePicker anilistId={id} cursor={data.cursor} /> : isLoading && <Skel className="h-9 w-44 rounded-full" />}
       </div>
       {isLoading && (
-        <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
+        <div className="grid gap-4 @min-[58rem]/plot:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="space-y-2"><Skel className="h-9 w-48 rounded-lg" /><Skel className="mx-auto aspect-square max-h-[78vh] w-full rounded-2xl" /></div>
           <Skel className="h-64 w-full rounded-2xl" />
         </div>
       )}
-      {data && (data.nodes.length ? <Scene data={data} /> : <p className="text-gray-400">На эту серию персонажей пока нет.</p>)}
+      {error && <SectionLoadError title="Не удалось загрузить связи персонажей" error={error} retry={() => void refetch()} busy={isFetching} />}
+      {data && (data.nodes.length ? <Scene data={data} /> : <PlotEmpty title="На эту серию связей пока нет" disabled={data.analysisDisabled} />)}
     </div>
   );
 }
@@ -113,7 +116,7 @@ function Scene({ data }: { data: RelationMap }) {
       const mx = (e.clientX - r.left) / r.width, my = (e.clientY - r.top) / r.height;
       setView((v) => {
         const k = Math.min(4, Math.max(0.5, v.k * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
-        return { k, x: mx - ((mx - v.x) * k) / v.k, y: my - ((my - v.y) * k) / v.k };
+        return zoomAt(v, k, mx, my);
       });
     };
     el.addEventListener("wheel", onWheel, { passive: false });
@@ -129,19 +132,19 @@ function Scene({ data }: { data: RelationMap }) {
   const selEdges = sel ? data.edges.filter((e) => touches(e, sel.id)) : [];
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
+    <div className="grid gap-4 @min-[58rem]/plot:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <Segmented value={mode} onChange={(m) => { setMode(m); if (m === "rings" && selected !== null) setFocus(selected); }} options={[["graph", "Граф"], ["rings", "Круги"]]} />
           {mode === "rings" && <span className="text-sm text-gray-400">В центре — {byId.get(focus)?.name}. Нажмите на персонажа, чтобы поставить его в центр.</span>}
           <div className="ml-auto flex gap-1">
-            <button aria-label="Крупнее" onClick={() => setView((v) => ({ ...v, k: Math.min(4, v.k * 1.25) }))} className="rounded-lg bg-gray-800 p-2 ring-1 ring-gray-700 hover:bg-gray-700"><PlusIcon className="h-4 w-4" /></button>
-            <button aria-label="Мельче" onClick={() => setView((v) => ({ ...v, k: Math.max(0.5, v.k / 1.25) }))} className="rounded-lg bg-gray-800 p-2 ring-1 ring-gray-700 hover:bg-gray-700"><MinusIcon className="h-4 w-4" /></button>
+            <button aria-label="Крупнее" onClick={() => setView((v) => zoomAt(v, Math.min(4, v.k * 1.25)))} className="rounded-lg bg-gray-800 p-2 ring-1 ring-gray-700 hover:bg-gray-700"><PlusIcon className="h-4 w-4" /></button>
+            <button aria-label="Мельче" onClick={() => setView((v) => zoomAt(v, Math.max(0.5, v.k / 1.25)))} className="rounded-lg bg-gray-800 p-2 ring-1 ring-gray-700 hover:bg-gray-700"><MinusIcon className="h-4 w-4" /></button>
             <button aria-label="Весь граф" onClick={() => setView({ k: 1, x: 0, y: 0 })} className="rounded-lg bg-gray-800 p-2 ring-1 ring-gray-700 hover:bg-gray-700"><ArrowsPointingInIcon className="h-4 w-4" /></button>
           </div>
         </div>
-        <div ref={box}
-          className="relative mx-auto aspect-square max-h-[78vh] w-full cursor-grab touch-none overflow-hidden rounded-2xl bg-gray-950 ring-1 ring-gray-800 active:cursor-grabbing"
+        <div
+          ref={box} className={cx("relative mx-auto aspect-square max-h-[78vh] w-full cursor-grab touch-none overflow-hidden rounded-2xl bg-gray-950 ring-1 ring-gray-800 active:cursor-grabbing", mode === "rings" && "max-w-[78vh]")}
           onPointerDown={(e) => { drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false }; }}
           onPointerMove={(e) => {
             const d = drag.current;
@@ -154,7 +157,7 @@ function Scene({ data }: { data: RelationMap }) {
           onPointerUp={() => setTimeout(() => { drag.current = null; }, 0)}
           onPointerLeave={() => { drag.current = null; }}>
           <div className="absolute inset-0 origin-top-left" style={{ transform: `translate(${view.x * 100}%, ${view.y * 100}%) scale(${view.k})` }}>
-            <svg viewBox="0 0 1000 1000" className="absolute inset-0 h-full w-full" aria-hidden>
+            <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden>
               {mode === "rings" && RING_R.slice(1).map((r, i) => (
                 <g key={r}>
                   <circle cx="500" cy="500" r={r * 1000} fill="none" className="stroke-gray-800" strokeWidth="1.5" strokeDasharray={i === 0 ? undefined : "4 6"} />

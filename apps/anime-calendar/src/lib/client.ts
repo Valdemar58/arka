@@ -1,43 +1,71 @@
 "use client";
 // Клиентские запросы к API и хуки React Query.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { BookLite, BookPage, BookProgress, BookRelation, ChapterContentView } from "./books";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import type { Me } from "@/app/api/me/route";
 import type { AnimeDetails, CharacterDetails, EventDetails, FranchiseView, NameRefs, PlaceDetails, PlotMap, PlotViewMode, TitlePlaces, RelationMap, TitleCast, TitleEvents, AnimeImages, MatchInfo, PlotInfo, SimilarItem, CalendarResponse, ListEntryWithMedia, ListStatus, MediaLite, SeerrStatus, Notice, NoticeCounts, FriendOpinion, FriendPick, Person, SharedListDetail, SharedListSummary, TogetherState, Profile, TaskInfo, VoicesState } from "./types";
 import { applyProgress } from "./entry-rules";
 import type { EpisodeStatus, TorrentCache } from "./playback";
 import { reportStale } from "./stale-data";
+import type { GroupPlan } from "./groups";
+import type { RoomView } from "./room";
+import type { DeviceDownloadData } from "./download-types";
 
-export async function api<T>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
-  const { json, ...rest } = init ?? {};
+export class ClientApiError extends Error {
+  constructor(message: string, readonly status: number, readonly code?: string, readonly source?: string) {
+    super(message);
+  }
+}
+
+export async function api<T>(path: string, init?: RequestInit & { json?: unknown; speculative?: boolean }): Promise<T> {
+  const { json, speculative, ...rest } = init ?? {};
   const res = await fetch(path, {
     ...rest,
     headers: json !== undefined ? { "Content-Type": "application/json" } : undefined,
     body: json !== undefined ? JSON.stringify(json) : rest.body,
   });
-  if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/api/auth")) {
+  if (!speculative && res.status === 401 && typeof window !== "undefined" && !path.startsWith("/api/auth")) {
     window.location.href = "/login";
   }
   // Данные из сохранённого (источник недоступен) — для плашки в шапке
-  reportStale(res.headers.get("X-Data-Stale"));
+  if (!speculative) reportStale(res.headers.get("X-Data-Stale"));
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? `HTTP ${res.status}`);
+  if (!res.ok) throw new ClientApiError(data?.error ?? `HTTP ${res.status}`, res.status, data?.code, data?.source);
   return data as T;
 }
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/api/me"), staleTime: 60_000 });
 
-export const useCalendar = (from: number, to: number) =>
+export const useCalendar = (from: number, to: number, enabled = true) =>
   useQuery({
     queryKey: ["calendar", from, to],
-    queryFn: () => api<CalendarResponse>(`/api/calendar?from=${from}&to=${to}`),
+    queryFn: ({ signal }) => api<CalendarResponse>(`/api/calendar?from=${from}&to=${to}`, { signal }),
+    enabled,
     staleTime: 10 * 60_000,
     placeholderData: (prev) => prev,
   });
 
-export const useAnime = (id: number) =>
-  useQuery({ queryKey: ["anime", id], queryFn: () => api<AnimeDetails>(`/api/anime/${id}`), staleTime: 10 * 60_000, enabled: id > 0 });
+const ANIME_FRESH_MS = 10 * 60_000;
+export const animeOptions = (id: number, speculative = false) => queryOptions({
+  queryKey: ["anime", id], queryFn: () => api<AnimeDetails>(`/api/anime/${id}`, { speculative }), staleTime: ANIME_FRESH_MS, enabled: id > 0,
+});
+export const animeFirstOptions = (id: number, speculative = false) => queryOptions({
+  queryKey: ["anime-first", id], queryFn: () => api<AnimeDetails>(`/api/anime/${id}?stage=first`, { speculative }), staleTime: ANIME_FRESH_MS,
+});
+export const useAnime = (id: number) => useQuery(animeOptions(id));
+
+export function useArchiveOpenedAnime(id: number | undefined) {
+  const client = useQueryClient();
+  useEffect(() => {
+    if (!id) return;
+    // The title and the player can share one opening within the lifetime of the title cache.
+    void client.fetchQuery({
+      queryKey: ["archive-opened", id], staleTime: ANIME_FRESH_MS, retry: false,
+      queryFn: () => api<{ ok: boolean }>(`/api/anime/${id}`, { method: "POST", speculative: true }),
+    }).catch(() => {});
+  }, [client, id]);
+}
 
 export const useMatch = (id: number, enabled = true) =>
   useQuery({ queryKey: ["match", id], queryFn: () => api<MatchInfo>(`/api/anime/${id}/match`), staleTime: 10 * 60_000, enabled });
@@ -54,8 +82,8 @@ export const useCharacter = (param: string) =>
   useQuery({ queryKey: ["character", param], queryFn: () => api<CharacterDetails>(`/api/characters/${param}`), staleTime: 600_000, enabled: Boolean(param) });
 
 /** Персонажи тайтла на серию курсора; at — «показать спойлер» (весь сезон) */
-export const useTitleCast = (id: number, at?: "all") =>
-  useQuery({ queryKey: ["cast", id, at ?? "cursor"], queryFn: () => api<TitleCast>(`/api/anime/${id}/cast${at ? `?at=${at}` : ""}`), staleTime: 600_000, enabled: id > 0 });
+export const useTitleCast = (id: number, at?: "all", enabled = true) =>
+  useQuery({ queryKey: ["cast", id, at ?? "cursor"], queryFn: () => api<TitleCast>(`/api/anime/${id}/cast${at ? `?at=${at}` : ""}`), staleTime: 600_000, enabled: id > 0 && enabled });
 
 /** Франшиза тайтла; пока архив догружает страницы связанных тайтлов — переспрашиваем */
 export const useFranchise = (id: number) =>
@@ -104,11 +132,11 @@ export const useRelationMap = (id: number) =>
 export const useNameRefs = (id: number, upTo: number | null) =>
   useQuery({ queryKey: ["names", id, upTo], queryFn: () => api<NameRefs>(`/api/anime/${id}/names${upTo !== null ? `?upTo=${upTo}` : ""}`), staleTime: 600_000, enabled: id > 0 });
 
-export const useSimilar = (id: number) =>
-  useQuery({ queryKey: ["similar", id], queryFn: () => api<SimilarItem[]>(`/api/anime/${id}/similar`), staleTime: 30 * 60_000 });
+export const useSimilar = (id: number, enabled = true) =>
+  useQuery({ queryKey: ["similar", id], queryFn: () => api<SimilarItem[]>(`/api/anime/${id}/similar`), staleTime: 30 * 60_000, enabled });
 
-export const useAnimeImages = (id: number) =>
-  useQuery({ queryKey: ["anime-images", id], queryFn: () => api<AnimeImages>(`/api/anime/${id}/images`), staleTime: 30 * 60_000, enabled: id > 0 });
+export const useAnimeImages = (id: number, enabled = true) =>
+  useQuery({ queryKey: ["anime-images", id], queryFn: () => api<AnimeImages>(`/api/anime/${id}/images`), staleTime: 30 * 60_000, enabled: id > 0 && enabled });
 
 export const useGenres = () =>
   useQuery({ queryKey: ["genres"], queryFn: () => api<string[]>("/api/genres"), staleTime: Infinity });
@@ -117,12 +145,15 @@ export const useSeerr = (id: number, enabled = true) =>
   useQuery({ queryKey: ["seerr", id], queryFn: () => api<SeerrStatus>(`/api/seerr/${id}`), enabled, staleTime: 60_000 });
 
 /** Готовность серий к просмотру, кэш раздач и мои позиции в сериях. */
+export const episodeStatusOptions = (id: number, speculative = false) => queryOptions({
+  queryKey: ["episode-status", id],
+  queryFn: () => api<{ episodes: EpisodeStatus[]; aired: number | null; caches: TorrentCache[]; positions: { ep: number; pos: number; dur: number | null }[] }>(`/api/anime/${id}/episodes`, { speculative }),
+  staleTime: 15_000,
+});
 export const useEpisodeStatus = (id: number, enabled = true) =>
   useQuery({
-    queryKey: ["episode-status", id],
-    queryFn: () => api<{ episodes: EpisodeStatus[]; aired: number | null; caches: TorrentCache[]; positions: { ep: number; pos: number; dur: number | null }[] }>(`/api/anime/${id}/episodes`),
+    ...episodeStatusOptions(id),
     enabled: enabled && id > 0,
-    staleTime: 15_000,
     // Готовится или качается — раз в 5 с; раздача активна (смотрят, кэш растёт) — раз в 15 с
     refetchInterval: (q) => (q.state.data?.episodes.some((e) => e.preparing || e.state === "downloading") ? 5000
       : q.state.data?.caches.some((c) => c.active) ? 15_000 : 60_000),
@@ -149,7 +180,10 @@ export const cancelAutoTask = (kind: string, key: string | number) =>
 /** Уведомления: опрос раз в 15 с (новые показывает тостом Notifications). */
 export const usePeople = (enabled = true) => useQuery({ queryKey: ["people"], queryFn: () => api<Person[]>("/api/friends"), staleTime: 30_000, enabled });
 export const useProfile = (id: number) =>
-  useQuery({ queryKey: ["profile", id], queryFn: () => api<Profile>(`/api/users/${id}`), staleTime: 30_000 });
+  useQuery({
+    queryKey: ["profile", id], queryFn: ({ signal }) => api<Profile>(`/api/users/${id}`, { signal }),
+    enabled: Number.isSafeInteger(id) && id > 0, staleTime: 30_000,
+  });
 export const useUserList = (id: number, enabled = true) =>
   useQuery({ queryKey: ["user-list", id], queryFn: () => api<ListEntryWithMedia[]>(`/api/users/${id}/list`), enabled, staleTime: 60_000 });
 
@@ -163,8 +197,25 @@ export const useTogether = (id: number) =>
   useQuery({ queryKey: ["together", id], queryFn: () => api<TogetherState>(`/api/anime/${id}/together`), enabled: id > 0, staleTime: 15_000 });
 export const useSharedLists = () =>
   useQuery({ queryKey: ["shared-lists"], queryFn: () => api<SharedListSummary[]>("/api/shared-lists"), staleTime: 30_000 });
-export const useSharedList = (id: number) =>
-  useQuery({ queryKey: ["shared-list", id], queryFn: () => api<SharedListDetail>(`/api/shared-lists/${id}`), staleTime: 15_000 });
+export const sharedListOptions = (id: number, scope: "summary" | "header" | false, speculative = false) => queryOptions({
+  queryKey: ["shared-list", id, scope], queryFn: () => api<SharedListDetail>(`/api/shared-lists/${id}${scope ? `?scope=${scope}` : ""}`, { speculative }), staleTime: 15_000,
+});
+export const useSharedList = (id: number, scope: "summary" | "header" | false = false, enabled = true) => useQuery({ ...sharedListOptions(id, scope), enabled });
+
+export const groupPlanPath = (id: number, overview: boolean) => `/api/shared-lists/${id}/group${overview ? "?scope=overview" : ""}`;
+export const groupPlanOptions = (id: number, overview: boolean, speculative = false) => queryOptions({
+  queryKey: ["group", id, overview], queryFn: () => api<GroupPlan>(groupPlanPath(id, overview), { speculative }), staleTime: 10_000,
+});
+export const watchRoomsOptions = (id: number, speculative = false) => queryOptions({
+  queryKey: ["rooms", id],
+  queryFn: () => api<{ room: RoomView | null; friends: { id: number; name: string }[]; groups: { id: number; name: string; members: { id: number; name: string }[] }[] }>(`/api/rooms?anilistId=${id}`, { speculative }),
+  staleTime: 5_000,
+});
+export const desktopDownloadOptions = (device: string | null | undefined, speculative = false, title?: number) => queryOptions({
+  queryKey: title ? ["desktop-downloads", device, title] : ["desktop-downloads", device],
+  queryFn: ({ signal }) => api<DeviceDownloadData>(`/api/desktop/downloads?device=${encodeURIComponent(device ?? "")}&view=library${title ? `&title=${title}` : ""}`, { speculative, signal }),
+  staleTime: 5_000, enabled: Boolean(device),
+});
 
 export type NoticesPage = { items: Notice[]; unread: NoticeCounts; hasMore: boolean };
 const noticesUrl = (group: string, limit: number, extra = "") => `/api/notifications?group=${group}&limit=${limit}${extra}`;
@@ -197,11 +248,14 @@ export function useNoticeActions() {
   };
 }
 
-export function useList() {
-  const query = useQuery({ queryKey: ["list"], queryFn: () => api<ListEntryWithMedia[]>("/api/list"), staleTime: 60_000 });
-  const byId = useMemo(() => new Map((query.data ?? []).map((e) => [e.anilistId, e])), [query.data]);
+export function useList(enabled = true) {
+  const query = useQuery({ queryKey: ["list"], queryFn: () => api<ListEntryWithMedia[]>("/api/list"), staleTime: 60_000, enabled });
+  const byId = useMemo(() => new Map((enabled ? query.data ?? [] : []).map((e) => [e.anilistId, e])), [enabled, query.data]);
   return { ...query, byId };
 }
+export const useListEntry = (id: number) => useQuery({
+  queryKey: ["list", "entry", id], queryFn: () => api<{entry: ListEntryWithMedia | null}>(`/api/list/${id}`), staleTime: 60_000,
+});
 
 export type EntryPatch = Partial<{
   status: ListStatus; waiting: boolean; episodes: number; score: number;
@@ -216,10 +270,11 @@ export function useListMutation() {
 
   const upsert = useMutation({
     mutationFn: ({ media, patch }: { media: MediaLite; patch: EntryPatch }) =>
-      api(`/api/list/${media.id}`, { method: "PUT", json: patch }),
+      api<{ok: true; entry: ListEntryWithMedia | null}>(`/api/list/${media.id}`, { method: "PUT", json: patch }),
     onMutate: async ({ media, patch }) => {
       await qc.cancelQueries({ queryKey: ["list"] });
       const prev = qc.getQueryData<ListEntryWithMedia[]>(["list"]);
+      if (!prev) return { prev };
       update((list) => {
         const existing = list.find((e) => e.anilistId === media.id);
         const base = {
@@ -254,7 +309,7 @@ export function useListMutation() {
     onMutate: async (id) => {
       await qc.cancelQueries({ queryKey: ["list"] });
       const prev = qc.getQueryData<ListEntryWithMedia[]>(["list"]);
-      update((list) => list.filter((e) => e.anilistId !== id));
+      if (prev) update((list) => list.filter((e) => e.anilistId !== id));
       return { prev };
     },
     onError: (_e, _v, ctx) => ctx?.prev && qc.setQueryData(["list"], ctx.prev),

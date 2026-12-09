@@ -11,7 +11,7 @@ type TokenInfo = {
   expiresAt: number;
 };
 const field =
-  "mt-1.5 min-h-11 w-full rounded-lg border border-gray-600 bg-gray-900 px-3 text-sm text-gray-100 outline-none focus-visible:border-accent-400 focus-visible:ring-2 focus-visible:ring-accent-400/30";
+  "form-field mt-1.5 min-h-11 w-full px-3 text-sm text-gray-100";
 export function LoginForm({
   mode = "login",
   next = null,
@@ -94,7 +94,7 @@ export function LoginForm({
   }
   return (
     <main className="flex min-h-dvh items-center justify-center bg-gray-900 px-4 py-10">
-      <div className="w-full max-w-md">
+      <div className="page-compact">
         <Link
           href="/login"
           className="mb-8 inline-flex text-sm font-semibold text-accent-200 hover:text-white focus-visible:outline-2 focus-visible:outline-accent-300"

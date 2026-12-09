@@ -1,12 +1,13 @@
 import "server-only";
-import { LIST_STATUSES, type ListEntryWithMedia, type ListStatus, type MediaLite } from "@/lib/types";
+import { LIST_STATUSES, type ListEntryWithMedia, type ListPage, type ListStatus, type MediaLite } from "@/lib/types";
 import { mediaByIds } from "./anilist";
 import { db, now, stmt } from "./db";
 import { freshFor } from "@/lib/freshness";
 import { getCached } from "./cache";
-import { shikiInfo } from "./shikimori";
+import { shikiInfo, shikiInfoCached, type ShikiInfo } from "./shikimori";
 import { sourceDown } from "./sources";
 import { applyProgress, type EntryState } from "@/lib/entry-rules";
+import { mediaField, titleMatcher } from "./media-fields";
 
 export type EntryRow = {
   user_id: number;
@@ -42,13 +43,23 @@ export const parseTags = (raw: string | null | undefined): string[] => {
 export async function withShikimori<T extends MediaLite>(list: T[]): Promise<T[]> {
   // Русское название и оценку вышедшего давно тайтла проверяем раз в 90 дней, онгоинга — раз в сутки
   const ttl = new Map(list.filter((m) => m.idMal).map((m) => [m.idMal!, freshFor(m)]));
-  const info = await shikiInfo([...ttl.keys()], (id) => ttl.get(id) ?? 3 * 86400);
+  applyShikimori(list, await shikiInfo([...ttl.keys()], (id) => ttl.get(id) ?? 3 * 86400));
+  return list;
+}
+
+export function withCachedShikimori(list: MediaLite[]): boolean {
+  const ttl = new Map(list.filter((m) => m.idMal).map((m) => [m.idMal!, freshFor(m)]));
+  const { info, complete } = shikiInfoCached(ttl);
+  applyShikimori(list, info);
+  return complete;
+}
+
+function applyShikimori(list: MediaLite[], info: Map<number, ShikiInfo>) {
   for (const m of list) {
     const i = m.idMal ? info.get(m.idMal) : undefined;
     m.title.ru = i?.russian ?? m.title.ru;
     m.malScore = i?.score ?? m.malScore ?? null;
   }
-  return list;
 }
 
 const putMedia = stmt(
@@ -63,6 +74,16 @@ export function saveMedia(list: MediaLite[]): void {
 export function getMedia(anilistId: number): MediaLite | null {
   const row = db.prepare<[number], { json: string }>("SELECT json FROM media WHERE anilist_id = ?").get(anilistId);
   return row ? (JSON.parse(row.json) as MediaLite) : null;
+}
+
+export function getMediaBatch(ids: readonly number[]): MediaLite[] {
+  const media: MediaLite[] = [];
+  for (let start = 0; start < ids.length; start += 250) {
+    const batch = ids.slice(start, start + 250);
+    const rows = db.prepare<number[], {json: string}>(`SELECT json FROM media WHERE anilist_id IN (${batch.map(() => "?").join(",")})`).all(...batch);
+    media.push(...rows.map(row => JSON.parse(row.json) as MediaLite));
+  }
+  return media;
 }
 
 /** Карточка из сохранённой страницы тайтла: без описания, тегов, расписания и связей. */
@@ -105,7 +126,11 @@ export function listWithMedia(userId: number): ListEntryWithMedia[] {
       `SELECT e.*, m.json FROM list_entries e LEFT JOIN media m ON m.anilist_id = e.anilist_id
        WHERE e.user_id = ? AND e.deleted = 0 ORDER BY e.updated_at DESC`)
     .all(userId);
-  return rows.map((r) => ({
+  return rows.map(listEntry);
+}
+
+function listEntry(r: EntryRow & { json: string | null }): ListEntryWithMedia {
+  return {
     anilistId: r.anilist_id,
     malId: r.mal_id,
     status: r.status,
@@ -120,7 +145,45 @@ export function listWithMedia(userId: number): ListEntryWithMedia[] {
     airedMark: r.aired_mark,
     private: Boolean(r.private),
     media: r.json ? (JSON.parse(r.json) as MediaLite) : null,
-  }));
+  };
+}
+export function listEntryWithMedia(row: EntryRow, media: MediaLite | null) {
+  return { ...listEntry({ ...row, json: null }), media };
+}
+
+const listKey = "CASE WHEN waiting != 0 THEN 'waiting' ELSE status END";
+const PAGE_SIZE = 30;
+
+export function listCounts(user: number) {
+  return Object.fromEntries(db.prepare<[number], {tab: string; count: number}>(
+    `SELECT ${listKey} AS tab, COUNT(*) AS count FROM list_entries WHERE user_id = ? AND deleted = 0 GROUP BY 1`,
+  ).all(user).map(row => [row.tab, Number(row.count)]));
+}
+
+export function listPage(user: number, tab: ListStatus | "waiting", query: string, offset: number): ListPage<ListEntryWithMedia> {
+  const base = `FROM list_entries e LEFT JOIN media m ON m.anilist_id = e.anilist_id
+    WHERE e.user_id = ? AND e.deleted = 0 AND (${listKey}) = ?`;
+  const airing = tab === "watching" || tab === "waiting"
+    ? `CASE WHEN ${mediaField("nextAiringEpisode.airingAt")} IS NULL THEN 1 ELSE 0 END,
+      CAST(${mediaField("nextAiringEpisode.airingAt")} AS BIGINT),`
+    : "";
+  const order = `ORDER BY ${airing} e.updated_at DESC, e.anilist_id DESC`;
+  let rows: (EntryRow & { json: string | null })[];
+  if (query) {
+    const matches = titleMatcher(query);
+    const ids = db.prepare<[number, string], { anilist_id: number; title: string | null }>(
+      `SELECT e.anilist_id, ${mediaField("title")} AS title ${base} ${order}`,
+    ).all(user, tab).filter(row => matches(row.title)).slice(offset, offset + PAGE_SIZE + 1).map(row => row.anilist_id);
+    const byId = new Map((ids.length ? db.prepare<[number, string, ...number[]], EntryRow & {json: string | null}>(
+      `SELECT e.*, m.json ${base} AND e.anilist_id IN (${ids.map(() => "?").join(",")})`,
+    ).all(user, tab, ...ids) : []).map(row => [row.anilist_id, row]));
+    rows = ids.flatMap(id => byId.get(id) ?? []);
+  } else {
+    rows = db.prepare<[number, string, number, number], EntryRow & {json: string | null}>(
+      `SELECT e.*, m.json ${base} ${order} LIMIT ? OFFSET ?`,
+    ).all(user, tab, PAGE_SIZE + 1, offset);
+  }
+  return { items: rows.slice(0, PAGE_SIZE).map(listEntry), next: rows.length > PAGE_SIZE ? offset + PAGE_SIZE : null };
 }
 
 export type EntryPatch = Partial<{
@@ -206,15 +269,15 @@ export function deleteEntry(userId: number, anilistId: number): void {
 }
 
 /** Обновить снимки тайтлов из списков (счётчик серий, следующая серия...). */
-export async function refreshListMedia(): Promise<void> {
-  if (sourceDown("anilist")) return;
+export async function refreshListMedia(ids?: number[]): Promise<void> {
+  if (ids?.length === 0 || sourceDown("anilist")) return;
   // Срок снимка — по живости тайтла: онгоинг — 6 ч (серии), вышедший давно — 90 дней
   const t = now();
   const stale = db
-    .prepare<[], { anilist_id: number; json: string | null; updated_at: number | null }>(
+    .prepare<number[], { anilist_id: number; json: string | null; updated_at: number | null }>(
       `SELECT DISTINCT e.anilist_id, m.json, m.updated_at FROM list_entries e LEFT JOIN media m ON m.anilist_id = e.anilist_id
-       WHERE e.deleted = 0`)
-    .all()
+       WHERE e.deleted = 0 ${ids ? `AND e.anilist_id IN (${ids.map(() => "?").join(",")})` : ""}`)
+    .all(...ids ?? [])
     .filter((r) => {
       if (!r.json || r.updated_at === null || !r.json.includes('"finaleAt"') || !r.json.includes('"malScore"')) return true;
       return r.updated_at + freshFor(JSON.parse(r.json) as MediaLite, "airing", t) < t;

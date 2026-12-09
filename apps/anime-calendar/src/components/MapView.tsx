@@ -1,6 +1,6 @@
 "use client";
 import { AdjustmentsHorizontalIcon, ArrowPathIcon, MagnifyingGlassIcon, XMarkIcon } from "@heroicons/react/24/outline";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Graph from "graphology";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -13,7 +13,8 @@ import { FORMAT_LABELS, GENRE_LABELS, LIST_LABELS, label } from "@/lib/labels";
 import type { ListEntry, ListStatus } from "@/lib/types";
 import { ListControl } from "./ListControl";
 import { MatchBadge } from "./MatchBadge";
-import { Button, cx, ErrorBox, Skel, Spinner } from "./ui";
+import { Button, cx, Skel, Spinner } from "./ui";
+import { SectionLoadError } from "./SectionLoadError";
 
 // Карта тайтлов (как MAL Map): раскладка готова заранее — открывается сразу, без тряски.
 // Острова — сообщества похожих тайтлов; мои тайтлы — кольцо цвета статуса; подписи появляются при приближении.
@@ -97,7 +98,7 @@ const drawHover: NodeHoverDrawingFunction = (ctx, data, settings) => {
 export function MapView() {
   const qc = useQueryClient();
   const { data: me } = useMe();
-  const { data, error, isLoading } = useQuery({ queryKey: ["map"], queryFn: () => api<MapResponse>("/api/map"), staleTime: 60 * 60_000 });
+  const { data, error, isLoading, refetch, isFetching } = useQuery({ queryKey: ["map"], queryFn: () => api<MapResponse>("/api/map"), staleTime: 60 * 60_000 });
   const building = data?.status.state === "building";
   const { data: live } = useQuery({
     queryKey: ["map-status"], queryFn: () => api<AtlasStatus>("/api/map/status"),
@@ -664,7 +665,10 @@ export function MapView() {
       </div>
     </Shell>
   );
-  if (error) return <Shell><div className="p-6"><ErrorBox error={error} /></div></Shell>;
+  if (error && !data) return <Shell><div className="space-y-3 p-4 sm:p-6">
+    <h1 className="text-lg font-bold">Карта аниме</h1>
+    <SectionLoadError title="Не удалось загрузить карту аниме" error={error} retry={() => void refetch()} busy={isFetching} />
+  </div></Shell>;
   const st = live ?? data!.status;
   if (!atlas) return <Shell><Progress status={st} admin={Boolean(me?.isAdmin)} /></Shell>;
 
@@ -702,7 +706,7 @@ export function MapView() {
               <MagnifyingGlassIcon className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-gray-500" />
               <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Найти на карте"
                 onKeyDown={(e) => { if (e.key === "Enter" && found[0]) pick(found[0]); }}
-                className="w-full rounded-md border border-gray-700 bg-gray-800 py-1.5 pl-8 pr-2 text-sm focus:border-accent-500 focus:outline-none" />
+                className="form-field w-full rounded-md py-1.5 pl-8 pr-2 text-sm" />
               {found.length > 0 && (
                 <div className="absolute inset-x-0 top-full z-10 mt-1 max-h-72 overflow-y-auto rounded-lg bg-gray-900 py-1 shadow-2xl ring-1 ring-gray-700">
                   {found.slice(0, 10).map((n) => (
@@ -728,16 +732,16 @@ export function MapView() {
             </Group>
             <div className="grid grid-cols-[1fr_auto] gap-2">
               <select value={filters.genre} onChange={(e) => setFilters((f) => ({ ...f, genre: e.target.value }))}
-                className="min-w-0 rounded-md border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm">
+                className="form-field min-w-0 rounded-md px-2 py-1.5 text-sm">
                 <option value="">Любой жанр</option>
                 {genres.map((g) => <option key={g} value={g}>{GENRE_LABELS[g] ?? g}</option>)}
               </select>
               <div className="flex items-center gap-1 text-sm">
                 <input value={filters.yearFrom} onChange={(e) => setFilters((f) => ({ ...f, yearFrom: e.target.value.replace(/\D/g, "").slice(0, 4) }))} placeholder="с"
-                  className="w-14 rounded-md border border-gray-700 bg-gray-800 px-2 py-1.5" inputMode="numeric" />
+                  className="form-field w-14 rounded-md px-2 py-1.5" inputMode="numeric" />
                 <span className="text-gray-500">–</span>
                 <input value={filters.yearTo} onChange={(e) => setFilters((f) => ({ ...f, yearTo: e.target.value.replace(/\D/g, "").slice(0, 4) }))} placeholder="по"
-                  className="w-14 rounded-md border border-gray-700 bg-gray-800 px-2 py-1.5" inputMode="numeric" />
+                  className="form-field w-14 rounded-md px-2 py-1.5" inputMode="numeric" />
               </div>
             </div>
             {matched && <p className="text-xs text-gray-400">Подходит: {matched.size.toLocaleString("ru-RU")}</p>}
@@ -800,7 +804,7 @@ function neighborsOf(g: Graph | null, key: string): string[] {
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="-mx-4 -mb-24 -mt-4 md:-mt-6 lg:-mx-8 lg:-mb-10">
+    <div className="page-canvas -mb-24 -mt-4 md:-mt-6 lg:-mb-10">
       <div className="relative h-[calc(100dvh-14rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] md:h-[calc(100dvh-4rem)] overflow-hidden" style={{ background: `radial-gradient(ellipse at center, #0b1220 0%, ${BG} 70%)` }}>{children}</div>
     </div>
   );
@@ -808,6 +812,13 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 function Progress({ status, admin }: { status: AtlasStatus; admin: boolean }) {
   const qc = useQueryClient();
+  const build = useMutation({
+    mutationFn: () => api<AtlasStatus>("/api/map", { method: "POST" }),
+    onSuccess: (next) => {
+      qc.setQueryData(["map-status"], next);
+      void qc.invalidateQueries({ queryKey: ["map"] });
+    },
+  });
   const pct = status.total ? Math.round((status.done / status.total) * 100) : null;
   return (
     <div className="flex h-full flex-col items-center justify-center gap-4 px-6 text-center">
@@ -821,10 +832,11 @@ function Progress({ status, admin }: { status: AtlasStatus; admin: boolean }) {
         </>
       ) : (
         <>
-          <p className="text-lg font-semibold">Карты ещё нет</p>
-          {status.error && <p className="text-sm text-negative-300">{status.error}</p>}
-          <p className="max-w-md text-sm text-gray-400">Она собирается сама в фоне в течение нескольких минут после запуска.</p>
-          {admin && <Button onClick={async () => { await api("/api/map", { method: "POST" }); void qc.invalidateQueries({ queryKey: ["map"] }); }}>Собрать сейчас</Button>}
+          <h1 className="text-lg font-semibold">{status.state === "error" ? "Не удалось собрать карту аниме" : "Карты аниме ещё нет"}</h1>
+          {(build.error || status.error) ? <p role="status" className="text-sm text-negative-300">{build.error?.message ?? status.error}</p> : (
+            <p className="max-w-md text-sm text-gray-400">Карта собирается в фоне после запуска сервера.</p>
+          )}
+          {admin && <Button disabled={build.isPending} onClick={() => build.mutate()}>{status.state === "error" ? "Повторить сборку" : "Собрать сейчас"}</Button>}
         </>
       )}
     </div>

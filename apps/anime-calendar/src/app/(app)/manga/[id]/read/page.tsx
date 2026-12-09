@@ -3,7 +3,8 @@ import { Reader, ReaderLoading } from "@/components/books/Reader";
 
 export const metadata = { title: "Чтение" };
 
-export default async function ReadPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ReadPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ kind?: string }> }) {
   const { id } = await params;
-  return <Suspense fallback={<ReaderLoading />}><Reader id={Number(id)} /></Suspense>;
+  const { kind } = await searchParams;
+  return <Suspense fallback={<ReaderLoading prose={kind === "novel"} />}><Reader id={Number(id)} /></Suspense>;
 }

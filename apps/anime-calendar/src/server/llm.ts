@@ -92,6 +92,11 @@ export async function taskRoute(task: LlmTask): Promise<Link[]> {
   return links;
 }
 
+/** An explicit switch, independent of temporary provider failures or quotas. */
+export function taskDisabled(task: LlmTask): boolean {
+  return !featureFlags().allowed(taskCategory(task)) || getLlmConfig().mode === "off";
+}
+
 export async function taskAvailable(task: LlmTask): Promise<boolean> {
   return (await taskRoute(task)).length > 0;
 }

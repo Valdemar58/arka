@@ -21,7 +21,7 @@ type State = {
 const LANG_CHIPS = ["ru", "en", "ja", "all"];
 const langName = (l: string) => (l === "all" ? "Все" : LANG_LABELS[l] ?? l);
 const row = "flex items-center gap-3 px-3 py-1.5";
-const input = "h-9 min-w-0 max-w-full basis-48 flex-1 rounded-lg border border-gray-600 bg-gray-800 px-3 text-sm focus:border-accent-500 focus:outline-none";
+const input = "form-field h-9 min-w-0 max-w-full basis-48 flex-1 px-3 text-sm";
 
 export function BridgesCard() {
   const qc = useQueryClient();

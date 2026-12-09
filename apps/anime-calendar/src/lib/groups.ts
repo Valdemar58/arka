@@ -21,6 +21,7 @@ export type GroupSession = {
   status: "planned" | "live" | "done" | "cancelled" | "missed" | "interrupted";
   result?: { results: { anilistId: number; episodes: number[] }[]; attendees: number[]; note: string; source: "online" | "organizer"; journal: { id: string; actor_id: number; created_at: number; payload: { results: { anilistId: number; episodes: number[] }[]; attendees: number[]; note: string } }[] };
   roomId: string | null;
+  liveAttendees?: number[];
   rsvp: { userId: number; answer: Rsvp }[];
 };
 
@@ -31,6 +32,9 @@ export type GroupPoll = {
   closesAt: number;
   closedAt: number | null;
   winner: number | null;
+  singleChoice?: boolean;
+  locked?: boolean;
+  cancelled?: boolean;
   /** Варианты — тайтлы группы; голоса — кто за (можно за несколько) */
   options: { anilistId: number; votes: number[] }[];
 };
@@ -55,10 +59,16 @@ export type GroupPlan = {
   control: number[];
   sessions: GroupSession[];
   poll: GroupPoll | null;
+  pollHistory?: GroupPoll[];
   queue: GroupQueueItem[];
+  media?: import("./types").MediaLite[];
   /** Могу ли я назначать сеансы и запускать голосование */
   canPlan: boolean;
 };
+
+export type MeetingFilter = "all" | "done" | "missed" | "cancelled" | "interrupted";
+export type ArchivedPoll = {id:number;closedAt:number;winner:number|null;cancelled:boolean};
+export type RoomArchivePage<T> = import("./types").ListPage<T> & {media:import("./types").MediaLite[]};
 
 /** За сколько до начала готовить серии, напоминать; сколько ждать начала, прежде чем считать сеанс пропущенным. */
 export const PREP_BEFORE = 60 * 60;

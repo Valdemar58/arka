@@ -1,9 +1,8 @@
 import { Suspense } from "react";
-import { SharedListsView } from "@/components/SharedListsView";
-import { Spinner } from "@/components/ui";
+import { SharedListsLoading, SharedListsView } from "@/components/SharedListsView";
 
 export const metadata = { title: "Группы" };
 
 export default function SharedListsPage() {
-  return <Suspense fallback={<Spinner />}><SharedListsView /></Suspense>;
+  return <Suspense fallback={<SharedListsLoading />}><SharedListsView /></Suspense>;
 }

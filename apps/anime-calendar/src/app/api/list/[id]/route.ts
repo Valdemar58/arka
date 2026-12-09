@@ -1,9 +1,15 @@
 import { after } from "next/server";
-import { deleteEntry, ensureMedia, getRow, logWatch, upsertEntry, validatePatch, type EntryPatch } from "@/server/lists";
+import { deleteEntry, ensureMedia, getMedia, getRow, listEntryWithMedia, logWatch, upsertEntry, validatePatch, type EntryPatch } from "@/server/lists";
 import { ApiError, authed, intParam, json } from "@/server/route";
 import { onProgress } from "@/server/together";
 import { achievementsOf } from "@/server/achievements";
 import { enqueue } from "@/server/archive";
+
+export const GET = authed<{ id: string }>(async (_req, user, { id }) => {
+  const anilistId = intParam(id, "id");
+  const row = getRow(user.id, anilistId);
+  return json({ entry: row && !row.deleted ? listEntryWithMedia(row, getMedia(anilistId)) : null });
+});
 
 export const PUT = authed<{ id: string }>(async (req, user, { id }) => {
   const anilistId = intParam(id, "id");
@@ -25,7 +31,7 @@ export const PUT = authed<{ id: string }>(async (req, user, { id }) => {
   // Смотрим вместе — серии засчитываются и друзьям; тайтл в общем списке — подсказка «отметить и для …?»
   if (patch.episodes !== undefined || patch.status === "completed")
     await onProgress(user, anilistId, before && !before.deleted ? before.episodes : 0, now?.episodes ?? 0, "manual");
-  return json({ ok: true });
+  return json({ ok: true, entry: now ? listEntryWithMedia(now, media) : null });
 });
 
 export const DELETE = authed<{ id: string }>(async (_req, user, { id }) => {

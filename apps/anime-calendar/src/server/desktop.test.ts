@@ -57,6 +57,22 @@ it("publishes only granted titles, strips paths and rechecks room membership", (
   expect(h.roomHosts(1, 2)).toEqual([]);
   expect(() => h.setGrant(h.deviceByToken(p.token), 1, 42, true)).toThrow();
 });
+it("summarizes only the planned, granted series and keeps device presence independent of files", () => {
+  const {p,d}=paired();
+  const prepared={preparedVersion:`sha256:${"b".repeat(64)}`,preparedBytes:100,duration:1200};
+  h.heartbeat(d,[file,{...file,id:"2234567890abcdef",...prepared},{...file,id:"3234567890abcdef",ep:2},
+    {...file,id:"4234567890abcdef",title:43,...prepared}]);
+  h.setGrant(h.deviceByToken(p.token),1,42,true);
+  const block={anilistId:42,episodes:[1,3],breakMinutes:0,durationMinutes:24,durationSource:"catalog" as const};
+  expect(h.roomHostSnapshot(1,2,[],false)).toMatchObject([{online:true,counts:{}}]);
+  const [summary]=h.roomHostSnapshot(1,2,[block],false);
+  expect(summary.counts).toEqual({42:{ready:1,downloaded:1}});
+  expect(summary).not.toHaveProperty("files");
+  const [detailed]=h.roomHostSnapshot(1,2,[block],true);
+  expect(detailed.files?.map(f=>[f.title,f.ep,f.preparedVersion])).toEqual([[42,1,"ready"]]);
+  expect(detailed.files?.every(f=>!("id" in f))).toBe(true);
+  expect(()=>h.roomHostSnapshot(1,3,[block],false)).toThrow();
+});
 it("revocation by another user does nothing; owner revocation invalidates credentials", () => {
   const { p } = paired();
   h.revokeDevice(p.id, 2);

@@ -1111,6 +1111,15 @@ CREATE TABLE IF NOT EXISTS desktop_room_sources (
   db.exec(
     "CREATE TABLE IF NOT EXISTS watch_sync_receipts (key TEXT PRIMARY KEY)",
   );
+  addCol("group_polls", "single_choice", "INTEGER NOT NULL DEFAULT 0");
+  addCol("group_polls", "ballot_submit", "INTEGER NOT NULL DEFAULT 0");
+  addCol("group_polls", "cancelled", "INTEGER NOT NULL DEFAULT 0");
+  addCol("shared_list_items", "group_dropped", "INTEGER NOT NULL DEFAULT 0");
+  db.exec(`CREATE TABLE IF NOT EXISTS shared_list_avatars (
+    list_id INTEGER PRIMARY KEY REFERENCES shared_lists(id) ON DELETE CASCADE,
+    image BLOB NOT NULL,
+    revision INTEGER NOT NULL
+  )`);
   migrateBooks(db);
   migrateLlmOutputs(db);
 }

@@ -1,4 +1,4 @@
-import { authed, ApiError, json } from "@/server/route";
+import { authed, ApiError, intParam, json } from "@/server/route";
 import { deviceDownloads, enqueue, ownedDevice } from "@/server/desktop-commands";
 import { desktopReleases, desktopTorrent } from "@/server/desktop-releases";
 import { setOwnedGrant } from "@/server/desktop";
@@ -6,7 +6,11 @@ import { getMedia } from "@/server/lists";
 import { mappingForAnilist } from "@/server/idmap";
 import { episodeAvailability } from "@/lib/session-plan";
 import { validTorrentSelection, torrentGroups, missingTorrentFolders, type TorrentVideo } from "@/lib/torrent-series";
-export const GET = authed(async (req, user) => json(deviceDownloads(user.id, new URL(req.url).searchParams.get("device") || "")));
+export const GET = authed(async (req, user) => {
+  const params = new URL(req.url).searchParams;
+  const title = params.get("title");
+  return json(deviceDownloads(user.id, params.get("device") || "", title === null ? undefined : intParam(title, "title"), params.get("view") === "library"));
+});
 export const POST = authed(async (req, user) => {
   if (!req.headers.get("origin") || new URL(req.headers.get("origin")!).host !== req.headers.get("host")) throw new ApiError(403, "Откройте приложение для выполнения действия");
   const text = await req.text();

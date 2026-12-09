@@ -10,6 +10,7 @@ import type { PeoplePage, Person } from "@/lib/types";
 import { Badge, Button, EmptyState, ErrorBox, Modal, Skel } from "./ui";
 import { useAlert, useConfirm } from "./Dialogs";
 import { InvitePanel } from "./InvitePanel";
+import { SectionLoadError } from "./SectionLoadError";
 import { AccountFeedback, AccountRequests, useAccountManagement } from "./AccountsView";
 import { PersonPreview, PersonIdentity } from "./PersonPreview";
 import { RoomInvitePreview } from "./RoomInvitePreview";
@@ -116,7 +117,7 @@ function GroupInvite({ person, onClose }: { person: Person; onClose: () => void 
   const [sent, setSent] = useState(false);
   const groups = lists?.filter(list => (list.canInvite ?? list.role === "owner") && !list.members.some(member => member.id === person.id)) ?? [];
   const selected = groups.find(list => String(list.id) === group);
-  const input = "min-h-10 w-full rounded-lg bg-gray-900 px-3 text-sm ring-1 ring-gray-700 focus-visible:outline-2 focus-visible:outline-accent-300";
+  const input = "form-field min-h-10 w-full px-3 text-sm";
   return <Modal open onClose={() => { if (!busy) onClose(); }} title={`Пригласить ${person.name} в группу`}>
     {sent ? <div className="space-y-4"><p role="status" className="text-sm text-positive-300">Приглашение отправлено</p><Button onClick={onClose}>Готово</Button></div>
       : <form className="space-y-4" onSubmit={async event => {
@@ -228,6 +229,17 @@ function PersonRow({ person, account, self, management, showAttribution }: {
   </li>;
 }
 
+function PeopleLoading({ incoming }: { incoming: boolean }) {
+  return <ul aria-busy="true" aria-label="Загружаем пользователей" className="space-y-2">
+    {Array.from({ length: 5 }, (_, i) => <li key={i} className="flex items-center gap-2 rounded-xl bg-gray-800/55 px-3 py-2.5 ring-1 ring-gray-700 sm:gap-3">
+      <div className="size-9 shrink-0 overflow-hidden rounded-full"><Skel className="size-full" /></div>
+      <div className="min-w-0 flex-1 space-y-1.5"><Skel className="h-4 w-36" /><Skel className="h-3 w-24" /></div>
+      {incoming && <Skel className="h-8 w-20 shrink-0" />}
+      <div className="grid size-10 shrink-0 place-items-center"><Skel className="h-1 w-5" /></div>
+    </li>)}
+  </ul>;
+}
+
 export function FriendsView({ initialTab }: { initialTab?: string }) {
   const [tab, setTab] = useState<Tab>(tabs.find(([id]) => id === initialTab)?.[0] ?? "friends");
   const [searches, setSearches] = useState<Partial<Record<Tab, string>>>({});
@@ -240,7 +252,8 @@ export function FriendsView({ initialTab }: { initialTab?: string }) {
     const timer = window.setTimeout(() => setDirectorySearch(search), 200);
     return () => window.clearTimeout(timer);
   }, [tab, search]);
-  const { data, isLoading, error } = usePeople(tab !== "search" && tab !== "invites");
+  const people = usePeople(tab !== "search" && tab !== "invites");
+  const { data } = people;
   const directory = useQuery({
     queryKey: ["people-search", directorySearch, page],
     queryFn: () => api<PeoplePage>(`/api/friends?page=${page}&q=${encodeURIComponent(directorySearch)}`),
@@ -254,10 +267,10 @@ export function FriendsView({ initialTab }: { initialTab?: string }) {
   const shown = tab === "search" ? directory.data?.people ?? [] : (data ?? []).filter(person => person.state === tab
     && [person.name, person.login ? `@${person.login}` : ""].some(value => value.toLocaleLowerCase().includes(search)));
   const busySearch = tab === "search" && (directory.isFetching || search !== directorySearch);
-  const loadError = (tab === "search" ? directory.error : error) || (admin ? management.error : null);
+  const active = tab === "search" ? directory : people;
   if (tab === "friends") shown.sort((a, b) => (b.taste ?? -1) - (a.taste ?? -1));
 
-  return <div className="mx-auto w-full max-w-5xl space-y-5">
+  return <div className="page-settings space-y-5">
     <h1 className="text-2xl font-bold sm:text-3xl">Друзья</h1>
     <nav aria-label="Разделы пользователей" className="flex flex-wrap gap-1 border-b border-gray-800 pb-2">
       {tabs.map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}
@@ -271,8 +284,10 @@ export function FriendsView({ initialTab }: { initialTab?: string }) {
     {admin && <AccountFeedback failure={management.failure} link={management.link} />}
     {tab === "invites" ? <InvitePanel search={search} /> : <>
       {tab === "search" && admin && <AccountRequests data={management.data} busy={management.busy} decide={management.decide} search={search} />}
-      {loadError ? <ErrorBox error={loadError} /> : null}
-      {(tab === "search" ? directory.isLoading : isLoading) ? <Skel className="h-20" /> : shown.length ? (
+      {tab === "search" && admin && management.error ? <ErrorBox error={management.error} /> : null}
+      {active.isLoading ? <PeopleLoading incoming={tab === "incoming"} /> : active.error && !active.data ? (
+        <SectionLoadError title="Не удалось загрузить пользователей" error={active.error} retry={() => void active.refetch()} busy={active.isFetching} />
+      ) : shown.length ? (
         <ul aria-busy={busySearch} className="space-y-2">
           {shown.map(person => <PersonRow key={person.id} person={person} account={accountById.get(person.id)}
             self={person.id === me?.id} management={management} showAttribution={tab === "search"} />)}

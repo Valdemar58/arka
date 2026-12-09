@@ -18,7 +18,7 @@ export function WeekView({ days, byDay, today, onOpen, loading }: {
 }) {
   const nowSec = Date.now() / 1000;
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-7" aria-busy={loading || undefined}>
+    <div className="grid gap-3 @min-[28rem]/calendar:grid-cols-2 @min-[42rem]/calendar:grid-cols-3 @min-[56rem]/calendar:grid-cols-4 @min-[88rem]/calendar:grid-cols-7" aria-busy={loading || undefined}>
       {days.map((d, i) => {
         const items = [...(byDay.get(d.key) ?? [])].sort((a, b) => a.airing.airingAt - b.airing.airingAt);
         const isToday = d.key === today;

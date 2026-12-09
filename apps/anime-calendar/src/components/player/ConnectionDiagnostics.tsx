@@ -31,6 +31,6 @@ export function ConnectionDiagnostics({ room, media, sourceError, element }: { r
       setReport(text); setCopied(false);
       try { await navigator.clipboard.writeText(text); setCopied(true); } catch { /* Selectable report below works when clipboard permission is unavailable. */ }
     }}>{copied ? "Отчёт скопирован" : "Скопировать отчёт"}</Button>
-    {report && <label className="mt-3 block text-xs text-gray-400">{copied ? "Сохранённый снимок диагностики" : "Выделите и скопируйте отчёт вручную"}<textarea readOnly value={report} rows={8} onFocus={e => e.currentTarget.select()} className="mt-1 w-full rounded-lg border border-gray-600 bg-gray-900 p-2 text-sm text-gray-200 focus-visible:outline-2 focus-visible:outline-accent-400" /></label>}
+    {report && <label className="mt-3 block text-xs text-gray-400">{copied ? "Сохранённый снимок диагностики" : "Выделите и скопируйте отчёт вручную"}<textarea readOnly value={report} rows={8} onFocus={e => e.currentTarget.select()} className="form-field mt-1 w-full p-2 text-sm text-gray-200" /></label>}
   </details>;
 }

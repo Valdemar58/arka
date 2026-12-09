@@ -33,7 +33,7 @@ export default function Page() {
   }, []);
   return (
     <main className="flex min-h-dvh items-center justify-center bg-gray-900 px-5">
-      <section className="w-full max-w-md space-y-5">
+      <section className="page-compact space-y-5">
         <p className="text-sm font-semibold text-accent-200">home_theater</p>
         <h1 className="text-2xl font-semibold">
           {state?.access === "blocked" ? "Доступ отозван" : "Ожидаем одобрения"}

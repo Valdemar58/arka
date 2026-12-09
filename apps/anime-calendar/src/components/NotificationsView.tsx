@@ -29,7 +29,7 @@ export function NotificationsView() {
   const inTab = unread?.[tab as keyof typeof unread] ?? 0;
 
   return (
-    <div className="max-w-3xl space-y-4">
+    <div className="page-reading space-y-4">
       <h1 className="text-2xl font-bold sm:text-3xl">Уведомления</h1>
       <div className="flex flex-wrap items-center gap-3">
         <NoticeTabs value={tab} onChange={(g) => setParams({ tab: g === "all" ? null : g })} unread={unread} />

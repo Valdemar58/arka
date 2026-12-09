@@ -75,7 +75,7 @@ export function UpscaleViewer({ items, initial, onClose }: { items: ViewerItem[]
   });
   const select = (value: string, set: (v: string) => void) => (
     <select value={value} onChange={(e) => set(e.target.value)}
-      className="h-8 rounded-lg border border-gray-600 bg-gray-800 px-2 text-sm text-gray-100 focus:border-indigo-500 focus:outline-none">
+      className="form-field h-8 px-2 text-sm text-gray-100">
       {items.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
     </select>
   );

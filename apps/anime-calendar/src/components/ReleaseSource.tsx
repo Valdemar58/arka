@@ -228,7 +228,7 @@ export function ReleaseSource({jobs, commands, aliases, title, titleName, knownE
           <Chips label="Названия для поиска" emptyLabel="Выберите название" options={options} chosen={selectedAliases} onChange={setEnabledAliases} onCustom={value=>{const match=options.find(o=>o.value.toLowerCase()===value.toLowerCase());const id=match?.id??value;if(!match)setCustom(items=>[...items,{id,label:value,value}]);setEnabledAliases([...new Set([...selectedAliases,id])]);}}/>
         </div>
       </div>
-      {searching?<p role="status" className="text-xs text-gray-400">Ищем раздачи…</p>:warning?<p role="status" className="text-xs text-gray-400">{warning} <button type="button" className="underline hover:text-gray-100" onClick={()=>{lastSearch.current="";setRetry(x=>x+1);}}>Повторить</button></p>:null}
+      <div className="min-h-4">{searching?<p role="status" className="text-xs text-gray-400">Ищем раздачи…</p>:warning?<p role="status" className="text-xs text-gray-400">{warning} <button type="button" className="underline hover:text-gray-100" onClick={()=>{lastSearch.current="";setRetry(x=>x+1);}}>Повторить</button></p>:null}</div>
       {!searching&&unseeded>0&&<label className="flex min-h-9 w-fit cursor-pointer items-center gap-2 text-xs text-gray-300">
         <input type="checkbox" checked={includeUnseeded} onChange={e=>setIncludeUnseeded(e.target.checked)} className="accent-accent-400"/>
         Показать без раздающих ({unseeded})

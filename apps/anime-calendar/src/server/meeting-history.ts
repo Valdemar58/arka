@@ -11,15 +11,21 @@ import type { RoomState } from "@/lib/room";
 export type MeetingResult = { anilistId: number; episodes: number[] };
 type Correction = { results: MeetingResult[]; attendees: number[]; note: string };
 type Meeting = { id: number; list_id: number; status: string; revision: number; starts_at: number };
+type JournalRow = { id: string; actor_id: number; created_at: number; payload: string; meeting_id: number };
+type CoverageRow = { anilist_id: number; ep: number; user_id: number; duration: number; intervals: string; meeting_id: number };
 const getMeeting = (id: number) => db.prepare<[number], Meeting>("SELECT id,list_id,status,revision,starts_at FROM group_sessions WHERE id = ?").get(id);
 
 export function meetingResult(id: number) {
-  const journal = db.prepare<[number], { id: string; actor_id: number; created_at: number; payload: string }>("SELECT * FROM meeting_history WHERE meeting_id = ? ORDER BY created_at DESC,id DESC").all(id);
+  const journal = db.prepare<[number], JournalRow>("SELECT * FROM meeting_history WHERE meeting_id = ? ORDER BY created_at DESC,id DESC").all(id);
+  const rows = journal.length ? [] : db.prepare<[number], CoverageRow>("SELECT * FROM meeting_coverage WHERE meeting_id = ?").all(id);
+  return readMeetingResult(journal, rows);
+}
+
+function readMeetingResult(journal: JournalRow[], rows: CoverageRow[]) {
   if (journal.length) {
     const correction = JSON.parse(journal[0].payload) as Correction;
     return { ...correction, source: "organizer" as const, journal: journal.map(x => ({ ...x, payload: JSON.parse(x.payload) as Correction })) };
   }
-  const rows = db.prepare<[number], { anilist_id: number; ep: number; user_id: number; duration: number; intervals: string }>("SELECT * FROM meeting_coverage WHERE meeting_id = ?").all(id);
   const grouped = new Map<number, Set<number>>(), attendees = new Set<number>();
   const evidence = new Map<string, { title:number; ep:number; duration:number; intervals:number[][] }>();
   for (const r of rows) {
@@ -37,10 +43,46 @@ export function meetingResult(id: number) {
   return { results: [...grouped].map(([anilistId, eps]) => ({ anilistId, episodes: [...eps].sort((a,b) => a-b) })), attendees: [...attendees], note: "", source: "online" as const, journal: [] };
 }
 
-export function groupEpisodes(group: number, title: number) {
-  const ids = db.prepare<[number], { id: number }>("SELECT id FROM group_sessions WHERE list_id = ?").all(group);
-  return [...new Set(ids.flatMap(x => meetingResult(x.id).results.filter(r => r.anilistId === title).flatMap(r => r.episodes)))].sort((a,b) => a-b);
+export function groupMeetingResults(group: number, meetings?: readonly number[]) {
+  const restrict = meetings ? meetings.length ? `AND s.id IN (${meetings.map(() => "?").join(",")})` : "AND 1=0" : "";
+  const params = [group,...meetings ?? []];
+  const journal = db.prepare<number[], JournalRow>(`
+    SELECT h.* FROM meeting_history h JOIN group_sessions s ON s.id = h.meeting_id
+    WHERE s.list_id = ? ${restrict} ORDER BY h.created_at DESC, h.id DESC`).all(...params);
+  const coverage = db.prepare<number[], CoverageRow>(`
+    SELECT c.* FROM meeting_coverage c JOIN group_sessions s ON s.id = c.meeting_id
+    WHERE s.list_id = ? ${restrict} AND NOT EXISTS (SELECT 1 FROM meeting_history h WHERE h.meeting_id = s.id)`).all(...params);
+  const byMeeting = <Row extends { meeting_id: number }>(rows: Row[]) => {
+    const grouped = new Map<number, Row[]>();
+    for (const row of rows) {
+      const existing = grouped.get(row.meeting_id);
+      if (existing) existing.push(row);
+      else grouped.set(row.meeting_id, [row]);
+    }
+    return grouped;
+  };
+  const corrections = byMeeting(journal);
+  const playback = byMeeting(coverage);
+  const results = new Map<number, ReturnType<typeof meetingResult>>();
+  for (const id of new Set([...corrections.keys(), ...playback.keys()]))
+    results.set(id, readMeetingResult(corrections.get(id) ?? [], playback.get(id) ?? []));
+  return {
+    forSession: (id: number) => results.get(id) ?? readMeetingResult([], []),
+    byTitle: () => {
+      const titles = new Map<number, Set<number>>();
+      for (const result of results.values()) {
+        for (const { anilistId, episodes } of result.results) {
+          const watched = titles.get(anilistId) ?? new Set<number>();
+          for (const ep of episodes) watched.add(ep);
+          titles.set(anilistId, watched);
+        }
+      }
+      return new Map([...titles].map(([id, episodes]) => [id, [...episodes].sort((a,b) => a-b)]));
+    },
+  };
 }
+
+export const groupEpisodes = (group: number, title: number) => groupMeetingResults(group).byTitle().get(title) ?? [];
 
 export function recordMeetingCoverage(user: number, room: string, revision: number, title: number, ep: number, attempt: string, duration: number, intervals: unknown) {
   const r = db.prepare<[string, number], { anilist_id: number; session_id: number | null; state: string; ended_at: number | null }>(

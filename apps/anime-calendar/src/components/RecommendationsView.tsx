@@ -52,13 +52,13 @@ export function RecCard({ r }: { r: Recommendation }) {
   return (
     <div {...hover} className="flex gap-4 rounded-xl bg-gray-800/50 p-3 ring-1 ring-gray-700 transition hover:ring-gray-500">
       {/* Постер — во всю высоту карточки (не меньше 2:3), текст рядом не «перерастает» его */}
-      <Link href={`/anime/${r.id}`} className="relative min-h-52 w-24 sm:w-36 shrink-0 self-stretch overflow-hidden rounded-lg ring-1 ring-gray-700"
+      <Link href={`/anime/${r.id}`} className="relative min-h-52 w-[clamp(4.5rem,25%,9rem)] shrink-0 self-stretch overflow-hidden rounded-lg ring-1 ring-gray-700"
         style={{ backgroundColor: r.color ?? undefined }}>
         {r.cover && <Img src={r.cover} size="card" className="absolute inset-0 h-full w-full object-cover" />}
       </Link>
       <div className="min-w-0 flex-1 space-y-2">
         <div className="flex items-start justify-between gap-2">
-          <Link href={`/anime/${r.id}`} className="line-clamp-2 font-semibold leading-snug hover:text-indigo-300">{r.titleRu ?? r.title}</Link>
+          <Link href={`/anime/${r.id}`} title={r.titleRu ?? r.title} className="min-w-0 line-clamp-2 font-semibold leading-snug hover:text-indigo-300">{r.titleRu ?? r.title}</Link>
           <MatchBadge value={r.match} />
         </div>
         <div className="flex flex-wrap items-center gap-1.5 text-xs text-gray-400">
@@ -123,7 +123,7 @@ export function RecommendationsView() {
   );
 
   return (
-    <div className="space-y-6">
+    <div className="page-showcase space-y-6">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="flex items-center gap-2 text-2xl font-bold sm:text-3xl"><SparklesIcon className="h-7 w-7 text-indigo-400" /> Для тебя</h1>
         <div className="ml-auto flex flex-wrap items-center gap-3 text-xs text-gray-400">
@@ -150,10 +150,10 @@ export function RecommendationsView() {
           </section>
           <FriendPicks />
           {filterBar(<span className="ml-auto inline-flex"><Skel className="h-3 w-56" /></span>)}
-          <div aria-busy className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+          <div aria-busy className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,26rem),1fr))] gap-3">
             {Array.from({ length: 6 }, (_, i) => (
               <div key={i} className="flex gap-4 rounded-xl bg-gray-800/50 p-3 ring-1 ring-gray-700">
-                <Skel className="min-h-52 w-24 sm:w-36 shrink-0 self-stretch rounded-lg" />
+                <Skel className="min-h-52 w-[clamp(4.5rem,25%,9rem)] shrink-0 self-stretch rounded-lg" />
                 <div className="min-w-0 flex-1 space-y-2">
                   <div className="flex items-start justify-between gap-2"><Skel className="h-5 w-3/4" /><Skel className="h-5 w-10 rounded-full" /></div>
                   <Skel className="h-3 w-1/2" />
@@ -173,7 +173,7 @@ export function RecommendationsView() {
               {data.portraitStale && data.portraitAt && (
                 <p className="mb-2 text-xs text-gray-400">Портрет от {formatDate(data.portraitAt)} — по прошлой версии списка: ИИ сейчас недоступен.</p>
               )}
-              <p className="leading-relaxed text-gray-200">{data.portrait.portrait_ru}</p>
+              <p className="max-w-[75ch] leading-relaxed text-gray-200">{data.portrait.portrait_ru}</p>
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {data.portrait.likes.map((l) => <Badge key={l} tone="positive">{l}</Badge>)}
                 {data.portrait.dislikes.map((l) => <Badge key={l} tone="negative">{l}</Badge>)}
@@ -202,7 +202,7 @@ export function RecommendationsView() {
               Добавь в списки и оцени несколько тайтлов — рекомендации строятся от того, что тебе понравилось.
             </EmptyState>
           ) : (
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,26rem),1fr))] gap-3">
               {items.map((r) => <RecCard key={r.id} r={r} />)}
             </div>
           )}

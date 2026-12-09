@@ -71,6 +71,14 @@ export function PalettePreview() {
       </section>
 
       <section>
+        <h2 className="mb-3 text-lg font-semibold">Поля формы</h2>
+        <div className="flex flex-wrap gap-3">
+          <input className="form-field h-[34px] px-2 text-sm" aria-label="Поиск по названию" placeholder="Поиск по названию"/>
+          <select className="form-field h-[34px] px-2 text-sm" aria-label="Мой список"><option>Запланировано</option><option>Все тайтлы</option></select>
+        </div>
+      </section>
+
+      <section>
         <h2 className="mb-3 text-lg font-semibold">Кнопки (наведите)</h2>
         <div className="flex flex-wrap gap-3">
           <Button variant="primary">Главная</Button>

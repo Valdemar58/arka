@@ -4,6 +4,7 @@ import path from "node:path";
 import { beforeEach, expect, it, vi } from "vitest";
 vi.mock("server-only",()=>({}));
 vi.mock("./sync",()=>({schedulePush:vi.fn()}));
+process.env.DATABASE_DRIVER=process.env.POSTGRES_TEST==="1"?"postgres":"sqlite";
 process.env.DATA_DIR=mkdtempSync(path.join(tmpdir(),"home-"));
 const {db,now}=await import("./db");
 const {saveMedia,upsertEntry}=await import("./lists");
@@ -11,7 +12,7 @@ const {markEpisode,ensureCycle,applyCoverage}=await import("./watch-history");
 const {recordCoverage}=await import("./watch-coverage");
 const {homeData}=await import("./home");
 const {beginPairing,approveDevice,revokeDevice}=await import("./desktop");
-const {enqueue}=await import("./desktop-commands");
+const {enqueue,reportDownloads}=await import("./desktop-commands");
 const media=(id=10,status="FINISHED",nextAiringEpisode:null|{episode:number;airingAt:number}=null)=>({id,idMal:null,title:{romaji:`Title ${id}`},episodes:12,duration:24,status,nextAiringEpisode,coverImage:{large:null,color:null}} as unknown as import("@/lib/types").MediaLite);
 beforeEach(()=>{
   vi.restoreAllMocks();
@@ -31,6 +32,25 @@ it("shows only owned, non-revoked device queues",()=>{
   approveDevice(one.id,1);approveDevice(two.id,2);enqueue(1,one.id,"pause",{});
   expect(homeData(1).devices.map(d=>[d.id,d.queued,d.online])).toEqual([[one.id,1,false]]);
   revokeDevice(one.id,1);expect(homeData(1).devices).toEqual([]);
+});
+it("summarizes only the first three active jobs on each device", () => {
+  const device = beginPairing("Home", "win32");
+  approveDevice(device.id, 1);
+  const files = [
+    { selected: true, bytes: 100, downloaded: 50, prepareState: "ready" },
+    { selected: true, bytes: 100, downloaded: 50, prepareProgress: 0.5 },
+    { selected: false, bytes: 200, downloaded: 0, prepareProgress: 0 },
+  ];
+  reportDownloads(device.id, ["ready", "downloading", "preparing", "paused", "error", "cancelled"]
+    .map((state, index) => ({ id: String(index), titleName: state, state, files })));
+  expect(homeData(1).devices[0]).toMatchObject({
+    jobCount: 4,
+    jobs: [
+      { id: "1", downloaded: 0.5, prepared: 0.75 },
+      { id: "2", downloaded: 0.5, prepared: 0.75 },
+      { id: "3", downloaded: 0.5, prepared: 0.75 },
+    ],
+  });
 });
 it("excludes invitations and expired plans, prioritizes live sessions",()=>{
   const group=Number(db.prepare("INSERT INTO shared_lists(name,owner_id,created_at) VALUES('Room',1,0)").run().lastInsertRowid);

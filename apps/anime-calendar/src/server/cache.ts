@@ -20,6 +20,18 @@ export function getCached<T>(key: string, allowStale = false): T | undefined {
   return JSON.parse(row.value) as T;
 }
 
+/** Snapshot of existing entries, including stale values, without refreshing their sources. */
+export function getCachedSnapshots<T>(keys: string[]): Map<string, T> {
+  const values = new Map<string, T>();
+  for (let offset = 0; offset < keys.length; offset += 400) {
+    const batch = keys.slice(offset, offset + 400);
+    const rows = db.prepare<string[], { key: string; value: string }>(
+      `SELECT key, value FROM cache WHERE key IN (${batch.map(() => "?").join(",")})`).all(...batch);
+    for (const { key, value } of rows) values.set(key, JSON.parse(value) as T);
+  }
+  return values;
+}
+
 export function setCached(key: string, value: unknown, ttlSeconds: number, cls: CacheClass = cacheClassOf(key)): void {
   const t = now();
   setStmt().run(key, JSON.stringify(value), t + ttlSeconds, cls, t);

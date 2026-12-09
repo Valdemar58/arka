@@ -337,6 +337,7 @@ export async function tasteMatch(a: number, b: number, privateOf: (userId: numbe
 
 /** Проценты «насколько понравится» для многих тайтлов сразу — те же, что в плашке на странице тайтла. */
 export async function percentsFor(userId: number, ids: number[]): Promise<Map<number, number>> {
+  if (!ids.length) return new Map();
   const m = await modelFor(userId);
   const s = embeddingSpace();
   const profiles = await profilesWithEmbedding(ids);

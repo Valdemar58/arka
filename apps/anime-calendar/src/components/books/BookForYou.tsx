@@ -4,8 +4,8 @@ import Link from "next/link";
 import type { BookLite, BookRelation } from "@/lib/books";
 import { api } from "@/lib/client";
 import { useBookKind } from "../Mode";
-import { EmptyState, ErrorBox, Skel, Spinner } from "../ui";
-import { BookCard } from "./BooksHome";
+import { EmptyState, ErrorBox, Spinner } from "../ui";
+import { BookCard, BookGridLoading } from "./BooksHome";
 
 // «Для тебя» в режимах книг (TASKS 5.10): что советуют читатели книг, которые мне понравились, — с «потому что»,
 // и первоисточники любимых аниме.
@@ -29,23 +29,22 @@ export function BookForYou() {
     refetchInterval: (q) => (q.state.data?.partial ? 10_000 : false),
   });
   if (error) return <ErrorBox error={error} />;
-  if (isLoading || !data) return <div className="mx-auto max-w-6xl space-y-4"><Skel className="h-8 w-60" /><Skel className="h-80 w-full" /></div>;
   const what = kind === "novel" ? "ранобэ" : "манга";
   return (
-    <div className="mx-auto max-w-6xl space-y-8">
+    <div className="page-showcase space-y-8">
       <div>
         <h1 className="text-2xl font-bold">Для тебя <span className="text-lg font-normal text-gray-500">{what}</span></h1>
         <p className="text-sm text-gray-400">Что советуют читатели книг, которые вам понравились (оценка 6+ или прочитано), и первоисточники любимых аниме.</p>
       </div>
 
       <section className="space-y-3">
-        <h2 className="flex items-center gap-2 text-lg font-bold">Советуют читатели {data.partial && <Spinner className="h-4 w-4" />}</h2>
-        {!data.seeds ? (
+        <h2 className="flex items-center gap-2 text-lg font-bold">Советуют читатели {data?.partial && <Spinner className="h-4 w-4" />}</h2>
+        {isLoading || !data ? <BookGridLoading /> : !data.seeds ? (
           <EmptyState title="Пока не из чего советовать">Оцените или дочитайте несколько книг — подборка соберётся из рекомендаций к ним.</EmptyState>
         ) : !data.picks.length ? (
           <p className="text-sm text-gray-500">{data.partial ? "Собираю рекомендации к вашим книгам…" : "Рекомендаций пока нет."}</p>
         ) : (
-          <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-4 lg:grid-cols-6">
+          <div className="poster-grid gap-y-5">
             {data.picks.map((p) => (
               <div key={p.book.id} className="space-y-1">
                 <BookCard book={p.book} />
@@ -58,10 +57,10 @@ export function BookForYou() {
         )}
       </section>
 
-      {data.fromAnime.length > 0 && (
+      {data && data.fromAnime.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-lg font-bold">По любимым аниме <span className="text-sm font-normal text-gray-500">первоисточники и адаптации</span></h2>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+          <div className="poster-grid">
             {data.fromAnime.map((b) => <BookCard key={b.id} book={relLite(b)} />)}
           </div>
         </section>

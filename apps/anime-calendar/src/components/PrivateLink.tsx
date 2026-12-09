@@ -40,6 +40,6 @@ export function PrivateLink({ url, load, label = "Ссылка приглаше�
       setBusy(true); setError(null);
       try { setManual(await fullLink()); } catch (e) { setError(e); } finally { setBusy(false); }
     }}>{busy ? "Получаем ссылку…" : "Показать полную ссылку"}</Button></div>}
-    {manual && <div className="space-y-2"><label className="block space-y-1 text-xs text-gray-400"><span>Полная ссылка · выделите и скопируйте</span><textarea ref={field} aria-label={`Полная ${label.toLowerCase()}`} readOnly rows={3} value={manual} onFocus={e => e.currentTarget.select()} className="block w-full min-w-0 resize-none rounded-lg border border-gray-600 bg-gray-900 px-3 py-2 text-sm text-gray-100 focus-visible:outline-2 focus-visible:outline-accent-300" /></label><Button size="sm" variant="ghost" onClick={() => setManual("")}>Скрыть ссылку</Button></div>}
+    {manual && <div className="space-y-2"><label className="block space-y-1 text-xs text-gray-400"><span>Полная ссылка · выделите и скопируйте</span><textarea ref={field} aria-label={`Полная ${label.toLowerCase()}`} readOnly rows={3} value={manual} onFocus={e => e.currentTarget.select()} className="form-field block w-full min-w-0 resize-none px-3 py-2 text-sm text-gray-100" /></label><Button size="sm" variant="ghost" onClick={() => setManual("")}>Скрыть ссылку</Button></div>}
     {error ? <ErrorBox error={error}/> : null}</div>;
 }

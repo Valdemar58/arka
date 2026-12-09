@@ -108,7 +108,7 @@ export function FilterPresets() {
           }}>
             <input value={saving.name} onChange={(e) => setSaving({ ...saving, name: e.target.value })} autoFocus maxLength={40}
               placeholder="Например: «Свежак»"
-              className="h-10 w-full rounded-lg border border-gray-600 bg-gray-900 px-3 text-sm focus:border-accent-500 focus:outline-none" />
+              className="form-field h-10 w-full px-3 text-sm" />
             {!saving.id && (
               <>
                 <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-300">

@@ -7,12 +7,12 @@ import {
 import type { JsonSchema } from "@/lib/json-lite";
 import { displayTitle } from "@/lib/schedule";
 import type { FranchiseView, MediaLite } from "@/lib/types";
-import { adaptRanges, alignRows } from "./adapt";
+import { adaptRanges, alignRowsByAnime, type AlignRow } from "./adapt";
 import { getDetails, type AnilistDetails } from "./anilist";
 import { enqueue } from "./archive";
 import { booksForAnime, bookDetails, type AnimeBook } from "./books/anilist-books";
 import { chapterRows } from "./books/library";
-import { getCached } from "./cache";
+import { getCached, getCachedSnapshots } from "./cache";
 import { db } from "./db";
 import { bestOutput, hashOf, produce } from "./knowledge";
 import { withShikimori } from "./lists";
@@ -47,9 +47,11 @@ export async function franchiseGraph(id: number) {
   const queue: AnilistDetails[] = [start];
   while (queue.length && nodes.size < FRANCHISE_LIMIT * 2) {
     const d = queue.shift()!;
-    for (const r of d.relations) {
-      if (!STORY.has(r.relationType) || nodes.has(r.media.id)) continue;
-      const full = getCached<AnilistDetails>(`media:v2:${r.media.id}`, true);
+    const related = d.relations.filter((r) => STORY.has(r.relationType) && !nodes.has(r.media.id));
+    const details = getCachedSnapshots<AnilistDetails>([...new Set(related.map((r) => `media:v2:${r.media.id}`))]);
+    for (const r of related) {
+      if (nodes.has(r.media.id)) continue;
+      const full = details.get(`media:v2:${r.media.id}`);
       nodes.set(r.media.id, full ? node(full) : { media: r.media, rel: null });
       if (full) queue.push(full);
       else missing.push(r.media.id);
@@ -214,7 +216,7 @@ function crossoversOf(nodes: Map<number, FranchiseNode>, inFranchise: Set<number
 // ---------------------------------------------------------------- серии ↔ главы (TASKS 5.11)
 
 /** Сопоставление по сюжету для страницы: серии сезона с главами и «досмотрел серию N — читай с главы M». */
-function alignView(story: FranchiseItem[], entries: Map<number, EntryLite>) {
+function alignView(story: FranchiseItem[], entries: Map<number, EntryLite>, alignments: Map<number, AlignRow[]>) {
   const eds = new Map<number, EditionSummary[]>();
   const edOf = (book: number, edition: string) => {
     if (!eds.has(book)) eds.set(book, summarize(chapterRows(book)));
@@ -223,7 +225,7 @@ function alignView(story: FranchiseItem[], entries: Map<number, EntryLite>) {
   const perSeason = new Map<number, { ep: number; label: string }[]>();
   let readAfter: FranchiseView["readAfter"] = null;
   for (const it of story) {
-    const rows = alignRows(it.media.id);
+    const rows = alignments.get(it.media.id) ?? [];
     if (!rows.length) continue;
     // Главы манги бывают только на вики (у провайдеров их нет) — тогда подпись по номеру
     const ed = edOf(rows[0].book_id, rows[0].edition) ?? { edition: rows[0].edition as EditionSummary["edition"], chapters: [], langs: [], missingRu: [] };
@@ -272,8 +274,10 @@ export async function franchiseOf(userId: number, id: number): Promise<Franchise
   const seedInfo = new Map<number, AnimeBook>();
   const animeLinks = new Map<number, { type: string; id: number }[]>();
   let partial = graph?.partial ?? false;
-  for (const a of anime.filter((i) => i.kind !== "recap").slice(0, BOOK_ANIME)) {
-    const books = getCached<AnimeBook[]>(`book-meta:anime:${a.media.id}`, true);
+  const animeWithBooks = anime.filter((i) => i.kind !== "recap").slice(0, BOOK_ANIME);
+  const snapshots = getCachedSnapshots<AnimeBook[]>(animeWithBooks.map((a) => `book-meta:anime:${a.media.id}`));
+  for (const a of animeWithBooks) {
+    const books = snapshots.get(`book-meta:anime:${a.media.id}`);
     if (!books) { partial = true; fetchLater(`anime:${a.media.id}`, () => booksForAnime(a.media.id)); continue; }
     animeLinks.set(a.media.id, books.map((b) => ({ type: b.relationType, id: b.id })));
     for (const b of books) if (!seedInfo.has(b.id)) seedInfo.set(b.id, b);
@@ -321,15 +325,18 @@ export async function franchiseOf(userId: number, id: number): Promise<Franchise
   });
 
   const story = anime.filter((i) => i.kind === "main" || i.kind === "side");
-  const adapt = adaptRanges(story.map((i) => i.media));
-  const aligned = alignView(story, entries);
+  const alignments = alignRowsByAnime(story.map((i) => i.media.id));
+  const adapt = adaptRanges(story.map((i) => i.media), alignments);
+  const aligned = alignView(story, entries, alignments);
+  const built = anime.length ? new Set(db.prepare<number[], { anilist_id: number }>(
+    `SELECT anilist_id FROM plot_title WHERE anilist_id IN (${anime.map(() => "?").join(",")})`).all(...anime.map((i) => i.media.id)).map((r) => r.anilist_id)) : new Set<number>();
   return {
     root, castTitle, next, partial, progress: franchiseProgress(anime, entries),
     title, about, sourceBook: source?.id ?? null, readAfter: aligned.readAfter,
     banner: rootAnime?.bannerImage ?? sourceDetails?.bannerImage ?? null,
     items: anime.map((i) => {
       const e = entries.get(i.media.id);
-      return { media: lite(i.media), kind: i.kind, entry: e ? { status: e.status, episodes: e.episodes } : null, plot: seasonArcs(userId, i.media.id), adapt: adapt.get(i.media.id) ?? null,
+      return { media: lite(i.media), kind: i.kind, entry: e ? { status: e.status, episodes: e.episodes } : null, plot: built.has(i.media.id) ? seasonArcs(userId, i.media.id) : null, adapt: adapt.get(i.media.id) ?? null,
         align: aligned.perSeason.get(i.media.id) ?? null };
     }),
     books: books.items.map((i) => {

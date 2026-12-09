@@ -4,5 +4,6 @@ export const metadata = { title: "Профиль — прототипы" };
 
 export default async function ProfilePreviewPage({ searchParams }: { searchParams: Promise<{ user?: string }> }) {
   const { user } = await searchParams;
-  return <ProfilePrototypes userId={Number(user) || undefined} />;
+  const id = Number(user);
+  return <ProfilePrototypes userId={Number.isSafeInteger(id) && id > 0 ? id : undefined} />;
 }

@@ -76,7 +76,7 @@ export function ProvidersCard() {
         <p className="text-xs text-gray-500">Без входа MangaLib и RanobeLib не показывают книги 18+. Токен — из браузера, где выполнен вход на mangalib.me: DevTools → Application → Local Storage → <code>auth</code> → <code>token.access_token</code>.</p>
         <div className="flex flex-wrap gap-2">
           <input value={token} onChange={(e) => setToken(e.target.value)} placeholder="access_token" type="password" autoComplete="off"
-            className="h-9 min-w-0 flex-1 rounded-lg border border-gray-600 bg-gray-800 px-3 text-sm focus:border-accent-500 focus:outline-none" />
+            className="form-field h-9 min-w-0 flex-1 px-3 text-sm" />
           <Button size="sm" disabled={!token.trim()} onClick={() => void save({ libToken: token }).then(() => setToken(""))}>Сохранить</Button>
           {data.libToken && <Button size="sm" variant="ghost" onClick={() => void save({ libToken: "" })}>Убрать</Button>}
         </div>

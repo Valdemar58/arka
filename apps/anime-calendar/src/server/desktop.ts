@@ -3,6 +3,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { db, now } from "./db";
 import { ApiError } from "./route";
 import { groupAccess, requireGroupCapability } from "./group-policy";
+import { hostEpisodeCounts, hostEpisodeFiles, type RoomHostDevice } from "@/lib/room-hosts";
+import type { SessionBlock } from "@/lib/session-plan";
 
 type Device = {
   id: string;
@@ -207,33 +209,54 @@ export function grantsFor(id: string) {
     )
     .all(id);
 }
-export function roomHosts(list: number, user: number) {
-  groupAccess(list, user);
+export function roomHosts(list: number, user: number, blocks?: readonly SessionBlock[]) {
+  const access = groupAccess(list, user);
+  const restrictOwner = access.permissions.host === "owner";
+  const needed = blocks && new Map(blocks.map(block => [block.anilistId, new Set(block.episodes)]));
   const rows = db
-    .prepare<[number], Device & { name: string }>(
-      `SELECT DISTINCT d.*,u.name FROM desktop_devices d JOIN users u ON u.id=d.user_id JOIN shared_list_members m ON m.user_id=d.user_id WHERE m.list_id=? AND m.status='member' AND d.revoked=0 AND u.blocked=0`,
+    .prepare<[number, number, number], { id:string; user_id:number; label:string; name:string; last_seen:number; inventory:string }>(
+      `SELECT d.id,d.user_id,d.label,u.name,d.last_seen,CASE WHEN ? = 1 THEN d.inventory ELSE '[]' END AS inventory
+       FROM desktop_devices d JOIN users u ON u.id=d.user_id
+       JOIN shared_list_members m ON m.user_id=d.user_id JOIN shared_lists l ON l.id=m.list_id
+       WHERE m.list_id=? AND m.status='member' AND d.revoked=0 AND u.blocked=0 AND (? = 0 OR l.owner_id=d.user_id)
+       ORDER BY d.id`,
     )
-    .all(list);
-  return rows
-    .filter((d) => groupAccess(list, d.user_id!).can("host"))
-    .map((d) => {
-      const allowed = new Set(
-        grantsFor(d.id)
-          .filter((g) => g.list_id === list)
-          .map((g) => g.anilist_id),
-      );
-      return {
+    .all(Number(!needed || needed.size > 0), list, Number(restrictOwner));
+  const allowed = new Map<string, Set<number>>();
+  if (rows.length && (!needed || needed.size > 0)) {
+    const grants = db.prepare<[number], {device_id:string; anilist_id:number}>(
+      "SELECT device_id,anilist_id FROM desktop_grants WHERE list_id=?",
+    ).all(list);
+    for (const grant of grants) {
+      if (needed && !needed.has(grant.anilist_id)) continue;
+      const titles = allowed.get(grant.device_id) ?? new Set<number>();
+      titles.add(grant.anilist_id);
+      allowed.set(grant.device_id,titles);
+    }
+  }
+  const onlineSince = now() - 45;
+  return rows.map(d => {
+    const titles = allowed.get(d.id);
+    return {
         id: d.id,
         userId: d.user_id,
         name: d.name,
         label: d.label,
-        online: d.last_seen > now() - 45,
+        online: d.last_seen > onlineSince,
         lastSeen: d.last_seen,
-        files: (JSON.parse(d.inventory) as HostFile[]).filter((f) =>
-          allowed.has(f.title),
-        ),
-      };
-    });
+        files: titles ? (JSON.parse(d.inventory) as HostFile[]).filter(f => titles.has(f.title) && (!needed || needed.get(f.title)?.has(f.ep))) : [],
+    };
+  });
+}
+
+export function roomHostSnapshot(list: number, user: number, blocks: readonly SessionBlock[], detailed: boolean): RoomHostDevice[] {
+  return roomHosts(list, user, blocks).map(({ files, ...device }) => {
+    const episodes = blocks.map(block => [block.anilistId,hostEpisodeFiles(files,block)] as const);
+    if (!detailed) return {...device,counts:Object.fromEntries(episodes.map(([title,items])=>[title,hostEpisodeCounts(items)]))};
+    return {...device,files:episodes.flatMap(([,items])=>[...items.values()].map(({title,ep,state,progress,preparedVersion})=>({
+      title,ep,state,progress,preparedVersion:preparedVersion?"ready":undefined,
+    })))};
+  });
 }
 
 /** Version 2 includes prepared identity, transport generations and negotiation IDs. */

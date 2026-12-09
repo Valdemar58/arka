@@ -15,7 +15,9 @@ import { Img } from "./Img";
 import { Lightbox } from "./Lightbox";
 import { PlotEditButton } from "./PlotEditor";
 import { TitleCard } from "./TitleCard";
-import { Badge, Chip, cx, ErrorBox, Skel, SkelPosters, SkelText } from "./ui";
+import { Badge, Chip, cx, Skel, SkelPosters, SkelText } from "./ui";
+import { PlotEmpty } from "./PlotEmpty";
+import { SectionLoadError } from "./SectionLoadError";
 
 // Персонажи: блок на странице тайтла, вкладка «Персонажи» и страница персонажа. Всё — на серию курсора
 // («Сюжет на серию N»: мой прогресс, другая серия или весь сезон); что раскрыто позже — не показывается.
@@ -129,7 +131,7 @@ export function CharacterStrip({ media }: { media: AnimeDetails }) {
 
 /** Что сейчас показано: не в списке — герои до первой серии; без разбора — только состав AniList; кто появится позже. */
 function CastNotice({ cast }: { cast: TitleCast }) {
-  const text = !cast.built ? "Сюжетного разбора пока нет — показан состав AniList без подробностей."
+  const text = !cast.built ? (cast.analysisDisabled ? "Сюжетный анализ отключён. Показан состав AniList." : "Сюжетного разбора пока нет. Показан состав AniList.")
     : !cast.cursor.inList && cast.cursor.mode === "progress" ? "Тайтла нет в вашем списке — показаны только герои, известные до 1-й серии. Выберите серию, чтобы увидеть больше."
     : cast.hidden > 0 ? `Ещё ${cast.hidden} — появятся после ${cast.cursor.ep} серии.` : null;
   return text ? <p className="mb-3 text-sm text-gray-400">{text}</p> : null;
@@ -140,7 +142,7 @@ function CastNotice({ cast }: { cast: TitleCast }) {
 /** Все персонажи тайтла: выбор серии, группы, поиск; главные крупно, второй план — постерами. */
 export function TitleCharactersView({ id }: { id: number }) {
   const { data: anime } = useAnime(id);
-  const { data: cast, error, isLoading } = useTitleCast(id);
+  const { data: cast, error, isLoading, refetch, isFetching } = useTitleCast(id);
   useRememberTitle(id);
   const [q, setQ] = useState("");
   const [group, setGroup] = useState<number | null>(null);
@@ -149,13 +151,12 @@ export function TitleCharactersView({ id }: { id: number }) {
     return (cast?.members ?? []).filter((m) => (!needle || [m.name, m.native, ...m.aka].some((n) => n?.toLowerCase().includes(needle)))
       && (group === null || m.groups.some((g) => g.id === group)));
   }, [cast, q, group]);
-  if (error) return <ErrorBox error={error} />;
   const main = list.filter((m) => m.role === "MAIN");
   const rest = list.filter((m) => m.role !== "MAIN");
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
+    <div className="page-showcase space-y-6">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="mr-auto">
+        <div className="mr-auto min-w-0">
           <Breadcrumbs items={[{ label: anime ? displayTitle(anime.title) : "Тайтл", href: `/anime/${id}` }, { label: "Персонажи" }]} />
           <h1 className="mt-1 text-2xl font-bold">Персонажи {cast && <span className="text-lg font-normal text-gray-500">{cast.members.length}</span>}</h1>
         </div>
@@ -167,15 +168,17 @@ export function TitleCharactersView({ id }: { id: number }) {
           <Skel className="h-9 w-full max-w-xs rounded-lg" />
           <section className="space-y-3">
             <Skel className="h-4 w-24" />
-            <SkelPosters count={5} className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5" />
+            <SkelPosters count={5} className="grid grid-cols-[repeat(auto-fill,minmax(min(12rem,calc(50%_-_0.5rem)),1fr))] gap-4" />
           </section>
           <section className="space-y-3">
             <Skel className="h-4 w-28" />
-            <SkelPosters count={16} className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8" />
+            <SkelPosters count={16} className="grid grid-cols-[repeat(auto-fill,minmax(min(8rem,30%),1fr))] gap-3" />
           </section>
         </>
       )}
-      {cast && <CastNotice cast={cast} />}
+      {error && <SectionLoadError title="Не удалось загрузить персонажей" error={error} retry={() => void refetch()} busy={isFetching} />}
+      {cast && !cast.members.length && <PlotEmpty title="На эту серию персонажей пока нет" disabled={cast.analysisDisabled} />}
+      {cast && cast.members.length > 0 && <CastNotice cast={cast} />}
       {cast && cast.members.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex h-9 w-full max-w-xs items-center gap-2 rounded-lg bg-gray-800 px-3 ring-1 ring-gray-700 focus-within:ring-accent-500">
@@ -194,7 +197,7 @@ export function TitleCharactersView({ id }: { id: number }) {
       {main.length > 0 && (
         <section>
           <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-gray-400">Главные <span className="text-gray-600">{main.length}</span></h2>
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(12rem,calc(50%_-_0.5rem)),1fr))] gap-4">
             {main.map((m) => <CharacterCard key={m.href} m={m} anilistId={id} big />)}
           </div>
         </section>
@@ -202,7 +205,7 @@ export function TitleCharactersView({ id }: { id: number }) {
       {rest.length > 0 && (
         <section>
           <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-gray-400">Второй план <span className="text-gray-600">{rest.length}</span></h2>
-          <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(8rem,30%),1fr))] gap-3">
             {rest.map((m) => <CharacterCard key={m.href} m={m} anilistId={id} />)}
           </div>
         </section>
@@ -251,11 +254,11 @@ const epRange = (from: number | null, to?: number | null) => (from ? `с. ${from
 /** Страница персонажа: облики (листаются), имена, появления, главные связи, последние события, способности. */
 export function CharacterView({ param }: { param: string }) {
   const router = useRouter();
-  const { data: c, error, isLoading } = useCharacter(param);
+  const { data: c, error, isLoading, refetch, isFetching } = useCharacter(param);
   const remembered = useRememberedTitle();
   const { byId: myList } = useList();
   useEffect(() => { if (c?.redirect) router.replace(c.redirect); }, [c?.redirect, router]);
-  if (error) return <ErrorBox error={error} />;
+  if (error && !c) return <SectionLoadError title="Не удалось загрузить персонажа" error={error} retry={() => void refetch()} busy={isFetching} />;
   if (isLoading || !c || c.redirect) return <CharacterPageSkeleton />;
   // Путь — через тайтл, откуда пришли (если персонаж в нём есть), иначе через тот, что смотрю, иначе через первое появление
   const watching = c.appearances.find((a) => myList.get(a.media.id)?.status === "watching")?.media ?? null;
@@ -286,11 +289,11 @@ export function CharacterView({ param }: { param: string }) {
 /** Страница персонажа до загрузки — та же раскладка: крошки, облик слева, имя и описание, имена, появления. */
 function CharacterPageSkeleton() {
   return (
-    <div className="mx-auto max-w-6xl space-y-4 p-4 sm:p-6" aria-busy>
+    <div className="page-standard @container/character space-y-4" aria-busy>
       <Skel className="h-4 w-72" />
       <div className="space-y-8">
-        <div className="flex flex-col gap-6 md:flex-row">
-          <div className="w-full shrink-0 space-y-2 md:w-80">
+        <div className="flex flex-col gap-6 @min-[42rem]/character:flex-row">
+          <div className="w-full shrink-0 space-y-2 @min-[42rem]/character:w-[min(30%,20rem)]">
             <Skel className="aspect-4/5 w-full rounded-xl" />
             <div className="flex gap-2">{[0, 1, 2, 3].map((i) => <Skel key={i} className="h-16 flex-1 rounded-lg" />)}</div>
           </div>
@@ -334,7 +337,7 @@ function CharacterPage({ c, crumbs, watching, editAt }: { c: CharacterDetails; c
   const events = [...c.events].sort((a, b) => b.anilistId - a.anilistId || (b.epFrom ?? 0) - (a.epFrom ?? 0));
   const mainNames = [...new Map(c.names.filter((n) => n.kind === "имя").map((n) => [n.name, n])).values()].slice(0, 3);
   return (
-    <div className="mx-auto max-w-6xl space-y-4 p-4 sm:p-6">
+    <div className="page-standard @container/character space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Breadcrumbs items={crumbs} />
         {/* Правка графа — админу, у персонажа из разбора серий; серия правки — в тайтле, откуда пришли */}
@@ -347,8 +350,8 @@ function CharacterPage({ c, crumbs, watching, editAt }: { c: CharacterDetails; c
         )}
       </div>
       <div className="space-y-8">
-      <div className="flex flex-col gap-6 md:flex-row">
-        <div className="w-full shrink-0 md:w-80">
+      <div className="flex flex-col gap-6 @min-[42rem]/character:flex-row">
+        <div className="w-full shrink-0 @min-[42rem]/character:w-[min(30%,20rem)]">
           {images.length ? (
             <Gallery images={images} index={Math.min(shot, images.length - 1)} onIndex={setShot} onOpen={() => setViewer(shot)} portrait />
           ) : (
@@ -411,7 +414,7 @@ function CharacterPage({ c, crumbs, watching, editAt }: { c: CharacterDetails; c
         </div>
       </section>
 
-      <div className="grid gap-8 lg:grid-cols-2">
+      <div className="grid gap-8 @min-[56rem]/character:grid-cols-2">
         <section>
           <div className="mb-3 flex items-baseline gap-3">
             <h2 className="mr-auto text-xl font-bold">{allRels ? "Все связи" : "Главные связи"}</h2>
@@ -432,7 +435,7 @@ function CharacterPage({ c, crumbs, watching, editAt }: { c: CharacterDetails; c
                 </Link>
               ))}
             </div>
-          ) : <PlotEmpty />}
+          ) : <CharacterDetailEmpty />}
         </section>
         <section>
           <div className="mb-3 flex items-baseline gap-3">
@@ -450,14 +453,14 @@ function CharacterPage({ c, crumbs, watching, editAt }: { c: CharacterDetails; c
                 </li>
               ))}
             </ol>
-          ) : <PlotEmpty />}
+          ) : <CharacterDetailEmpty />}
         </section>
       </div>
 
       {c.abilities && c.abilities.length > 0 && (
         <section>
           <h2 className="mb-3 text-xl font-bold">Способности</h2>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-2 @min-[36rem]/character:grid-cols-2 @min-[54rem]/character:grid-cols-3">
             {c.abilities.map((a) => (
               <div key={a.name} className="space-y-1 rounded-xl bg-gray-800/50 p-3 ring-1 ring-gray-700">
                 <p className="flex items-center gap-2"><span className="mr-auto text-sm font-semibold">{a.name}</span>
@@ -478,7 +481,7 @@ function CharacterPage({ c, crumbs, watching, editAt }: { c: CharacterDetails; c
   );
 }
 
-function PlotEmpty() {
+function CharacterDetailEmpty() {
   return (
     <p className="rounded-xl bg-gray-800/40 px-4 py-3 text-sm text-gray-400 ring-1 ring-gray-700">
       Появится после разбора серий — и только до серии, которую вы досмотрели.

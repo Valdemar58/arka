@@ -8,7 +8,9 @@ import { Breadcrumbs, useRememberTitle } from "./Breadcrumbs";
 import { EpisodePicker } from "./Characters";
 import { EVENT_TONE, eventHref } from "./Events";
 import { Img } from "./Img";
-import { Badge, Chip, ErrorBox, Skel, SkelText } from "./ui";
+import { Badge, Chip, Skel, SkelText } from "./ui";
+import { PlotEmpty } from "./PlotEmpty";
+import { SectionLoadError } from "./SectionLoadError";
 
 // Места тайтла: список (по виду, с родителем и числом событий) и страница места — названия по сериям,
 // во что вложено, что внутри и рядом, события здесь и кто бывал. Всё — на «Сюжет на серию N».
@@ -22,21 +24,20 @@ const placeHref = (id: number, placeId: number) => `/anime/${id}/places/${placeI
 
 export function PlacesView({ id }: { id: number }) {
   const { data: anime } = useAnime(id);
-  const { data, error, isLoading } = useTitlePlaces(id);
+  const { data, error, isLoading, refetch, isFetching } = useTitlePlaces(id);
   useRememberTitle(id);
   const [kind, setKind] = useState<string | null>(null);
   const kinds = useMemo(() => [...new Set((data?.places ?? []).map((p) => p.kind))], [data]);
-  if (error) return <ErrorBox error={error} />;
   const list = (data?.places ?? []).filter((p) => kind === null || p.kind === kind);
   return (
-    <div className="mx-auto max-w-6xl space-y-5 p-4 sm:p-6">
+    <div className="page-showcase space-y-5">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="mr-auto">
+        <div className="mr-auto min-w-0">
           <Breadcrumbs items={[{ label: anime ? displayTitle(anime.title) : "Тайтл", href: `/anime/${id}` }, { label: "Места" }]} />
           <h1 className="mt-1 text-2xl font-bold">Места {data && <span className="text-lg font-normal text-gray-500">{data.places.length}</span>}</h1>
         </div>
         {data?.map && <Link href={`/anime/${id}/map`} className="flex items-center gap-1.5 text-sm text-accent-300 hover:text-accent-200"><MapPinIcon className="h-4 w-4" />На карте</Link>}
-        {data ? <EpisodePicker anilistId={id} cursor={data.cursor} /> : <Skel className="h-9 w-44 rounded-full" />}
+        {data ? <EpisodePicker anilistId={id} cursor={data.cursor} /> : isLoading && <Skel className="h-9 w-44 rounded-full" />}
       </div>
       {kinds.length > 1 && (
         <div className="flex flex-wrap gap-2">
@@ -44,8 +45,8 @@ export function PlacesView({ id }: { id: number }) {
           {kinds.map((k) => <Chip key={k} active={kind === k} onClick={() => setKind(kind === k ? null : k)}>{k}</Chip>)}
         </div>
       )}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {isLoading && Array.from({ length: 9 }, (_, i) => <Skel key={i} className="h-28 w-full rounded-xl" />)}
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,21rem),1fr))] gap-3">
+        {isLoading && Array.from({ length: 12 }, (_, i) => <Skel key={i} className="h-28 w-full rounded-xl" />)}
         {list.map((p) => (
           <Link key={p.id} href={placeHref(id, p.id)} className="flex flex-col gap-1.5 rounded-xl bg-gray-800/50 p-4 ring-1 ring-gray-700 transition hover:ring-gray-500">
             <div className="flex items-center gap-2">
@@ -58,7 +59,8 @@ export function PlacesView({ id }: { id: number }) {
           </Link>
         ))}
       </div>
-      {data && !data.places.length && <p className="text-gray-400">Мест на эту серию пока нет.</p>}
+      {error && <SectionLoadError title="Не удалось загрузить места" error={error} retry={() => void refetch()} busy={isFetching} />}
+      {data && !data.places.length && <PlotEmpty title="Мест на эту серию пока нет" disabled={data.analysisDisabled} />}
       {data && data.hidden > 0 && <p className="text-sm text-gray-500">Ещё {plural(data.hidden, "место появится", "места появятся", "мест появятся")} после {data.cursor.ep} серии.</p>}
     </div>
   );
@@ -66,9 +68,8 @@ export function PlacesView({ id }: { id: number }) {
 
 export function PlaceView({ id, placeId }: { id: number; placeId: number }) {
   const { data: anime } = useAnime(id);
-  const { data: p, error, isLoading } = usePlace(id, placeId);
+  const { data: p, error, isLoading, refetch, isFetching } = usePlace(id, placeId);
   useRememberTitle(id);
-  if (error) return <ErrorBox error={error} />;
   const crumbs = [
     { label: anime ? displayTitle(anime.title) : "Тайтл", href: `/anime/${id}` }, { label: "Места", href: `/anime/${id}/places` },
     ...(p?.path ?? []).map((x) => ({ label: x.name, href: placeHref(id, x.id) })),
@@ -77,15 +78,18 @@ export function PlaceView({ id, placeId }: { id: number; placeId: number }) {
   const head = (
     <div className="flex flex-wrap items-center gap-3">
       <div className="mr-auto min-w-0"><Breadcrumbs items={crumbs} /></div>
-      {p ? <EpisodePicker anilistId={id} cursor={p.cursor} /> : <Skel className="h-9 w-44 rounded-full" />}
+      {p ? <EpisodePicker anilistId={id} cursor={p.cursor} /> : isLoading && <Skel className="h-9 w-44 rounded-full" />}
     </div>
   );
+  if (error && !p) return <div className="page-settings @container/place space-y-6">{head}
+    <SectionLoadError title="Не удалось загрузить место" error={error} retry={() => void refetch()} busy={isFetching} />
+  </div>;
   if (isLoading || !p) return (
-    <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6" aria-busy>
+    <div className="page-settings @container/place space-y-6" aria-busy>
       {head}
       <div className="space-y-2"><Skel className="h-9 w-72" /><Skel className="h-4 w-48" /></div>
       <SkelText lines={3} className="max-w-2xl" />
-      <div className="grid gap-6 md:grid-cols-2"><Skel className="h-48 w-full rounded-xl" /><Skel className="h-48 w-full rounded-xl" /></div>
+      <div className="grid gap-6 @min-[44rem]/place:grid-cols-2"><Skel className="h-48 w-full rounded-xl" /><Skel className="h-48 w-full rounded-xl" /></div>
     </div>
   );
   if (p.hiddenUntil !== null) return (
@@ -96,7 +100,7 @@ export function PlaceView({ id, placeId }: { id: number; placeId: number }) {
     </div>
   );
   return (
-    <div className="mx-auto max-w-5xl space-y-8 p-4 sm:p-6">
+    <div className="page-settings @container/place space-y-8">
       {head}
       <div className="space-y-3">
         <div className="space-y-1">
@@ -117,7 +121,7 @@ export function PlaceView({ id, placeId }: { id: number; placeId: number }) {
         </section>
       )}
 
-      <div className="grid gap-8 md:grid-cols-2">
+      <div className="grid gap-8 @min-[44rem]/place:grid-cols-2">
         <section className="space-y-3">
           <h2 className="text-xl font-bold">События здесь <span className="text-base font-normal text-gray-500">{p.events.length}</span></h2>
           {p.events.length ? (
@@ -152,7 +156,7 @@ export function PlaceView({ id, placeId }: { id: number; placeId: number }) {
           {(p.children.length > 0 || p.links.length > 0) && (
             <section className="space-y-3">
               <h2 className="text-xl font-bold">Внутри и рядом</h2>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-2">
                 {p.children.map((c) => (
                   <Link key={`c${c.id}`} href={placeHref(id, c.id)} className="rounded-xl bg-gray-800/50 px-3 py-2 ring-1 ring-gray-700 hover:ring-gray-500">
                     <span className="block text-[11px] text-gray-500">внутри · {c.kind}</span>

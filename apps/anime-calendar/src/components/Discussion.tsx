@@ -51,7 +51,7 @@ function Composer({ onSubmit, initial, autoFocus, submitText = "Отправит
       <textarea aria-label="Комментарий" ref={ref} value={body} onChange={(e) => setBody(e.target.value)} autoFocus={autoFocus} rows={2}
         onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void send(); }}
         placeholder="Что думаете?" maxLength={4000}
-        className="w-full resize-none rounded-lg border border-gray-600 bg-gray-900/70 px-3 py-2 text-sm leading-relaxed focus:border-indigo-500 focus:outline-none" />
+        className="form-field w-full resize-none px-3 py-2 text-sm leading-relaxed" />
       <div className="flex flex-wrap items-center gap-3 text-sm text-gray-400">
         <label className="flex cursor-pointer items-center gap-1.5">
           <input type="checkbox" checked={spoiler} onChange={(e) => setSpoiler(e.target.checked)} className="accent-amber-500" />
@@ -61,7 +61,7 @@ function Composer({ onSubmit, initial, autoFocus, submitText = "Отправит
           <label className="flex items-center gap-1.5">
             к серии
             <input value={episode} onChange={(e) => setEpisode(e.target.value.replace(/\D/g, "").slice(0, 4))} inputMode="numeric" placeholder="—"
-              className="h-7 w-12 rounded border border-gray-600 bg-gray-900 text-center text-sm focus:border-indigo-500 focus:outline-none" />
+              className="form-field h-7 w-12 rounded text-center text-sm" />
           </label>
         )}
         <span className="ml-auto flex gap-2">

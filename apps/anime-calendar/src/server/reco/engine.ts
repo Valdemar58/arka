@@ -71,8 +71,7 @@ function listHash(rows: EntryRow[]): string {
   return createHash("sha1").update(`p5|${sig}`).digest("hex");
 }
 
-async function loadTaste(userId: number): Promise<Taste> {
-  const rows = getRows(userId);
+async function loadTaste(userId: number, rows = getRows(userId), hash = listHash(rows)): Promise<Taste> {
   const ids = rows.map((r) => r.anilist_id);
   await ensureProfileData(ids);
   const profiles = getProfiles(ids);
@@ -83,7 +82,7 @@ async function loadTaste(userId: number): Promise<Taste> {
   }));
   const mean = meanScore(entries);
   const weights = new Map(rows.map((r, i) => [r.anilist_id, entryWeight(entries[i], mean)]));
-  return { rows, weights, profiles, hash: listHash(rows) };
+  return { rows, weights, profiles, hash };
 }
 
 const titleOf = (d: ProfileData) => d.titleRu ?? d.title;
@@ -357,13 +356,16 @@ async function rerank(userId: number, portrait: Portrait, items: Recommendation[
 type Cached = { list_hash: string; portrait: string | null; recs: string | null; updated_at: number };
 
 export async function recommendations(userId: number, force = false): Promise<RecoResponse> {
-  const t = await loadTaste(userId);
+  const rows = getRows(userId);
+  const hash = listHash(rows);
+  const cached = db.prepare<[number], Cached>("SELECT list_hash, portrait, recs, updated_at FROM user_taste WHERE user_id = ?").get(userId);
+  const fresh = cached && cached.list_hash === hash && now() - cached.updated_at < 12 * 3600;
+  if (fresh && !force && cached.recs) return JSON.parse(cached.recs) as RecoResponse;
+
+  const t = await loadTaste(userId, rows, hash);
   const embedOk = await embedAvailable();
   const llm = (await taskAvailable("portrait")) || (await taskAvailable("rerank"));
   const rerankOk = await taskAvailable("rerank");
-  const cached = db.prepare<[number], Cached>("SELECT list_hash, portrait, recs, updated_at FROM user_taste WHERE user_id = ?").get(userId);
-  const fresh = cached && cached.list_hash === t.hash && now() - cached.updated_at < 12 * 3600;
-  if (fresh && !force && cached.recs) return JSON.parse(cached.recs) as RecoResponse;
 
   // Мои тайтлы — в начало очереди анализа, кандидаты — следом
   enqueueProfiles(t.rows.map((r) => r.anilist_id), true);
