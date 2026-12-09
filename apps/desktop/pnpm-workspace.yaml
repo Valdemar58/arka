@@ -1,7 +1,11 @@
 overrides:
+  # ASAR 3 uses the removed glob callback API. Upgrade its caller together with glob.
+  '@electron/asar@3': '4.3.4'
+  # Our Windows target is NSIS. The unused Squirrel peer pulls temp -> rimraf 2 -> glob 7.
+  'app-builder-lib>electron-builder-squirrel-windows': '-'
   'bittorrent-tracker>ip': '-'
   'minimatch@>=7 <11.0.10': '11.0.10'
-  'cross-spawn@>=7 <7.1.0': '7.1.0'
+  'cross-spawn@>=7 <7.1.1': '7.1.1'
   'tar@<8.0.4': '8.0.4'
 patchedDependencies:
   bittorrent-tracker@11.2.3: patches/bittorrent-tracker@11.2.3.patch
