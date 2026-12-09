@@ -1,4 +1,6 @@
 "use client";
+import brand from "@/brand.json";
+import { ArkaLogo } from "@/components/ArkaLogo";
 import {
   ArrowDownTrayIcon,
   ArrowTopRightOnSquareIcon,
@@ -63,13 +65,13 @@ function useNav(pathname: string) {
   });
 }
 
-function Logo({ compact, textClass }: { compact?: boolean; textClass?: string }) {
+function Logo({ width = "w-[84px]" }: { width?: string }) {
   return (
-    <Link href="/" className="flex shrink-0 items-center gap-2 px-2">
-      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-linear-to-br from-indigo-600 to-purple-600 text-lg font-black">
-        A
+    <Link href="/" aria-label={`${brand.displayName} — главная`} className="flex h-10 shrink-0 items-center">
+      {/* The first 128 units of the 383 × 128 wordmark are the complete arch. */}
+      <span className={cx("overflow-hidden transition-[width] duration-200 motion-reduce:transition-none", width)}>
+        <ArkaLogo className="h-7 w-auto max-w-none md:h-8" />
       </span>
-      <span className={cx("whitespace-nowrap text-lg font-bold tracking-tight", compact && "hidden sm:inline", textClass, "transition-opacity duration-150")}>Аниме-календарь</span>
     </Link>
   );
 }
@@ -109,6 +111,7 @@ function useSidebar(initial: SidebarMode, pathname: string, menuOpen = false) {
   return {
     mode, toggle, enter, leave, overlay,
     width: overlay ? "w-64" : pick("w-16", "w-16 xl:w-64", "w-64"),
+    logoWidth: overlay ? "w-24" : pick("w-8", "w-8 xl:w-24", "w-24"),
     pad: pick("md:pl-16", "md:pl-16 xl:pl-64", "md:pl-64"),
     // Подписи в свёрнутой панели прозрачны (иначе из-под иконок торчат первые буквы); линия вместо заголовка раздела — наоборот
     label: overlay ? "" : pick("opacity-0", "opacity-0 xl:opacity-100", ""),
@@ -152,8 +155,8 @@ function Shell({ userName, sidebar = "collapsed", children }: ShellProps) {
       <aside onMouseEnter={bar.enter} onMouseLeave={bar.leave}
         className={cx("fixed inset-y-0 left-0 z-50 hidden flex-col border-r border-gray-800 backdrop-blur transition-[width] duration-200 md:flex",
           bar.width, bar.overlay ? "bg-gray-800/95 shadow-2xl" : "bg-gray-800/60")}>
-        <div className="flex h-16 shrink-0 items-center overflow-hidden px-1">
-          <Logo textClass={bar.label} />
+        <div className="flex h-16 shrink-0 items-center overflow-hidden pl-4">
+          <Logo width={bar.logoWidth} />
         </div>
         <SidebarNavigation labelClass={bar.label} onOpenChange={setMoreOpen} items={[
           ...nav(NAV).map(n=>({...n,group:["/friends","/groups"].includes(n.href)?"Вместе":["/downloads","/settings"].includes(n.href)?"Управление":"Медиатека",badge:n.href==="/groups"?groupInvites:0})),
@@ -189,7 +192,7 @@ function Shell({ userName, sidebar = "collapsed", children }: ShellProps) {
         {/* Верхняя панель с поиском */}
         <header className="app-header sticky top-0 z-40 flex flex-wrap items-center gap-1.5 border-b md:h-16 md:flex-nowrap md:gap-3 border-gray-800 bg-gray-900 px-4 py-2 md:py-0 lg:px-8">
           <div className="md:hidden">
-            <Logo compact />
+            <Logo />
           </div>
           <ModeSwitch className="hidden md:flex" />
           <SearchBox />

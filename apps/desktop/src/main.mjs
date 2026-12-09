@@ -118,7 +118,7 @@ let storageLocations;
 let metadataRequest;
 let transport;
 const root = dirname(fileURLToPath(import.meta.url));
-const defaultMedia = () => config.downloadFolder || (!app.isPackaged&&process.env.HOME_THEATER_TEST_PROFILE?join(app.getPath("userData"),"media"):join(app.getPath("videos"),"home_theater"));
+const defaultMedia = () => config.downloadFolder || (!app.isPackaged&&process.env.HOME_THEATER_TEST_PROFILE?join(app.getPath("userData"),"media"):join(app.getPath("videos"),product.mediaDirectory));
 // Isolated developer fixtures must not overwrite a user's real account/library.
 if (!app.isPackaged && process.env.HOME_THEATER_TEST_PROFILE) app.setPath("userData", process.env.HOME_THEATER_TEST_PROFILE);
 protocol.registerSchemesAsPrivileged([
@@ -195,7 +195,7 @@ async function accountBinding(action="status") {
   bindingBusy=true;
   try {
     await requireServer();
-    const dir=!app.isPackaged && process.env.HOME_THEATER_TEST_PROFILE ? app.getPath("userData") : join(app.getPath("appData"),"home_theater-device");
+    const dir=!app.isPackaged && process.env.HOME_THEATER_TEST_PROFILE ? app.getPath("userData") : join(app.getPath("appData"),product.deviceDirectory);
     const key=await installationKey(join(dir,"installation.key"));
     const r=await profileSession().fetch(config.server+"/api/desktop/binding",{method:"POST",headers:{"Content-Type":"application/json",Origin:config.server},body:JSON.stringify({action,key,label:hostname().slice(0,80),platform:process.platform,previousToken:token||undefined}),redirect:"error",signal:AbortSignal.timeout(15000)});
     let result=await r.json();
@@ -258,7 +258,7 @@ async function openApp(room, destination) {
     if (webWindow && !webWindow.isDestroyed() && webWindow.webContents.navigationHistory.canGoBack())
       webWindow.webContents.navigationHistory.goBack();
   };
-  const appMenu = Menu.buildFromTemplate([{ label: "home_theater", submenu: [
+  const appMenu = Menu.buildFromTemplate([{ label: product.name, submenu: [
     { id: "desktop-back", label: "Назад", accelerator: "Alt+Left", enabled: false, click: goBack },
     { label:"Настройки приложения",click:()=>{void setupAction("setup-updates-panel",{});} },
     { label: "Локальные файлы", click: () => { void setupAction("setup-local-library",{}); } },
@@ -354,7 +354,7 @@ async function openApp(room, destination) {
     webWindow.show();webWindow.focus();
   } catch {
     webWindow.destroy(); webWindow = null;
-    networkError = "Сервер недоступен. Локальная библиотека сохранена. Повторите открытие home_theater после восстановления связи.";
+    networkError = `Сервер недоступен. Локальная библиотека сохранена. Откройте ${product.name} снова после восстановления связи.`;
     await window.loadURL("hostapp://local/loading.html");window.show();
   }
 }
@@ -373,7 +373,7 @@ function snapshot() {
       name: basename(path),
     })),
     downloads: downloads?.snapshot() || [],
-    downloadFolder: storageLocations?.defaultId ? storageLocations.root() : config.downloadFolder || join(app.getPath("videos"), "home_theater"),
+    downloadFolder: storageLocations?.defaultId ? storageLocations.root() : config.downloadFolder || join(app.getPath("videos"), product.mediaDirectory),
   };
 }
 async function addStorageLocation(volume,name) {
@@ -753,7 +753,7 @@ else {
       await mkdir(app.getPath("userData"), { recursive: true });
       protocol.handle("hostapp", (req) => {
         const name = new URL(req.url).pathname.slice(1) || "index.html";
-        if (!["index.html", "renderer.js", "style.css", "stream-provider.js", "rtc.html", "onboarding.html", "onboarding.css", "onboarding.js", "server-picker.js", "product.mjs", "icon.png", "loading.html", "loading.css", "loading.js"].includes(name))
+        if (!["index.html", "renderer.js", "style.css", "stream-provider.js", "rtc.html", "onboarding.html", "onboarding.css", "onboarding.js", "server-picker.js", "product.mjs", "brand.mjs", "brand-page.js", "icon.png", "arka.svg", "loading.html", "loading.css", "loading.js"].includes(name))
           return new Response("Not found", { status: 404 });
         return net.fetch(pathToFileURL(join(root, name)).toString());
       });
@@ -780,6 +780,8 @@ else {
         return action(kind, data);
       });
       window = new BrowserWindow({
+        title: product.name,
+        icon: join(root, process.platform === "win32" ? "icon.ico" : "icon.png"),
         show:false,
         autoHideMenuBar:true,
         width: 1280,

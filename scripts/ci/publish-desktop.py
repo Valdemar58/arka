@@ -19,7 +19,7 @@ def main():
     if release and release['target_commitish']!=a.commit:raise RuntimeError('Draft belongs to a different source revision')
     published=bool(release and not release['draft'])
     if not release:
-        subprocess.run(['gh','release','create',tag,'--repo',repo,'--target',a.commit,'--draft',*(['--prerelease'] if preview else []),'--title','home_theater '+a.version,'--notes','Windows; Linux/Arch — preview. Обновление проверяется до подключения к серверу. Первый переход со старых сборок требует установки этого пакета.'],check=True)
+        subprocess.run(['gh','release','create',tag,'--repo',repo,'--target',a.commit,'--draft',*(['--prerelease'] if preview else []),'--title',json.loads((pathlib.Path(__file__).resolve().parents[2]/'brand/product.json').read_text(encoding='utf-8'))['displayName']+' '+a.version,'--notes','Windows; Linux/Arch — preview. Обновление проверяется до подключения к серверу. Для обновления установленного клиента перезапустите приложение.'],check=True)
     files=sorted(str(f) for f in assets.iterdir() if f.is_file() and (f.suffix in ('.exe','.AppImage','.blockmap','.yml') and not f.name.startswith('builder-') or f.name in ('SHA256SUMS.txt','release.json')))
     if published:
         # A network failure after release publication must permit repairing only the pointer.

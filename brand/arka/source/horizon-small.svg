@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" role="img">
+  <title>Arka — Горизонт, 16–32 px</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#5442E4"/><stop offset=".46" stop-color="#A58BFF"/><stop offset="1" stop-color="#F7C8DF"/></linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M2 25V16a14 14 0 0 1 28 0v9Z"/>
+  <path fill="#FFFBFF" d="M12 5q0 3-3 3 3 0 3 3 0-3 3-3-3 0-3-3Z"/>
+  <circle cx="16" cy="17" r="6" fill="#FFF6E0"/>
+  <path fill="#5843D2" d="M2 15q8 2 17 8L9 30H5q-3 0-3-3Z"/>
+  <path fill="#3932A6" d="M2 27C15 23 22 17 30 14v13q0 3-3 3H5q-3 0-3-3Z"/>
+  <path fill="#EFEFFF" d="M18 21Q12 24 19 24C26 24 18 28 16 30H7C11 27 23 25 17 25Q9 25 18 21Z"/>
+</svg>

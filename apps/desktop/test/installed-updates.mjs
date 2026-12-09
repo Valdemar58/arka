@@ -19,7 +19,11 @@ assert(root.startsWith(output));
 const nonce=randomBytes(4).toString("hex"),name="home_theater_update_check_"+nonce,applicationId="org.hometheater.desktop.update-check-"+nonce;
 const differential=process.argv.includes("--differential");
 const productVersion=JSON.parse(await readFile(join(desktop,"package.json"),"utf8")).version;
-const current=differential?productVersion:"0.5.0-rc.12",target=differential?require("semver").inc(productVersion,"prerelease"):productVersion,install=join(root,"installed"),userdata=join(root,"userdata"),appdata=join(root,"appdata"),resultFile=join(root,"result.json"),trace=join(root,"trace.jsonl"),retryFile=join(root,"retry"),compatBlocked=join(root,"compat-blocked.json"),compatRetry=join(root,"compat-retry");
+const previousArg=process.argv.indexOf("--previous-desktop");
+const previous=previousArg<0?null:resolve(process.argv[previousArg+1]);
+const oldPackage=previous?JSON.parse(await readFile(join(previous,"package.json"),"utf8")):null;
+const current=oldPackage?.version??(differential?productVersion:"0.5.0-rc.12"),target=differential&&!previous?require("semver").inc(productVersion,"prerelease"):productVersion,install=join(root,"installed"),userdata=join(root,"userdata"),appdata=join(root,"appdata"),resultFile=join(root,"result.json"),trace=join(root,"trace.jsonl"),retryFile=join(root,"retry"),compatBlocked=join(root,"compat-blocked.json"),compatRetry=join(root,"compat-retry");
+assert(require("semver").lt(current,target));
 const api=[],requests=[],probes=[],transfers=[],assets=new Map();let corrupt=!differential,compatible=false,metadata,initial,round="checksum",fault="none",cacheDirectory;
 const server=createServer(async(req,res)=>{try{
   const url=new URL(req.url,"http://localhost");requests.push(url.pathname);await writeFile(join(root,"requests.json"),JSON.stringify({requests,api}));
@@ -66,10 +70,15 @@ const ps=value=>"'"+value.replaceAll("'","''")+"'";
 function stopInstalled(){if(!resolve(install).startsWith(root))throw Error("Unsafe cleanup target");const exe=join(install,name+".exe");execFileSync("powershell.exe",["-NoProfile","-Command",`Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq ${ps(exe)} } | ForEach-Object { Stop-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }`],{windowsHide:true});}
 
 async function build(version,label){
-  const directory=join(root,label);await mkdir(directory,{recursive:true});await cp(join(desktop,"src"),join(directory,"src"),{recursive:true});
-  await cp(join(desktop,"build"),join(directory,"build"),{recursive:true});
+  const source=previous&&label==="old"?previous:desktop;
+  const directory=join(root,label);await mkdir(directory,{recursive:true});await cp(join(source,"src"),join(directory,"src"),{recursive:true});
+  await cp(join(source,"build"),join(directory,"build"),{recursive:true});
   await symlink(join(desktop,"node_modules"),join(directory,"node_modules"),"junction");
-  const pkg=JSON.parse(await readFile(join(desktop,"package.json"),"utf8"));pkg.name=name;pkg.version=version;pkg.main="test-entry.mjs";pkg.build={...pkg.build,appId:applicationId,productName:name,publish:[{...pkg.build.publish[0],url:feed}],files:["src/**/*","test-entry.mjs","package.json"],directories:{output:join(directory,"out")},artifactName:"test-${version}-${os}-${arch}.${ext}"};
+  const pkg=JSON.parse(await readFile(join(source,"package.json"),"utf8"));
+  const display=previous&&label==="new"?pkg.build.productName+"-test-"+nonce:name;
+  pkg.name=name;pkg.version=version;pkg.main="test-entry.mjs";pkg.build={...pkg.build,appId:applicationId,productName:display,publish:[{...pkg.build.publish[0],url:feed}],files:["src/**/*","test-entry.mjs","package.json"],directories:{output:join(directory,"out")},artifactName:"test-${version}-${os}-${arch}.${ext}"};
+  pkg.build.win.executableName=name;
+  pkg.build.nsis.shortcutName=display;
   await writeFile(join(directory,"package.json"),JSON.stringify(pkg));
   await writeFile(join(directory,"test-entry.mjs"),`import {app,session,safeStorage,webContents} from "electron";import fs from "node:fs";import path from "node:path";import {StartupUpdates} from "./src/updates.mjs";
 const user=${JSON.stringify(userdata)},data=${JSON.stringify(appdata)},result=${JSON.stringify(resultFile)},origin=${JSON.stringify(origin)};fs.mkdirSync(user,{recursive:true});fs.mkdirSync(data,{recursive:true});app.setPath("userData",user);app.setPath("appData",data);

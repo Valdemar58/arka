@@ -3,7 +3,7 @@ import {product} from "./product.mjs";
 export const clientCapabilities=Object.freeze(["accounts-v1","device-binding-v1","desktop-commands-v1","host-transport-v2"]);
 const requiredServerCapabilities=clientCapabilities;
 export function assessServer(info){
-  if(info?.service!=="home_theater")throw Error("Это другой сервис или сервер ещё не поддерживает desktop.");
+  if(info?.service!==product.service)throw Error("Это другой сервис или сервер ещё не поддерживает desktop.");
   // Explicit compatibility with the deployed, pre-manifest protocol 2 API.
   if(!Object.hasOwn(info,"desktop")){
     if(info.desktopProtocol!==product.protocol)throw Error("Протокол сервера не поддерживается. Обновите сервер или выберите совместимый сервер.");

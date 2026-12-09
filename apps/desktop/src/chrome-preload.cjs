@@ -50,7 +50,7 @@ window.addEventListener("DOMContentLoaded", () => {
     .queue-meter span:last-child b{background:#80d9b0}
     #download-panel footer{display:flex;justify-content:flex-end}
     #download-panel footer button{width:100%;background:#243148;color:#c6c2ff}
-  </style><nav aria-label="Навигация приложения"><button id="back" aria-label="Назад" title="Назад (Alt+←)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button><button id="menu" aria-label="Выбрать сервер" aria-haspopup="menu"><span id="server">home_theater</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button><button id="download-queue" aria-label="Очередь загрузок этого компьютера" title="Очередь загрузок этого компьютера" aria-expanded="false" aria-controls="download-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="download-count" aria-hidden="true" hidden></span></button></nav><section id="download-panel" aria-label="Очередь загрузок" hidden></section>`;
+  </style><nav aria-label="Навигация приложения"><button id="back" aria-label="Назад" title="Назад (Alt+←)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button><button id="menu" aria-label="Выбрать сервер" aria-haspopup="menu"><span id="server"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button><button id="download-queue" aria-label="Очередь загрузок этого компьютера" title="Очередь загрузок этого компьютера" aria-expanded="false" aria-controls="download-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="download-count" aria-hidden="true" hidden></span></button></nav><section id="download-panel" aria-label="Очередь загрузок" hidden></section>`;
   root.querySelector("#menu").addEventListener("click",()=>{closeQueue();ipcRenderer.send("desktop-menu");});
   ipcRenderer.on("desktop-picker-state",(_event,state)=>{const menu=root.querySelector("#menu");menu.setAttribute("aria-expanded",String(!!state.open));if(state.focus)menu.focus();});
   const back = root.querySelector("#back");
@@ -185,7 +185,7 @@ window.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("pagehide",()=>clearInterval(queueTimer),{once:true});
   window.addEventListener("resize",placeQueue);
   void refreshQueue();
-  ipcRenderer.on("desktop-navigation-state",(_event,state)=>{back.disabled=!state?.canGoBack;const label=root.querySelector("#server");label.textContent=state?.server||"home_theater";label.title=label.textContent;});
+  ipcRenderer.on("desktop-navigation-state",(_event,state)=>{back.disabled=!state?.canGoBack;const label=root.querySelector("#server");label.textContent=state?.server||"";label.title=label.textContent;});
   const style = document.createElement("style");
   style.textContent = `html{padding-top:40px;scroll-padding-top:120px}body{min-height:calc(100vh - 40px)!important}.app-header{top:40px!important}aside.fixed{top:40px!important;height:calc(100dvh - 40px)!important}html:is(:fullscreen,:has(:fullscreen)){padding-top:0}html:is(:fullscreen,:has(:fullscreen)) #home-theater-chrome{display:none}`;
   document.head.append(style);

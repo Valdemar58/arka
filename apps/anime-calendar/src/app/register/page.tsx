@@ -1,6 +1,6 @@
 import { LoginForm } from "../login/LoginForm";
 export const metadata = {
-  title: "Регистрация · home_theater",
+  title: "Регистрация",
   robots: { index: false, follow: false },
 };
 export default function Page() {
