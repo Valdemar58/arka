@@ -1,10 +1,10 @@
 {
   "name": "home-theater-desktop",
-  "version": "0.5.0-rc.30",
+  "version": "0.5.0-rc.31",
   "private": true,
   "desktopName": "home_theater.desktop",
-  "description": "home_theater desktop media host",
-  "author": "home_theater contributors",
+  "description": "Arka desktop media host",
+  "author": "Arka contributors",
   "type": "module",
   "main": "src/main.mjs",
   "scripts": {
@@ -20,7 +20,7 @@
   },
   "build": {
     "appId": "org.hometheater.desktop",
-    "productName": "home_theater",
+    "productName": "Arka",
     "directories": {
       "output": "release"
     },
@@ -38,9 +38,11 @@
     ],
     "artifactName": "home_theater-${version}-${os}-${arch}.${ext}",
     "win": {
+      "icon": "src/icon.ico",
       "target": [
         "nsis"
-      ]
+      ],
+      "executableName": "home_theater"
     },
     "nsis": {
       "include": "build/installer.nsh",
@@ -48,10 +50,11 @@
       "perMachine": false,
       "allowElevation": false,
       "allowToChangeInstallationDirectory": true,
-      "deleteAppDataOnUninstall": false
+      "deleteAppDataOnUninstall": false,
+      "shortcutName": "Arka"
     },
     "linux": {
-      "artifactName": "${productName}.AppImage",
+      "artifactName": "home_theater.AppImage",
       "target": [
         "AppImage"
       ],

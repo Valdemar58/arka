@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { Button } from "@/components/ui";
+import { ArkaLogo } from "@/components/ArkaLogo";
 export default function Page() {
   const [state, setState] = useState<{ name: string; access: string } | null>(
     null,
@@ -34,7 +35,7 @@ export default function Page() {
   return (
     <main className="flex min-h-dvh items-center justify-center bg-gray-900 px-5">
       <section className="w-full max-w-md space-y-5">
-        <p className="text-sm font-semibold text-accent-200">home_theater</p>
+        <ArkaLogo className="h-9 w-auto" />
         <h1 className="text-2xl font-semibold">
           {state?.access === "blocked" ? "Доступ отозван" : "Ожидаем одобрения"}
         </h1>

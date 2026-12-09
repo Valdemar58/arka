@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="560" viewBox="0 0 1440 560">
+  <title>Arka — Просвет. Арки</title>
+  <defs>
+    <linearGradient id="glaze" x1=".1" y1=".9" x2=".9" y2=".05">
+      <stop stop-color="#243F83"/><stop offset=".45" stop-color="#151B3D"/><stop offset="1" stop-color="#39337F"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" x2="1" y1=".82" y2=".18">
+      <stop stop-color="#6AD6F7"/><stop offset=".4" stop-color="#4F5093"/><stop offset=".7" stop-color="#262663"/><stop offset="1" stop-color="#AB93FF"/>
+    </linearGradient>
+  </defs>
+  <path fill="#0F122A" d="M0 0H1440V560H0Z"/>
+  <g fill="url(#glaze)" stroke="url(#rim)" stroke-width="2">
+    <path opacity=".36" d="M-50 -40H1490V600H1120V455a400 400 0 0 0-800 0V600H-50Z"/>
+    <path opacity=".54" d="M-50 -40H1490V600H1220V466a500 500 0 0 0-1000 0V600H-50Z"/>
+    <path opacity=".72" d="M-50 -180H1490V600H1320V463a600 600 0 0 0-1200 0V600H-50Z"/>
+  </g>
+</svg>

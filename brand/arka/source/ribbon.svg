@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img">
+  <title>Arka — Переплёт</title>
+  <defs>
+    <linearGradient id="tail" x1=".15" y1="0" x2=".8" y2=".94">
+      <stop stop-color="#261584"/><stop offset=".5" stop-color="#5241DC"/><stop offset="1" stop-color="#958BFF"/>
+    </linearGradient>
+    <linearGradient id="cover" x1=".69" y1=".07" x2=".38" y2=".95">
+      <stop stop-color="#E2DCFF"/><stop offset=".35" stop-color="#A69AFF"/><stop offset="1" stop-color="#6054F1"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1=".95" x2="1" y2=".26">
+      <stop stop-color="#5747F3"/><stop offset="1" stop-color="#9B8CFF"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#tail)" d="M44 21C48 11 54 8 64 8s17 4 21 15l38 88q3 7-5 7H95q-5 0-7-5L61 49Z"/>
+  <path fill="url(#cover)" d="M5 111 42 24Q48 8 64 8q15 0 21 15L88 30Q77 15 68 37L36 113q-2 5-7 5H10q-8 0-5-7Z"/>
+  <path fill="url(#edge)" d="M41 101Q57 77 91 75l9 23Q68 93 41 112Z"/>
+</svg>
