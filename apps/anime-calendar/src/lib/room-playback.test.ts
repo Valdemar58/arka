@@ -36,6 +36,28 @@ it("swiping out of fullscreen pauses the room regardless of event ordering; ente
   expect(r.command).toHaveBeenCalledWith("pause", 12); sync.sync(); expect(v.play).not.toHaveBeenCalled();
   const pip = fixture(); pip.sync.transition(); pip.sync.endFullscreen(true); await Promise.resolve(); expect(pip.r.command).not.toHaveBeenCalled();
 });
+it("ignores transient native events while WebKit switches to PiP and accepts the next real pause", async () => {
+  const { v, r, sync } = fixture();
+  sync.transition(); v.paused = true; sync.nativePlayback(false, true); sync.nativeSeek(true);
+  expect(sync.sync()).toBeNull();
+  sync.endFullscreen(true); sync.sync(); await Promise.resolve();
+  expect(r.command).not.toHaveBeenCalled(); expect(v.play).toHaveBeenCalledOnce();
+  v.paused = true; sync.nativePlayback(false, true); await Promise.resolve();
+  expect(r.command).toHaveBeenCalledWith("pause", 12);
+});
+it("keeps an unacknowledged seek protected across the fullscreen transition", async () => {
+  const { v, sync } = fixture();
+  sync.request("seek", 50); v.currentTime = 50;
+  sync.transition(); sync.endFullscreen(true);
+  expect(sync.sync()).toBeNull(); expect(v.currentTime).toBe(50);
+});
+it("pauses a buffering viewer even during a seek without echoing a native command", async () => {
+  const { v, r, sync } = fixture();
+  v.readyState = 1; v.seeking = true; r.state.playing = false;
+  sync.sync(); expect(v.paused).toBe(true);
+  v.seeking = false; v.readyState = 3; sync.nativePlayback(false, true); await Promise.resolve();
+  expect(r.command).not.toHaveBeenCalled();
+});
 it("native PiP seek is shared but internal correction does not echo", async () => {
   const { v, r, sync } = fixture(); sync.setPosition(15); sync.nativeSeek(true); await Promise.resolve(); expect(r.command).not.toHaveBeenCalled();
   v.currentTime = 25; sync.nativeSeek(true); await Promise.resolve(); expect(r.command).toHaveBeenCalledWith("seek", 25);

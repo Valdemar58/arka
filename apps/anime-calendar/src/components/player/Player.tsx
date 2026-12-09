@@ -17,7 +17,7 @@ import { DesktopRecovery } from "@/lib/desktop-recovery";
 import { mediaReady } from "@/lib/media-readiness";
 import { cx, ErrorBox, Spinner } from "../ui";
 import { StreamStatus, type Stage } from "./StreamStatus";
-import { connectDesktop, type DesktopDiagnostics } from "@/lib/desktop-transport";
+import { connectDesktop, mobileMediaSource, type DesktopDiagnostics } from "@/lib/desktop-transport";
 
 // Плеер серии: поток Jellyfin через календарь (HLS — hls.js, Safari — сам), ASS — JASSUB (libass в браузере,
 // шрифты из вложений файла), остальные субтитры — <track> (Jellyfin отдаёт их как WebVTT). Смена озвучки — новая
@@ -325,18 +325,33 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
     remap.current = null;
     let alive = true;
     let disconnectDesktop: (() => void) | undefined;
+    let detachMedia: (() => void) | undefined;
     const at = info.start;
     startAt.current = at;
     const attach = async () => {
       if (info.desktop) {
         let unavailable = false;
-        disconnectDesktop = await connectDesktop(info.desktop.lease, value => {
+        const Source = info.desktop.bytes ? mobileMediaSource(window) : undefined;
+        const transport = await connectDesktop(info.desktop.lease, value => {
+          if (value.progress) value.progress.loader = !Source ? "native" : Source === window.MediaSource ? "mse" : "managed";
           unavailable = value.mode === "closed" && !value.directBytes && !value.relayBytes;
           if (alive) { setDesktopNet(value); connectionReport.current?.(value); }
-        }, new URLSearchParams(location.search).get("relay") === "1");
+        }, new URLSearchParams(location.search).get("relay") === "1", Boolean(Source));
+        disconnectDesktop = transport;
         if (!alive) { disconnectDesktop(); return; }
         // An unsupported direct-only browser must not start a native HTTP media request.
         if (unavailable) { setLoading(false); return; }
+        if (Source && info.desktop.bytes) {
+          const { attachDesktopMedia } = await import("@/lib/desktop-media-source");
+          if (!alive) return;
+          hls.current?.destroy(); hls.current = null;
+          setStage({ step: "fragment", since: Date.now() });
+          detachMedia = attachDesktopMedia(v, Source, transport.readRange, info.desktop.bytes, at, info.duration,
+            reason => { if (alive) { setError(reason); setLoading(false); } });
+          v.volume = volume;
+          if (!roomRef.current || roomRef.current.state.playing) await playback.current!.setPlaying(true);
+          return;
+        }
       }
       hls.current?.destroy();
       hls.current = null;
@@ -442,7 +457,7 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
       if (!roomRef.current || roomRef.current.state.playing) await playback.current!.setPlaying(true);
     };
     void attach().catch(e => { if (alive) { setError(e); setLoading(false); } });
-    return () => { alive = false; disconnectDesktop?.(); };
+    return () => { alive = false; detachMedia?.(); disconnectDesktop?.(); };
     // volume — только начальное значение
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [info, started]);
@@ -714,7 +729,7 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
       was = buffering;
       const bw = hls.current?.bandwidthEstimate;
       const net = desktopNetRef.current;
-      rm.report({ telemetry: { client: /Safari/.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|Edg|FxiOS/.test(navigator.userAgent) ? "safari" : "other", element: controls?.current?.diagnostics?.(), transport: { mode: net?.mode, ice: net?.progress?.ice, channel: net?.progress?.channel, packets: net?.progress?.packets, directBytes: net?.directBytes, relayBytes: net?.relayBytes, rangeRequests: net?.progress?.rangeRequests, rangeCompleted: net?.progress?.rangeCompleted, rangeCancelled: net?.progress?.rangeCancelled, queuedRanges: net?.progress?.queuedRanges, activeOffset: net?.progress?.activeOffset, activeLength: net?.progress?.activeLength } }, playbackError: Boolean(error) || desktopUnavailable, buffering, bw: bw && Number.isFinite(bw) ? Math.round(bw) : null, drift: drift.current, position: v.currentTime, buffered: Array.from({ length: Math.min(b.length, 16) }, (_, i) => [b.start(i), b.end(i)] as [number, number]) });
+      rm.report({ telemetry: { client: /Safari/.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|Edg|FxiOS/.test(navigator.userAgent) ? "safari" : "other", element: controls?.current?.diagnostics?.(), transport: { loader: net?.progress?.loader, mode: net?.mode, ice: net?.progress?.ice, channel: net?.progress?.channel, packets: net?.progress?.packets, directBytes: net?.directBytes, relayBytes: net?.relayBytes, rangeRequests: net?.progress?.rangeRequests, rangeCompleted: net?.progress?.rangeCompleted, rangeCancelled: net?.progress?.rangeCancelled, queuedRanges: net?.progress?.queuedRanges, activeOffset: net?.progress?.activeOffset, activeLength: net?.progress?.activeLength } }, playbackError: Boolean(error) || desktopUnavailable, buffering, bw: bw && Number.isFinite(bw) ? Math.round(bw) : null, drift: drift.current, position: v.currentTime, buffered: Array.from({ length: Math.min(b.length, 16) }, (_, i) => [b.start(i), b.end(i)] as [number, number]) });
     };
     tick(true);
     const fast = setInterval(() => tick(false), 500);
@@ -735,7 +750,9 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
       const eligible = !rm.state.playing && rm.state.hold.length > 0 && !mediaReady({ readyState: v.readyState, seeking: v.seeking, ahead, position: v.currentTime, duration: v.duration }) && !v.ended && ahead <= 0.5 && !autoplayBlocked;
       if (!recovery.observe(Date.now(), eligible, `${net?.progress?.packets ?? 0}:${net?.directBytes ?? 0}:${net?.relayBytes ?? 0}`)) return;
       const target = positionAt(rm.state, rm.serverNow());
-      v.load(); v.currentTime = Math.max(0, Math.min(target, (info.duration || Infinity) - 0.1));
+      // Reloading a MediaSource URL detaches its buffers. Its reader retries in place.
+      if (!v.src.startsWith("blob:")) v.load();
+      playback.current!.setPosition(Math.max(0, Math.min(target, (info.duration || Infinity) - 0.1)));
     }, 1000);
     return () => clearInterval(timer);
   }, [desktopRoom, started, info, desktopNet?.mode, autoplayBlocked]);
@@ -780,8 +797,11 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
     // Следующая серия открылась уже во весь экран (обёртка развёрнута) — сразу в этом виде
     const v = video.current;
     const onFs = () => setFull(Boolean(document.fullscreenElement));
-    const onNativeBegin = () => { nativeFullscreen.current = true; setFull(true); };
     let exitTimer: ReturnType<typeof setTimeout> | undefined;
+    const onNativeBegin = () => {
+      clearTimeout(exitTimer); playback.current!.cancelTransition();
+      nativeFullscreen.current = true; setFull(true);
+    };
     const isPiP = () => document.pictureInPictureElement === v || (v as (HTMLVideoElement & { webkitPresentationMode?: string }) | null)?.webkitPresentationMode === "picture-in-picture" || pictureInPicture.current;
     const onNativeEnd = () => {
       nativeFullscreen.current = false; setFull(false); playback.current!.transition();
@@ -803,6 +823,7 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
       v?.removeEventListener("webkitbeginfullscreen", onNativeBegin);
       v?.removeEventListener("webkitendfullscreen", onNativeEnd);
       clearTimeout(exitTimer);
+      playback.current?.cancelTransition();
       v?.removeEventListener("webkitpresentationmodechanged", onPiP);
       v?.removeEventListener("enterpictureinpicture", onEnterPiP);
       v?.removeEventListener("leavepictureinpicture", onLeavePiP);
@@ -812,8 +833,20 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
   useEffect(() => {
     if (!started || !info || !("mediaSession" in navigator)) return;
     return bindMediaSession(navigator.mediaSession, {
-      play: () => { const r = roomRef.current; if (r?.state.playing && video.current?.paused) { void playback.current!.setPlaying(true, true); return; } if (r && !r.canControl) return; if (r) playback.current!.request("play", video.current?.currentTime || 0); void playback.current!.setPlaying(true, true); },
-      pause: () => { const r = roomRef.current; if (r && !r.canControl) return; if (r) playback.current!.request("pause", video.current?.currentTime || 0); void playback.current!.setPlaying(false); },
+      play: () => {
+        const r = roomRef.current;
+        if (r?.state.session && r.state.session.phase !== "watching") return;
+        if (r?.state.playing && video.current?.paused) { void playback.current!.setPlaying(true, true); return; }
+        if (r && !r.canControl) return;
+        if (r) playback.current!.request("play", video.current?.currentTime || 0);
+        void playback.current!.setPlaying(true, true);
+      },
+      pause: () => {
+        const r = roomRef.current;
+        if (r && (!r.canControl || (r.state.session && r.state.session.phase !== "watching"))) return;
+        if (r) playback.current!.request("pause", video.current?.currentTime || 0);
+        void playback.current!.setPlaying(false);
+      },
       seek, position: () => video.current?.currentTime || 0, duration: () => info.duration || video.current?.duration || 0, rate: () => video.current?.playbackRate || 1, paused: () => video.current?.paused ?? true,
     });
   }, [started, info, seek]);

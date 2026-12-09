@@ -1,7 +1,20 @@
 import { api } from "./client";
 import { candidateKinds, type DirectProgress } from "./connection-diagnostics";
 export type DesktopDiagnostics = { mode: "connecting" | "direct" | "relay" | "recovering" | "closed"; reason: string; notice?: string; directBytes: number; relayBytes: number; progress?: DirectProgress };
-export async function connectDesktop(lease: string, report: (d: DesktopDiagnostics) => void, forceRelay = false) {
+export type DesktopRangeReader = (offset: number, length: number, signal: AbortSignal) => Promise<ArrayBuffer>;
+
+// iPadOS may report a desktop user agent. Keep native Range playback on other platforms.
+export function mobileMediaSource(browser: {
+  navigator: Pick<Navigator, "userAgent" | "maxTouchPoints">;
+  ManagedMediaSource?: typeof MediaSource; MediaSource?: typeof MediaSource;
+}) {
+  const { userAgent, maxTouchPoints } = browser.navigator;
+  if (!/iPhone|iPad|iPod/.test(userAgent) && !(/Macintosh/.test(userAgent) && maxTouchPoints > 1)) return;
+  return [browser.ManagedMediaSource, browser.MediaSource].find(source =>
+    source?.isTypeSupported('video/mp4; codecs="avc1.42E01E"') && source.isTypeSupported('audio/mp4; codecs="mp4a.40.2"'));
+}
+
+export async function connectDesktop(lease: string, report: (d: DesktopDiagnostics) => void, forceRelay = false, inPage = false) {
   let stopped = false, serial = 0, channel: RTCDataChannel | null = null, pc: RTCPeerConnection | null = null;
   let pending: { id: number; bytes: Uint8Array; offset: number; resolve: (b: ArrayBuffer) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> } | null = null;
   let queue = Promise.resolve();
@@ -58,21 +71,41 @@ export async function connectDesktop(lease: string, report: (d: DesktopDiagnosti
     throw new Error("Подключение закрыто");
   }
 
+  // Both media loaders share the same ordered channel. A host accepts one request at a time.
+  const readRange: DesktopRangeReader = (offset, length, signal) => {
+    if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length < 1 || length > 1024 * 1024)
+      return Promise.reject(new Error("Некорректный диапазон"));
+    progress.rangeRequests = (progress.rangeRequests ?? 0) + 1;
+    progress.queuedRanges = (progress.queuedRanges ?? 0) + 1;
+    const result = queue.then(async () => {
+      progress.activeOffset = offset; progress.activeLength = length; snapshot();
+      try {
+        const bytes = await read(offset, length, signal);
+        signal.throwIfAborted();
+        progress.rangeCompleted = (progress.rangeCompleted ?? 0) + 1;
+        return bytes;
+      } catch (e) {
+        if (signal.aborted) progress.rangeCancelled = (progress.rangeCancelled ?? 0) + 1;
+        else if (!stopped) publish("closed", (e as Error).message);
+        throw e;
+      } finally {
+        progress.queuedRanges = Math.max(0, (progress.queuedRanges ?? 1) - 1);
+        delete progress.activeOffset; delete progress.activeLength; snapshot();
+      }
+    });
+    queue = result.then(() => {}, () => {});
+    return result;
+  };
   const message = (e: MessageEvent) => {
     if (e.data?.type !== "desktop-range" || e.data.lease !== lease || !e.ports[0]) return;
     const { offset, length } = e.data, port = e.ports[0];
-    if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length < 1 || length > 1024 * 1024) { port.postMessage({ error: "Некорректный диапазон" }); return; }
     const request = new AbortController();
-    progress.rangeRequests = (progress.rangeRequests ?? 0) + 1;
-    progress.queuedRanges = (progress.queuedRanges ?? 0) + 1;
-    port.onmessage = e => { if (e.data?.cancel && !request.signal.aborted) { progress.rangeCancelled = (progress.rangeCancelled ?? 0) + 1; request.abort(); snapshot(); } };
+    port.onmessage = e => { if (e.data?.cancel) request.abort(); };
     const heartbeat = setInterval(() => port.postMessage({ waiting: true }), 5000);
-    queue = queue.catch(() => {}).then(async () => {
-      progress.activeOffset = offset; progress.activeLength = length; snapshot();
-      try { const bytes = await read(offset, length, request.signal); progress.rangeCompleted = (progress.rangeCompleted ?? 0) + 1; port.postMessage({ bytes }, [bytes]); }
-      catch (e) { if (!stopped && !request.signal.aborted) publish("closed", (e as Error).message); port.postMessage({ error: (e as Error).message }); }
-      finally { progress.queuedRanges = Math.max(0, (progress.queuedRanges ?? 1) - 1); delete progress.activeOffset; delete progress.activeLength; snapshot(); clearInterval(heartbeat); port.close(); }
-    });
+    void readRange(offset, length, request.signal).then(
+      bytes => port.postMessage({ bytes }, [bytes]),
+      e => port.postMessage({ error: (e as Error).message }),
+    ).finally(() => { clearInterval(heartbeat); port.close(); });
   };
   const signal = async () => {
     try {
@@ -86,8 +119,8 @@ export async function connectDesktop(lease: string, report: (d: DesktopDiagnosti
   const initial = await signal();
   generation = initial.generation;
   relayEnabled = initial.relayEnabled === true;
-  let canBridge = false;
-  if ("serviceWorker" in navigator && window.isSecureContext) {
+  let canBridge = inPage;
+  if (!inPage && "serviceWorker" in navigator && window.isSecureContext) {
     navigator.serviceWorker.addEventListener("message", message);
     try {
       await navigator.serviceWorker.register("/desktop-stream-sw.js", { scope: "/" });
@@ -182,5 +215,6 @@ export async function connectDesktop(lease: string, report: (d: DesktopDiagnosti
   }, 1000);
   const openingChannel = channel as RTCDataChannel | null;
   if (openingChannel && openingChannel.readyState !== "open") await new Promise<void>(resolve => { const t = setTimeout(done, 4000); function done() { clearTimeout(t); openingChannel?.removeEventListener("open", done); resolve(); } openingChannel!.addEventListener("open", done, { once: true }); });
-  return () => { stopped = true; clearTimeout(initialTimer); clearTimeout(noticeTimer); lifetime.abort(); clearInterval(timer); closePeer(); navigator.serviceWorker?.removeEventListener("message", message); if (pending) { clearTimeout(pending.timer); pending.reject(new Error("Поток закрыт")); pending = null; } void fetch("/api/desktop/stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "close", lease }), keepalive: true }); };
+  const disconnect = () => { stopped = true; clearTimeout(initialTimer); clearTimeout(noticeTimer); lifetime.abort(); clearInterval(timer); closePeer(); navigator.serviceWorker?.removeEventListener("message", message); void fetch("/api/desktop/stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "close", lease }), keepalive: true }); };
+  return Object.assign(disconnect, { readRange });
 }

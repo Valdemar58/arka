@@ -1,5 +1,10 @@
 import { expect, it } from "vitest";
 import { playbackTelemetry } from "./playback-telemetry";
+it("reports the media loader without accepting arbitrary browser data", () => {
+  const report = (loader: string) => playbackTelemetry({ client: "safari", transport: { loader } })?.transport;
+  expect(report("managed")).toEqual({ loader: "managed" });
+  expect(report("private-address")).toEqual({});
+});
 it("keeps bounded range evidence without accepting invalid offsets or queue lengths", () => {
   expect(playbackTelemetry({ client: "safari", transport: { rangeRequests: 7, rangeCompleted: 3, rangeCancelled: 2, queuedRanges: 2, activeOffset: 937268, activeLength: 1048576 } })?.transport).toMatchObject({ rangeRequests: 7, rangeCompleted: 3, rangeCancelled: 2, queuedRanges: 2, activeOffset: 937268, activeLength: 1048576 });
   expect(playbackTelemetry({ client: "safari", transport: { queuedRanges: 10001, activeOffset: -1, activeLength: Infinity } })?.transport).toEqual({});

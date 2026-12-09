@@ -10,6 +10,7 @@ export function candidateKinds(sdp = "") {
 }
 export type RoomConnection = { transport: "connecting" | "sse" | "poll" | "offline"; lastSnapshot: number; lastError: "timeout" | "request" | null };
 export type DirectProgress = {
+  loader?: "managed" | "mse" | "native";
   browser: "checking" | "ready" | "unsupported";
   signaling: "checking" | "ok" | "timeout" | "error";
   lastSignal: number;

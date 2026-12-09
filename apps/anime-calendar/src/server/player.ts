@@ -81,7 +81,7 @@ export function startDesktopPlayback(userId: number, room: string, anilistId: nu
   start ??= 0;
   const coverageId = coverageAttempt({ sid, userId, anilistId, ep, duration: l.duration }, l.version);
   sessions.set(sid, { sid, userId, anilistId, ep, itemId: "", jfOwn: false, mediaSourceId: "", playSessionId: "", deviceId: l.device, stream: null, hlsPath: null, duration: l.duration, audio: [], subs: [], itemKey: l.version, marked: false, coverageId, jfAt: 0, seenAt: Date.now(), desktopLease: l.id });
-  return { sid, src: `/desktop-media/${l.id}/file.mp4`, hls: false, stream: false, duration: l.duration, start: Math.max(0, Math.min(l.duration, Number.isFinite(start) ? start : 0)), audio: [], audioIndex: null, subs: [], subIndex: null, fonts: [], chapters: [], extVoices: [], segments: [], trickplay: null, transcode: [], desktop: { lease: l.id, device: l.device, version: l.version } };
+  return { sid, src: `/desktop-media/${l.id}/file.mp4`, hls: false, stream: false, duration: l.duration, start: Math.max(0, Math.min(l.duration, Number.isFinite(start) ? start : 0)), audio: [], audioIndex: null, subs: [], subIndex: null, fonts: [], chapters: [], extVoices: [], segments: [], trickplay: null, transcode: [], desktop: { lease: l.id, device: l.device, version: l.version, bytes: l.bytes } };
 }
 /** Выбор озвучки «оригинал» в voice_pref: «lang:jpn». */
 const ORIG = "lang:";

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ api: vi.fn() }));
 vi.mock("./client", () => ({ api: mocks.api }));
-import { connectDesktop, type DesktopDiagnostics } from "./desktop-transport";
+import { connectDesktop, mobileMediaSource, type DesktopDiagnostics } from "./desktop-transport";
 class Channel extends EventTarget {
   readyState = "connecting"; binaryType = "arraybuffer";
   onopen?: () => void; onclose?: () => void; onmessage?: (e: { data: ArrayBuffer }) => void;
@@ -41,6 +41,37 @@ function range() {
   const event = new Event("message"); Object.assign(event, { data: { type: "desktop-range", lease: "fixture-lease", offset: 0, length: 4 }, ports: [port] });
   sw.dispatchEvent(event); return port;
 }
+it("selects managed playback on iPhone and desktop-mode iPad only with usable codecs", () => {
+  const managed = { isTypeSupported: () => true } as unknown as typeof MediaSource;
+  const standard = { isTypeSupported: () => true } as unknown as typeof MediaSource;
+  const test = (userAgent: string, maxTouchPoints: number) => mobileMediaSource({
+    navigator: { userAgent, maxTouchPoints }, ManagedMediaSource: managed, MediaSource: standard,
+  });
+  expect(test("iPhone", 5)).toBe(managed);
+  expect(test("Macintosh", 5)).toBe(managed);
+  expect(test("Macintosh", 0)).toBeUndefined();
+  expect(test("Windows", 10)).toBeUndefined();
+  managed.isTypeSupported = type => type.startsWith("video");
+  expect(test("iPad", 5)).toBe(standard);
+  standard.isTypeSupported = () => false;
+  expect(test("iPhone", 5)).toBeUndefined();
+});
+it("serves ordered in-page ranges over RTC even without a service worker, with no relay", async () => {
+  vi.stubGlobal("navigator", {});
+  const opening = connectDesktop("fixture-lease", d => reports.push(d), false, true);
+  await vi.advanceTimersByTimeAsync(4001);
+  const connection = await opening; dispose = connection;
+  const dc = Peer.all[0].dc; dc.open();
+  const send = vi.spyOn(dc, "send");
+  const signal = new AbortController().signal;
+  const reads = Promise.all([connection.readRange(128, 4, signal), connection.readRange(76, 8, signal)]);
+  await vi.advanceTimersByTimeAsync(1);
+  expect((await reads).map(b => b.byteLength)).toEqual([4, 8]);
+  expect(send.mock.calls.map(([request]) => JSON.parse(request).offset)).toEqual([128, 76]);
+  await expect(connection.readRange(-1, 4, signal)).rejects.toThrow("диапазон");
+  expect(reports.at(-1)).toMatchObject({ mode: "direct", directBytes: 12, relayBytes: 0, progress: { rangeCompleted: 2, queuedRanges: 0 } });
+  expect(fetch).not.toHaveBeenCalled();
+});
 it("direct-only connection ends initial loading after 30 seconds without attempting the disabled HTTP relay", async () => {
   await start(); const port = range(); await vi.advanceTimersByTimeAsync(30000);
   expect(reports.at(-1)?.mode).toBe("closed"); expect(reports.at(-1)?.reason).toContain("30 секунд");
