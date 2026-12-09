@@ -1,8 +1,8 @@
-version: 0.5.0-rc.30
+version: 0.5.0-rc.31
 files:
-  - url: https://github.com/Valdemar58/home_theatre/releases/download/v0.5.0-rc.30/home_theater-0.5.0-rc.30-win-x64.exe
-    sha512: mTO7L6y9M/G387UAQNCP9mQmOKhVQk1r4ZvXc2iRuwQQKkfk8i4afMp2MZyc4N6Rh4AjwIUOi+kK5+BGw8ZvpQ==
-    size: 242410075
-path: https://github.com/Valdemar58/home_theatre/releases/download/v0.5.0-rc.30/home_theater-0.5.0-rc.30-win-x64.exe
-sha512: mTO7L6y9M/G387UAQNCP9mQmOKhVQk1r4ZvXc2iRuwQQKkfk8i4afMp2MZyc4N6Rh4AjwIUOi+kK5+BGw8ZvpQ==
-releaseDate: '2026-12-09T13:38:13.755Z'
+  - url: https://github.com/Valdemar58/home_theatre/releases/download/v0.5.0-rc.31/home_theater-0.5.0-rc.31-win-x64.exe
+    sha512: Rf2eky6aetFegEovaBtNInNqt/cUvU7XKa5FBAInQUix3Qzbt2QaJqCCzAB0+qBKnyhX7tAgy7CsC0woeQf1/Q==
+    size: 242377225
+path: https://github.com/Valdemar58/home_theatre/releases/download/v0.5.0-rc.31/home_theater-0.5.0-rc.31-win-x64.exe
+sha512: Rf2eky6aetFegEovaBtNInNqt/cUvU7XKa5FBAInQUix3Qzbt2QaJqCCzAB0+qBKnyhX7tAgy7CsC0woeQf1/Q==
+releaseDate: '2026-12-09T15:17:03.621Z'
