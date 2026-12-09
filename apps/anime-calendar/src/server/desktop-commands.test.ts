@@ -86,6 +86,15 @@ it("accepts storage and library from a new host while keeping old snapshots read
   expect(q.deviceDownloads(1,device)).toMatchObject({jobs:[],storage:null,library:[],capabilities:[]});
 });
 
+it("keeps local download names when the metadata provider has no entry", () => {
+  q.reportDownloads(device, [{id:"job",title:42,titleName:"  Первый  "},{id:"old",title:43,titleName:"43"}], {
+    library:[{title:42,titleName:"Другой"},{title:43,titleName:"Второй"},{title:44,titleName:" "}],
+  });
+  expect(q.deviceDownloads(1, device, undefined, true).context).toMatchObject({
+    42:{name:"Первый"}, 43:{name:"Второй"}, 44:{name:"Тайтл 44"},
+  });
+});
+
 it("returns only the requested title with the download labels and device controls", () => {
   const titles = [{id:42,name:"First",bytes:100},{id:43,name:"Second",bytes:50}];
   const storage = {volumes:[{id:"D",targetId:"D",titles}]};

@@ -96,7 +96,7 @@ export function deviceDownloads(user: number, device: string, title?: number, li
       source: job.release?.source??detected.source,
     }};
   });
-  const allLibrary: {title:number}[] = Array.isArray(value) ? [] : value.library ?? [];
+  const allLibrary: {title:number;titleName?:string}[] = Array.isArray(value) ? [] : value.library ?? [];
   const library = title ? allLibrary.filter(file => file.title === title) : allLibrary;
   const titles=[...new Set<number>([...jobs,...library].map((j:{title:number})=>j.title).filter((id:number)=>Number.isSafeInteger(id)&&id>0))];
   const storage = Array.isArray(value) ? null : value.storage;
@@ -105,7 +105,8 @@ export function deviceDownloads(user: number, device: string, title?: number, li
       ...volume, titles: volume.titles?.filter(item => item.id === title) ?? [],
     })) }
     : storage;
-  return { jobs:desktopRetention(user,jobs), storage:scopedStorage,library,capabilities:Array.isArray(value)?[]:value.capabilities,context:libraryView ? downloadLibraryContext(titles) : downloadContext(user,titles), updatedAt: snapshot?.updated_at ?? null, rooms: hostRooms(user), grants: grantsFor(device),
+  const context = libraryView ? downloadLibraryContext(titles, [...jobs, ...library]) : downloadContext(user, titles);
+  return { jobs:desktopRetention(user,jobs), storage:scopedStorage,library,capabilities:Array.isArray(value)?[]:value.capabilities,context, updatedAt: snapshot?.updated_at ?? null, rooms: hostRooms(user), grants: grantsFor(device),
     commands: db.prepare<[string], Command>("SELECT id,kind,state,result,created_at FROM desktop_commands WHERE device_id=? ORDER BY created_at DESC,id DESC LIMIT 100").all(device).map(c => ({ id: c.id, kind: c.kind, state: c.state, result: JSON.parse(c.result) })) };
 }
 

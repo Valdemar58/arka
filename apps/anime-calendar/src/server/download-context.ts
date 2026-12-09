@@ -7,7 +7,13 @@ import { groupEpisodes } from "./meeting-history";
 import type { MediaLite } from "@/lib/types";
 
 /** Downloads displays title metadata without room watch history. */
-export function downloadLibraryContext(titles: number[]) {
+export function downloadLibraryContext(titles: number[], reported: {title: number; titleName?: string}[] = []) {
+  const names = new Map<number, string>();
+  for (const {title, titleName} of reported) {
+    if (typeof titleName !== "string" || names.has(title)) continue;
+    const name = titleName.trim().slice(0, 250);
+    if (name && name !== String(title)) names.set(title, name);
+  }
   const media = new Map<number, MediaLite>();
   for (let i = 0; i < titles.length; i += 250) {
     const batch = titles.slice(i, i + 250);
@@ -19,7 +25,7 @@ export function downloadLibraryContext(titles: number[]) {
   return Object.fromEntries(titles.map(id => {
     const title = media.get(id);
     return [id, {
-      name: title ? displayTitle(title.title) : `Тайтл ${id}`,
+      name: title ? displayTitle(title.title) : names.get(id) ?? `Тайтл ${id}`,
       cover: title?.coverImage.large ?? null,
       episodes: title?.episodes ?? null,
     }];

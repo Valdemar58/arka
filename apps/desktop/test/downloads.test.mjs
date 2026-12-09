@@ -69,16 +69,32 @@ for (const source of ["torrent", "magnet"]) test(`${source}: selected episodes d
     assert(repeated.every(j => j.id === job.id)); assert.equal(manager.jobs.length, 1);
     await assert.rejects(manager.inspect(descriptor.toString("base64"), 43, "Another season", "Batch"), /другим тайтлом/);
     await assert.rejects(manager.start(job.id, [{ index: 0, episode: 1 }, { index: 2, episode: 1 }], join(dir, "target")), /уникальный/);
+    const mapping = [{index:0,episode:1},{index:1,episode:2},{index:2,episode:3}];
     if (source === "torrent") {
-      const mapping = [{index:0,episode:1},{index:1,episode:2},{index:2,episode:3}];
       await manager.configureRelease(job.id,{mapping,selections:[],prefetch:false});
       assert.equal(manager.get(job.id).state,"selecting");
-      await manager.configureRelease(job.id,{mapping,selections:[0,2],prefetch:true},join(dir,"target"));
+      await manager.configureRelease(job.id,{mapping,selections:[0],prefetch:true},join(dir,"target"));
       assert.equal(manager.snapshot()[0].prefetch,true);
-    } else await manager.start(job.id, [{ index: 0, episode: 1 }, { index: 2, episode: 3 }], join(dir, "target"));
+    } else await manager.start(job.id, [{ index: 0, episode: 1 }], join(dir, "target"));
     await manager.pause(job.id); assert.equal(manager.get(job.id).state, "paused");
+    if (source === "magnet") {
+      await manager.extend(job.id, [{ index: 2, episode: 3 }]);
+      assert.equal(manager.get(job.id).state, "paused");
+      assert.equal(manager.active.size, 0);
+    }
     await manager.resume(job.id);
-    manager.active.get(job.id).addPeer(`127.0.0.1:${seed.torrentPort}`);
+    const active = manager.active.get(job.id);
+    if (source === "torrent") seed.throttleUpload(100000);
+    active.addPeer(`127.0.0.1:${seed.torrentPort}`);
+    if (source === "torrent") {
+      await until(() => active.files[0]?.downloaded > 0);
+      const before = active.files[0].downloaded;
+      assert(before < contents[0].length);
+      await manager.configureRelease(job.id, { mapping, selections: [0, 2], prefetch: true });
+      assert.equal(manager.active.get(job.id), active);
+      assert(active.files[0].downloaded >= before);
+      seed.throttleUpload(-1);
+    }
     await until(() => manager.get(job.id).state === "ready");
     assert.deepEqual(library.files.map(f => f.ep).sort(), [1, 3]);
     assert.equal(manager.active.size, 0);
