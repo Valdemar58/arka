@@ -89,9 +89,9 @@ function RemoveRelease({job,quote,busy,onClose,onRemove}: {job:DownloadJob;quote
   </dialog>;
 }
 
-export function ReleaseSource({jobs, commands, aliases, title, titleName, knownEpisodes, episode, ready, active, onActive, onWatch, online, busy, supported, canExtend, call}: {
+export function ReleaseSource({jobs, commands, aliases, title, titleName, knownEpisodes, episode, ready, active, onActive, onWatch, roomMode=false, online, busy, supported, canExtend, call}: {
   jobs:DownloadJob[];commands:Command[];aliases:Option[];title:number;titleName:string;knownEpisodes:number;episode?:number;ready?:boolean;
-  active:string;onActive:(id:string)=>void;onWatch?:()=>void;online:boolean;busy:boolean;supported:boolean;canExtend:boolean;call:DownloadAction;
+  active:string;onActive:(id:string)=>void;onWatch?:()=>void;roomMode?:boolean;online:boolean;busy:boolean;supported:boolean;canExtend:boolean;call:DownloadAction;
 }) {
   const [view,setView]=useState<View>({mode:"saved"});
   const [selectionCommand,setSelectionCommand]=useState<{id:string;origin:View}|null>(null);
@@ -160,7 +160,7 @@ export function ReleaseSource({jobs, commands, aliases, title, titleName, knownE
   const shown=includeUnseeded?matching:matching.filter(r=>r.seeders!==0);
   const working=busy||saving?.state==="queued"||commands.some(c=>c.state==="queued"&&c.kind==="configure-release");
   const next=episode===undefined?undefined:activeJob?.mapping?.find(f=>f.episode===episode+1);
-  const canPrefetch=Boolean(supported&&online&&ready&&activeJob?.prefetch&&next&&(!knownEpisodes||next.episode<=knownEpisodes)&&
+  const canPrefetch=Boolean(!roomMode&&supported&&online&&ready&&activeJob?.prefetch&&next&&(!knownEpisodes||next.episode<=knownEpisodes)&&
     !["paused","error","cancelled"].includes(activeJob.state)&&!activeJob.files.some(f=>f.index===next.index&&f.selected));
   useEffect(()=>{
     if(!canPrefetch){lastPrefetch.current="";return;}
@@ -206,7 +206,7 @@ export function ReleaseSource({jobs, commands, aliases, title, titleName, knownE
               <button type="button" className={iconButton} disabled={working||!online||!supported} title={supported?"Удалить раздачу":"Обновите desktop, чтобы удалить раздачу"} aria-label="Удалить раздачу" onClick={async()=>{const result=await call("quote-release",{job:j.id},{quiet:true});if(result&&result.id)setRemoving({job:j,quote:result.id});}}><TrashIcon className="size-4"/></button>
             </div>
           </div>
-          {selected&&editor&&<div className="px-2.5 pb-1 pt-2">{editor}{ready&&onWatch&&<Button size="sm" className="mt-2 w-full" onClick={onWatch}>Смотреть серию {episode}</Button>}</div>}
+          {selected&&editor&&<div className="px-2.5 pb-1 pt-2">{editor}{ready&&onWatch&&<Button size="sm" className="mt-2 w-full" onClick={onWatch}>{roomMode ? "Выбрать для комнаты" : `Смотреть серию ${episode}`}</Button>}</div>}
         </div>;
       })}
       {view.mode==="saved"&&<button type="button" onClick={()=>setView({mode:"search"})} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-2 text-sm text-gray-300 hover:bg-gray-800 focus-visible:outline-2 focus-visible:outline-accent-300"><PlusIcon className="size-4"/>Добавить раздачу</button>}
