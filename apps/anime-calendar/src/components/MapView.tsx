@@ -5,7 +5,6 @@ import Graph from "graphology";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type Sigma from "sigma";
-import type { NodeHoverDrawingFunction, NodeLabelDrawingFunction } from "sigma/rendering";
 import { islandBlobs, simStep, type Atlas, type AtlasNode, type AtlasStatus, type SimLink, type SimNode } from "@/lib/atlas";
 import { api, useAnime, useList, useMe } from "@/lib/client";
 import { imgSrc } from "@/lib/img";
@@ -68,10 +67,14 @@ function toneHex(tone: string): string {
 
 // ---------------------------------------------------------------- подписи
 
-const drawLabel: NodeLabelDrawingFunction = (ctx, data) => {
+type OverlayLabel = { x: number; y: number; size: number; label: string };
+const shortLabel = (label: string) => label.length > 34 ? `${label.slice(0, 32).trimEnd()}…` : label;
+const labelSize = (size: number) => Math.round(12 + Math.min(4, Math.max(0, size - 6) * 0.35));
+
+function drawLabel(ctx: CanvasRenderingContext2D, data: OverlayLabel) {
   if (!data.label) return;
-  const text = data.label.length > 34 ? `${data.label.slice(0, 32).trimEnd()}…` : data.label;
-  const size = Math.round(12 + Math.min(4, Math.max(0, data.size - 6) * 0.35));
+  const text = shortLabel(data.label);
+  const size = labelSize(data.size);
   ctx.font = `500 ${size}px Inter, sans-serif`;
   const x = data.x + data.size + 4;
   const y = data.y + size / 3;
@@ -81,17 +84,7 @@ const drawLabel: NodeLabelDrawingFunction = (ctx, data) => {
   ctx.strokeText(text, x, y);
   ctx.fillStyle = "#f3f4f6";
   ctx.fillText(text, x, y);
-};
-
-/** Наведение: только светлое кольцо и подпись — подробности в карточке */
-const drawHover: NodeHoverDrawingFunction = (ctx, data, settings) => {
-  ctx.beginPath();
-  ctx.arc(data.x, data.y, data.size + 3, 0, Math.PI * 2);
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = "rgba(255,255,255,0.9)";
-  ctx.stroke();
-  drawLabel(ctx, data, settings);
-};
+}
 
 // ---------------------------------------------------------------- карта
 
@@ -117,6 +110,7 @@ export function MapView() {
   const graphRef = useRef<Graph | null>(null);
   const labelRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [ready, setReady] = useState(0);
+  const [renderError, setRenderError] = useState(false);
   const [hover, setHover] = useState<{ node: AtlasNode; x: number; y: number } | null>(null);
   const [selected, setSelected] = useState<AtlasNode | null>(null);
   const [island, setIsland] = useState<number | null>(null);
@@ -168,6 +162,7 @@ export function MapView() {
   // ---------------------------------------------------------------- рендерер (один раз на карту)
   useEffect(() => {
     if (!atlas || !container.current) return;
+    setRenderError(false);
     let disposed = false;
     const v = view.current;
     const g = new Graph({ type: "undirected" });
@@ -257,7 +252,7 @@ export function MapView() {
         for (const n of focus.top) {
           const a = g.getNodeAttributes(n);
           const p = vp(a.x, a.y);
-          drawLabel(ctx, { ...a, x: p.x, y: p.y, size: Math.max(2, px(a.size)), key: n } as never, renderer.getSettings());
+          drawLabel(ctx, { x: p.x, y: p.y, size: Math.max(2, px(a.size)), label: a.label });
         }
         ctx.globalAlpha = 1;
       }
@@ -283,7 +278,7 @@ export function MapView() {
           ctx.fill();
           const ring = v.mine.get(key);
           if (ring) { ctx.lineWidth = 2; ctx.strokeStyle = ring; ctx.beginPath(); ctx.arc(p.x, p.y, r + 2, 0, Math.PI * 2); ctx.stroke(); }
-          if (i === sim!.dragged || r >= 6) drawLabel(ctx, { ...a, x: p.x, y: p.y, size: r, key } as never, renderer!.getSettings());
+          if (i === sim!.dragged || r >= 6) drawLabel(ctx, { x: p.x, y: p.y, size: r, label: a.label });
         });
       }
     };
@@ -330,53 +325,48 @@ export function MapView() {
       renderer?.refresh();
     };
 
-    void import("sigma").then(({ default: SigmaCtor }) => {
+    void import("sigma").then(({ default: SigmaCtor, DEFAULT_STYLES }) => {
       if (disposed || !container.current) return;
       const r = new SigmaCtor(g, container.current, {
-        defaultDrawNodeLabel: drawLabel,
-        defaultDrawNodeHover: drawHover,
-        // Размеры — в единицах карты: издалека точки мелкие, при приближении растут (как на карте)
-        itemSizesReference: "positions",
-        zoomToSizeRatioFunction: (ratio) => ratio,
-        labelRenderedSizeThreshold: 7,
-        labelDensity: 0.5,
-        labelGridCellSize: 150,
-        hideEdgesOnMove: true,
-        zIndex: true,
-        minCameraRatio: 0.05,
-        maxCameraRatio: 2,
-        stagePadding: 40,
+        settings: {
+          itemSizesReference: "positions", zoomToSizeRatioFunction: (ratio) => ratio,
+          labelRenderedSizeThreshold: 7, labelDensity: 0.5, labelGridCellSize: 150,
+          hideEdgesOnMove: true, minCameraRatio: 0.05, maxCameraRatio: 2, stagePadding: 40,
+          enableNodeDrag: false,
+        },
+        styles: { nodes: {
+          ...DEFAULT_STYLES.nodes,
+          labelColor: "#f3f4f6", labelFont: "500 Inter, sans-serif",
+          backdropArea: "node", backdropColor: "transparent", backdropPadding: 3,
+          backdropBorderColor: "#f3f4f6", backdropBorderWidth: 1.5, backdropShadowBlur: 0,
+        } },
+        nodeReducer(node, display, attrs) {
+          if (v.sim?.has(node)) return { visibility: "hidden" };
+          let dim = v.matched && !v.matched.has(node) ? 0.82 : 0;
+          if (v.island !== null && attrs.cluster !== v.island) dim = Math.max(dim, 0.75);
+          v.dim.set(node, dim);
+          const forceLabel = v.found.has(node) || (v.matched && v.matched.size <= 40 && v.matched.has(node));
+          return {
+            color: dim ? fade(display.color, dim) : display.color,
+            label: display.label ? shortLabel(display.label) : null,
+            labelSize: labelSize(display.size),
+            labelVisibility: dim > 0.5 ? "hidden" : forceLabel ? "visible" : display.labelVisibility,
+            zIndex: forceLabel ? 2 : dim > 0.5 ? 0 : 1,
+            size: v.mine.has(node) ? display.size * 1.15 : display.size,
+          };
+        },
+        edgeReducer(_edge, display, attrs) {
+          const { s, t } = attrs;
+          if (!v.zoomed || !attrs.same || v.sim?.has(s) || v.sim?.has(t) || (v.dim.get(s) ?? 0) > 0.5 || (v.dim.get(t) ?? 0) > 0.5)
+            return { visibility: "hidden" };
+          return display;
+        },
       });
       renderer = r;
-
-      // Редьюсеры — только для того, что меняется редко: фильтры, остров, поиск, перетаскиваемые узлы
-      r.setSetting("nodeReducer", (node, attrs) => {
-        const res = { ...attrs };
-        if (v.sim?.has(node)) { res.hidden = true; return res; }
-        let dim = 0;
-        if (v.matched && !v.matched.has(node)) dim = 0.82;
-        if (v.island !== null && attrs.cluster !== v.island) dim = Math.max(dim, 0.75);
-        v.dim.set(node, dim);
-        if (dim) res.color = fade(attrs.color as string, dim);
-        if (dim > 0.5) { res.label = null; res.zIndex = 0; } else res.zIndex = 1;
-        if (v.found.has(node) || (v.matched && v.matched.size <= 40 && v.matched.has(node))) { res.forceLabel = true; res.zIndex = 2; }
-        if (v.mine.has(node)) res.size = (attrs.size as number) * 1.15;
-        return res;
-      });
-      r.setSetting("edgeReducer", (_edge, attrs) => {
-        const res = { ...attrs };
-        const s = attrs.s as string;
-        const t = attrs.t as string;
-        // Издалека связей нет, ближе — внутри острова (между островами — при наведении)
-        if (!v.zoomed || !attrs.same || v.sim?.has(s) || v.sim?.has(t) || (v.dim.get(s) ?? 0) > 0.5 || (v.dim.get(t) ?? 0) > 0.5) res.hidden = true;
-        return res;
-      });
-
-      // Слои: «туман» островов (под рёбрами), кольца моих тайтлов (над точками), оверлей (над подписями)
-      const opts = (o: object) => o as { style?: Partial<CSSStyleDeclaration> };
-      const islands = r.createCanvas("islands", opts({ beforeLayer: "edges" }));
-      const rings = r.createCanvas("rings", opts({ afterLayer: "nodes" }));
-      overlay = r.createCanvas("overlay", opts({ afterLayer: "labels" }));
+      // В Sigma 4 узлы, связи и подписи рисуются на одном WebGL-слое.
+      const islands = r.createCanvas("islands", { beforeLayer: "stage" });
+      const rings = r.createCanvas("rings", { afterLayer: "stage" });
+      overlay = r.createCanvas("overlay", { afterLayer: "rings" });
 
       // «Туман» рисуется один раз в картинку (в координатах карты), дальше только масштабируется
       let fog: { cv: HTMLCanvasElement; island: number | null; minX: number; maxX: number; minY: number; maxY: number } | null = null;
@@ -425,7 +415,7 @@ export function MapView() {
         for (const [key, color] of v.mine) {
           if (v.sim?.has(key)) continue;
           const d = r.getNodeDisplayData(key);
-          if (!d || d.hidden) continue;
+          if (!d || d.visibility === "hidden") continue;
           const a = g.getNodeAttributes(key);
           const p = vp(a.x, a.y);
           const rad = px(d.size) + 2;
@@ -578,12 +568,12 @@ export function MapView() {
       if (width > 900) r.getCamera().setState({ x: 0.5 - 170 / width, y: 0.5, ratio: 1.08 });
       sigmaRef.current = r;
       setReady((n) => n + 1);
-    });
+    }).catch(() => { if (!disposed) setRenderError(true); });
 
     return () => {
       disposed = true;
       cancelAnimationFrame(raf);
-      sigmaRef.current?.kill();
+      renderer?.kill();
       sigmaRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -677,6 +667,7 @@ export function MapView() {
   return (
     <Shell>
       <div ref={container} className="absolute inset-0 animate-[fade-in_0.6s_ease-out]" />
+      {renderError && <p role="status" className="absolute inset-x-4 bottom-4 z-20 rounded-lg bg-gray-900 p-3 text-center text-sm text-gray-200">Не удалось отрисовать карту. Проверьте поддержку WebGL 2 в браузере.</p>}
 
       {/* Названия островов: тёмная плашка — читается поверх точек и «тумана» */}
       <div ref={labelsLayer} className="pointer-events-none absolute inset-0 overflow-hidden">

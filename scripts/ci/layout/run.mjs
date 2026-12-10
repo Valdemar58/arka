@@ -4,6 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 import { isolatedServer } from './sandbox.mjs';
 import { responses } from './fixtures.mjs';
+import { checkGraphs } from './graphs.mjs';
 import { cases, quick, full, auditWidths, measure } from './checks.mjs';
 
 const [mode = 'quick', image = 'ht-layout:test', fault] = process.argv.slice(2);
@@ -115,8 +116,9 @@ async function verify(browser, { base, cookie }, { scenario, path, sidebar, id, 
 }
 
 async function run(server) {
-  const browser = await chromium.launch({ executablePath: process.env.LAYOUT_CHROMIUM || undefined });
+  const browser = await chromium.launch({ executablePath: process.env.LAYOUT_CHROMIUM || undefined, args: ['--enable-unsafe-swiftshader'] });
   try {
+    if (!fault) await checkGraphs(browser, server, fixture);
     const tasks = [];
     for (const scenario of cases.slice(0, fault ? 1 : extended ? cases.length : 6)) {
       for (const sidebar of fault ? ['collapsed'] : ['collapsed', 'expanded']) {
