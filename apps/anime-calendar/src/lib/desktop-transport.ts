@@ -1,7 +1,14 @@
 import { api } from "./client";
 import { candidateKinds, type DirectProgress } from "./connection-diagnostics";
-export type DesktopDiagnostics = { mode: "connecting" | "direct" | "relay" | "recovering" | "closed"; reason: string; notice?: string; directBytes: number; relayBytes: number; progress?: DirectProgress };
-export type DesktopRangeReader = (offset: number, length: number, signal: AbortSignal) => Promise<ArrayBuffer>;
+export type RangeTrace = {
+  id: number; offset: number; length: number; queued: number;
+  stream?: number; parseEnd?: number; fragments?: number; pull?: number; send?: number; wire?: number; attempts?: number;
+  hostAck?: number; hostReadMs?: number; hostSendMs?: number;
+  first?: number; last?: number; received?: number; complete?: number; delivered?: number;
+  cancelled?: number; failed?: number;
+};
+export type DesktopDiagnostics = { ranges?: () => RangeTrace[]; nativeOpen?: number; nativeMeta?: number; nativeStop?: number; nativeStream?: number; mode: "connecting" | "direct" | "relay" | "recovering" | "closed"; reason: string; notice?: string; directBytes: number; relayBytes: number; progress?: DirectProgress };
+export type DesktopRangeReader = (offset: number, length: number, signal: AbortSignal, observe?: (trace: RangeTrace) => void) => Promise<ArrayBuffer>;
 
 // iPadOS may report a desktop user agent. Keep native Range playback on other platforms.
 export function mobileMediaSource(browser: {
@@ -16,33 +23,40 @@ export function mobileMediaSource(browser: {
 
 export async function connectDesktop(lease: string, report: (d: DesktopDiagnostics) => void, forceRelay = false, inPage = false) {
   let stopped = false, serial = 0, channel: RTCDataChannel | null = null, pc: RTCPeerConnection | null = null;
-  let pending: { id: number; bytes: Uint8Array; offset: number; resolve: (b: ArrayBuffer) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> } | null = null;
+  let pending: { trace: RangeTrace; id: number; bytes: Uint8Array; offset: number; resolve: (b: ArrayBuffer) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> } | null = null;
   let queue = Promise.resolve();
+  let nextRange = 0;
+  const recent: RangeTrace[] = [];
   let generation = 1, lastNegotiation = 0;
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   let initialTimer: ReturnType<typeof setTimeout> | undefined;
   let initialFailure = "", relayEnabled = false;
   const lifetime = new AbortController();
   function closePeer() { const old = pc; pc = null; channel = null; old?.close(); if (pending) { clearTimeout(pending.timer); pending.reject(new Error("Соединение заменено")); pending = null; } }
-  const diagnostic: DesktopDiagnostics = { mode: "connecting", reason: "Проверяем прямой канал", directBytes: 0, relayBytes: 0 };
+  const diagnostic: DesktopDiagnostics = { ranges: () => recent.map(r => ({ ...r })), mode: "connecting", reason: "Проверяем прямой канал", directBytes: 0, relayBytes: 0 };
   const progress: DirectProgress = { browser: "checking", signaling: "checking", lastSignal: 0, hostOnline: null, offerSent: false, answerReceived: false, gathering: "new", ice: "new", channel: "connecting", localCandidates: candidateKinds(), remoteCandidates: candidateKinds(), packets: 0 };
   const snapshot = () => report({ ...diagnostic, progress: { ...progress, localCandidates: { ...progress.localCandidates }, remoteCandidates: { ...progress.remoteCandidates } } });
   const publish = (mode: DesktopDiagnostics["mode"], reason: string) => { Object.assign(diagnostic, { mode, reason }); snapshot(); };
   snapshot();
   const failInitial = (reason: string) => { initialFailure = reason; closePeer(); publish("closed", reason); };
   const received = (direct: boolean, bytes: number) => { clearTimeout(initialTimer); if (direct) diagnostic.directBytes += bytes; else diagnostic.relayBytes += bytes; };
-  function direct(offset: number, length: number): Promise<ArrayBuffer> {
+  function direct(offset: number, length: number, trace: RangeTrace): Promise<ArrayBuffer> {
     return new Promise((resolve, reject) => {
       if (channel?.readyState !== "open") { reject(new Error("Прямой канал недоступен")); return; }
       const id = ++serial;
-      pending = { id, bytes: new Uint8Array(length), offset: 0, resolve, reject, timer: setTimeout(() => { pending = null; closePeer(); reject(new Error("Прямой канал не ответил")); }, 8000) };
-      channel.send(JSON.stringify({ id, offset, length }));
+      trace.wire = id;
+      trace.send = Date.now();
+      trace.attempts = (trace.attempts ?? 0) + 1;
+      delete trace.hostAck; delete trace.hostReadMs; delete trace.hostSendMs;
+      delete trace.first; delete trace.last; trace.received = 0;
+      pending = { id, trace, bytes: new Uint8Array(length), offset: 0, resolve, reject, timer: setTimeout(() => { pending = null; closePeer(); reject(new Error("Прямой канал не ответил")); }, 8000) };
+      channel.send(JSON.stringify({ id, offset, length, trace: 1 }));
     });
   }
-  async function read(offset: number, length: number, request: AbortSignal) {
+  async function read(offset: number, length: number, request: AbortSignal, trace: RangeTrace) {
     if (stopped || request.aborted) throw new Error("Подключение закрыто");
     if (channel?.readyState === "open") {
-      try { const b = await direct(offset, length); received(true, b.byteLength); publish("direct", "Прямое соединение с хостом"); return b; }
+      try { const b = await direct(offset, length, trace); received(true, b.byteLength); publish("direct", "Прямое соединение с хостом"); return b; }
       catch { if (!initialFailure) publish("recovering", relayEnabled ? "Прямой канал прервался; проверяем резервную передачу" : "Прямой канал прервался; восстанавливаем соединение"); }
     }
     // Keep the byte-range request open during failover. Do not replace video.src:
@@ -50,7 +64,7 @@ export async function connectDesktop(lease: string, report: (d: DesktopDiagnosti
     while (!stopped && !request.aborted) {
       if (initialFailure) throw new Error(initialFailure);
       if (channel?.readyState === "open") {
-        try { const b = await direct(offset, length); received(true, b.byteLength); publish("direct", "Хост подключён · позиция сохранена"); return b; } catch { closePeer(); }
+        try { const b = await direct(offset, length, trace); received(true, b.byteLength); publish("direct", "Хост подключён · позиция сохранена"); return b; } catch { closePeer(); }
       }
       if (!relayEnabled) { await new Promise(resolve => setTimeout(resolve, 250)); continue; }
       try {
@@ -72,19 +86,25 @@ export async function connectDesktop(lease: string, report: (d: DesktopDiagnosti
   }
 
   // Both media loaders share the same ordered channel. A host accepts one request at a time.
-  const readRange: DesktopRangeReader = (offset, length, signal) => {
+  const readRange: DesktopRangeReader = (offset, length, signal, observe) => {
     if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length < 1 || length > 1024 * 1024)
       return Promise.reject(new Error("Некорректный диапазон"));
+    const trace: RangeTrace = { id: ++nextRange, offset, length, queued: Date.now() };
+    recent.push(trace);
+    if (recent.length > 8) recent.shift();
+    observe?.(trace);
     progress.rangeRequests = (progress.rangeRequests ?? 0) + 1;
     progress.queuedRanges = (progress.queuedRanges ?? 0) + 1;
     const result = queue.then(async () => {
       progress.activeOffset = offset; progress.activeLength = length; snapshot();
       try {
-        const bytes = await read(offset, length, signal);
+        const bytes = await read(offset, length, signal, trace);
         signal.throwIfAborted();
+        trace.complete = Date.now();
         progress.rangeCompleted = (progress.rangeCompleted ?? 0) + 1;
         return bytes;
       } catch (e) {
+        if (signal.aborted) trace.cancelled ??= Date.now(); else trace.failed = Date.now();
         if (signal.aborted) progress.rangeCancelled = (progress.rangeCancelled ?? 0) + 1;
         else if (!stopped) publish("closed", (e as Error).message);
         throw e;
@@ -97,13 +117,31 @@ export async function connectDesktop(lease: string, report: (d: DesktopDiagnosti
     return result;
   };
   const message = (e: MessageEvent) => {
+    if (e.data?.lease === lease && e.data?.type === "desktop-delivered") {
+      const row = recent.find(r => r.id === e.data.id);
+      if (row) row.delivered = Date.now();
+      return;
+    }
+    if (e.data?.lease === lease && e.data?.type === "desktop-native-stage") {
+      diagnostic.nativeStream = e.data.stream;
+      if (e.data.stage === "end" || e.data.stage === "cancel") diagnostic.nativeStop = Date.now();
+      if (e.data.stage === "open") diagnostic.nativeOpen = Date.now();
+      if (e.data.stage === "metadata") diagnostic.nativeMeta = Date.now();
+      snapshot();
+      return;
+    }
     if (e.data?.type !== "desktop-range" || e.data.lease !== lease || !e.ports[0]) return;
     const { offset, length } = e.data, port = e.ports[0];
     const request = new AbortController();
-    port.onmessage = e => { if (e.data?.cancel) request.abort(); };
+    let trace: RangeTrace | undefined;
+    port.onmessage = e => { if (e.data?.cancel) { if (trace) trace.cancelled = Date.now(); request.abort(); } };
     const heartbeat = setInterval(() => port.postMessage({ waiting: true }), 5000);
-    void readRange(offset, length, request.signal).then(
-      bytes => port.postMessage({ bytes }, [bytes]),
+    void readRange(offset, length, request.signal, r => {
+      trace = r;
+      if (Number.isSafeInteger(e.data.stream)) r.stream = e.data.stream;
+      if (Number.isSafeInteger(e.data.pull)) r.pull = e.data.pull;
+    }).then(
+      bytes => port.postMessage({ bytes, id: trace?.id }, [bytes]),
       e => port.postMessage({ error: (e as Error).message }),
     ).finally(() => { clearInterval(heartbeat); port.close(); });
   };
@@ -170,11 +208,25 @@ export async function connectDesktop(lease: string, report: (d: DesktopDiagnosti
     channel.onclose = () => { if (!stopped && pc === connection) { progress.channel = "closed"; closePeer(); publish("recovering", "Связь с хостом потеряна · восстанавливаем передачу"); } };
     channel.onmessage = ({ data }) => {
       if (pc !== connection) return;
+      if (typeof data === "string" && data.length <= 160) {
+        let marker;
+        try { marker = JSON.parse(data); } catch { /* Existing error handling below. */ }
+        if (marker?.trace === 1) {
+          const row = recent.find(r => r.wire === marker.id);
+          if (row && marker.stage === "accepted") row.hostAck = Date.now();
+          if (row && Number.isSafeInteger(marker.ms) && marker.ms >= 0 && marker.ms <= 120000) {
+            if (marker.stage === "read") row.hostReadMs = marker.ms;
+            if (marker.stage === "sent") row.hostSendMs = marker.ms;
+          }
+          return;
+        }
+      }
       const p = pending; if (!p) return;
       if (!(data instanceof ArrayBuffer) || data.byteLength < 8) { clearTimeout(p.timer); pending = null; p.reject(new Error("Хост не смог прочитать файл")); return; }
       const v = new DataView(data); if (v.getUint32(0) !== p.id || v.getUint32(4) !== p.offset || data.byteLength - 8 + p.offset > p.bytes.length) return;
       p.bytes.set(new Uint8Array(data, 8), p.offset); p.offset += data.byteLength - 8;
       if (data.byteLength > 8) {
+        p.trace.last = Date.now(); p.trace.first ??= p.trace.last; p.trace.received = p.offset;
         progress.packets++; if (progress.packets === 1) snapshot();
         watchFirstRange(); clearTimeout(p.timer);
         p.timer = setTimeout(() => { if (pending !== p) return; pending = null; closePeer(); p.reject(new Error("Прямой канал перестал передавать данные")); }, 8000);

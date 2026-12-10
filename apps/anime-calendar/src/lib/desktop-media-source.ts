@@ -1,4 +1,4 @@
-import type { DesktopRangeReader } from "./desktop-transport";
+import type { DesktopRangeReader, RangeTrace } from "./desktop-transport";
 import { createFile, MP4BoxBuffer } from "mp4box";
 import { ROOM_REFILL_SECONDS } from "./media-readiness";
 
@@ -144,15 +144,18 @@ export function attachDesktopMedia(
         finished = true;
         return;
       }
-      const chunk = await read(offset, count, signal);
+      let trace: RangeTrace | undefined;
+      const chunk = await read(offset, count, signal, r => { trace = r; });
       if (signal.aborted || seek !== undefined) continue;
       if (chunk.byteLength !== count) throw Error("Хост вернул неполный фрагмент видео");
       const wasReady = ready;
       firstRange = false;
       const next = parser.appendBuffer(MP4BoxBuffer.fromArrayBuffer(chunk, offset));
+      if (trace) { trace.parseEnd = Date.now(); trace.fragments = fragments.length; }
       if (failure) throw failure;
       offset = Number.isSafeInteger(next) && next > offset ? next : offset + count;
       await drain();
+      if (trace) trace.delivered = Date.now(); // Parsed and all emitted fragments appended.
       if (!wasReady && ready && !signal.aborted) {
         seek = target;
         if (target > 0) video.currentTime = target;
