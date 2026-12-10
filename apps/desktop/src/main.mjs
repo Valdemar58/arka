@@ -26,6 +26,7 @@ import { RemoteDownloads } from "./remote-downloads.mjs";
 import { StorageLocations } from "./storage-locations.mjs";
 import { detectVolumes } from "./volumes.mjs";
 import { Profiles, normalizeServerAddress } from "./profiles.mjs";
+import {moveOfficialProfile, savedOfficialAddress} from "./server-move.mjs";
 import { product } from "./product.mjs";
 import {StartupUpdates,releasePage} from "./updates.mjs";
 import {ElectronUpdates} from "./electron-updates.mjs";
@@ -59,7 +60,7 @@ function refreshAvailability(){
   if(serverAvailability.pending||Date.now()-lastAvailabilityRefresh<5000)return;
   lastAvailabilityRefresh=Date.now();
   const origins=profiles.list().map(p=>p.origin);
-  if(window.webContents.getURL()==="hostapp://local/onboarding.html")origins.push(product.server.origin);
+  if(window.webContents.getURL()==="hostapp://local/onboarding.html")origins.push(savedOfficialAddress(profiles.list(),product.server.origin));
   void serverAvailability.refresh(origins,publishAvailability);
 }
 const compatibility=new ServerCompatibility((url,options)=>serverNetwork.fetch(url,options),{getRoute:origin=>serverNetwork.route(origin),onState:(origin,state)=>{
@@ -651,21 +652,26 @@ async function setupAction(kind,data){
     pickerWindow?.setSize(data.compact?355:420,data.compact?Math.max(1,Math.min(data.height,12000)):420);
     return;
   }
-  if(kind==="setup-state")return {product,profiles:profiles.list(),availability:serverAvailability.snapshot(),active:profiles.active?.id,step:profiles.data.draft?.adding?profiles.data.draft.step:profiles.active?.wizard?.step||profiles.data.draft?.step||"welcome",adding:!!profiles.data.draft?.adding,linked:!!token,server:config.server,secureStorage:secretAvailable()};
+  if(kind==="setup-state"){
+    const entries=profiles.list();
+    const origin=savedOfficialAddress(entries,product.server.origin);
+    const server=entries.find(p=>p.origin===origin)??product.server;
+    return {product:{...product,server},profiles:entries,availability:serverAvailability.snapshot(),active:profiles.active?.id,step:profiles.data.draft?.adding?profiles.data.draft.step:profiles.active?.wizard?.step||profiles.data.draft?.step||"welcome",adding:!!profiles.data.draft?.adding,linked:!!token,server:config.server,secureStorage:secretAvailable()};
+  }
   if(kind==="setup-step"){
     if(!["welcome","mode","server","auth","access","links","sync"].includes(data.step))throw Error("Неизвестный шаг");
     const target=profiles.data.draft?.adding?profiles.data.draft:profiles.active?(profiles.active.wizard??={}):profiles.data.draft;
     target.step=data.step;await profiles.save();return;
   }
   if(kind==="setup-probe"){
-    const own=++probeGeneration,origin=normalizeServerAddress(data.address,{development:!app.isPackaged});checkedServer=null;
+    const own=++probeGeneration,origin=savedOfficialAddress(profiles.list(),normalizeServerAddress(data.address,{development:!app.isPackaged}));checkedServer=null;
     const info=await compatibility.ensure(origin,{force:true});
     if(own!==probeGeneration)throw Error("Адрес изменён; повторите проверку");
     checkedServer={origin,at:Date.now(),name:String(info.name||new URL(origin).host).slice(0,80)};return checkedServer;
   }
   if(kind==="setup-cancel-probe"){probeGeneration++;checkedServer=null;return;}
   if(kind==="setup-connect"){
-    const origin=normalizeServerAddress(data.address,{development:!app.isPackaged});
+    const origin=savedOfficialAddress(profiles.list(),normalizeServerAddress(data.address,{development:!app.isPackaged}));
     if(!checkedServer||checkedServer.origin!==origin||Date.now()-checkedServer.at>300000)throw Error("Сначала проверьте этот сервер");
     const p=profiles.ensure(origin,String(data.name||checkedServer.name));const changed=await changeProfile(p,!!data.confirm);if(changed.needsPause)return changed;
     if(!profiles.data.draft?.adding)profiles.data.draft={step:"welcome"};await profiles.save();
@@ -812,6 +818,15 @@ else {
       await window.loadURL("hostapp://local/loading.html");window.show();
       void startupUpdates.run();await startupUpdates.ready;
       profiles=new Profiles(app.getPath("userData"));await profiles.load();
+      try {
+        await moveOfficialProfile(profiles,(url,options)=>serverNetwork.fetch(url,options),p=>{
+          const partition=profiles.partition(p);
+          return (partition?session.fromPartition(partition):session.defaultSession).cookies;
+        });
+      } catch {
+        // A locked cookie store or failed atomic save must leave the previous profile usable.
+        await profiles.load();
+      }
       try {
         config={...(profiles.active?.settings||profiles.data.legacySettings||{})};
         if (config.approved && config.secret && secretAvailable())
