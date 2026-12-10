@@ -13,8 +13,9 @@ function fitPicker(){
  return call('setup-dialog-size',{compact:true,height});
 }
 function button(text,action,kind='primary',attrs=''){return `<button type="button" class="r5-${kind}" data-action="${action}" ${attrs}>${text}</button>`;}
+const spinner='<span class="r5-spinner" aria-hidden="true"></span>';
 const error=()=>`<div class="r5-error" role="alert">${state.error?icon('circle-alert')+`<span>${esc(state.error)}</span>`:''}</div>`;
-const intro=(title,copy,content='',narrow=false)=>`<section class="r5-page${narrow?' narrow':''}"><h1>${title}</h1><p class="r5-intro">${copy}</p>${content}</section>`;
+const intro=(title,copy,content='',narrow=false)=>`<section class="r5-page${narrow?' narrow':''}"><h1>${title}</h1>${copy?'<p class="r5-intro">'+copy+'</p>':''}${content}</section>`;
 const choices=()=>state.profiles.some(p=>p.origin===state.product.server.origin)?state.profiles:[{...state.product.server,id:'suggested'},...state.profiles];
 function mountPicker(container,context){
  const availableProfiles=context==='header'?state.profiles:choices();
@@ -29,32 +30,54 @@ window.host.onServerAvailability?.(snapshot=>{
  state.availability=snapshot;
  root.querySelectorAll('.r5-picker-panel').forEach(panel=>panel.setAvailability(snapshot));
 });
-function welcome(){return `<section class="r5-page welcome"><img class="r5-welcome-mark" src="arka.svg" alt="${esc(state.product.name)}" width="144" height="48"><h1>Ваши истории.<br>Ваш следующий вечер.</h1><p class="r5-intro">Аниме, манга и ранобэ — в одном месте. Планируйте просмотр, сохраняйте прогресс и собирайте друзей. Серии загружаются на ваш компьютер.</p><div class="r5-welcome-points"><span>${icon('calendar-days')}Планировать</span><span>${icon('play')}Смотреть</span><span>${icon('users')}Вместе</span></div>${button('Начать '+icon('arrow-right'),'next')}</section>`;}
-function modes(){return intro('Как вы хотите<br>пользоваться приложением?','Выберите, где будут храниться аккаунт, списки и статус просмотра.',`<div class="r5-modes"><button class="r5-mode" type="button" aria-pressed="true">${icon('server')}<div><strong>Сервер управления</strong><p>Подбор аниме, аккаунт и списки — на сервере. Скачивание и подготовка — на этом устройстве.</p></div></button><button class="r5-mode" type="button" disabled>${icon('monitor')}<div><strong>Автономное управление</strong><p>Все данные запрашиваются и хранятся на этом устройстве.</p><span class="r5-unavailable">${icon('lock')}После 1.0</span></div></button></div><div class="r5-actions end">${button('Далее '+icon('arrow-right'),'next')}</div>`);}
-function server(){const selected=state.selected||state.product.server,p=state.probe;return intro(state.adding?'Подключить сервер':'Где будем смотреть?','Здесь будут храниться ваш аккаунт, списки и прогресс.',`<div class="r5-server-field r5-picker"><span class="r5-label">Сервер управления</span><button type="button" class="r5-picker-trigger" data-action="picker" aria-haspopup="menu" aria-expanded="${state.pickerOpen}">${icon(state.custom?'globe':'server')}<span class="r5-server-copy"><strong>${state.custom?'Свой сервер':esc(selected.name)}</strong><small>${state.custom?'Укажите адрес ниже':esc(new URL(selected.origin).host)}</small></span>${icon('chevron-down')}</button>${state.pickerOpen?'<div id="wizard-options"></div>':''}</div>${state.custom?`<div class="r5-custom-server"><label><span class="r5-label">Адрес сервера</span><input id="address" autocomplete="off" inputmode="url" value="${esc(state.address)}" placeholder="cinema.example.org"></label><label><span class="r5-label">Название (необязательно)</span><input id="server-label" maxlength="80" value="${esc(state.name)}" placeholder="Мой кинозал"></label></div>`:''}<div class="r5-probe" role="status" aria-live="polite" data-result="${p?.status||'idle'}" ${p?.status==='checking'?'aria-busy="true"':''}>${p?.status==='checking'?'<span class="r5-spinner" aria-hidden="true"></span>':icon(p?.status==='verified'?'circle-check':p?.status==='error'?'circle-alert':'server')}<div><strong>${esc(p?.title||'Проверим перед входом')}</strong><p>${esc(p?.detail||'Соединение, тип сервера и совместимость приложения.')}</p></div></div>${error()}<div class="r5-actions end">${button(state.busy?'Проверяем…':p?.status==='verified'?'Продолжить':p?.status==='error'?'Повторить проверку':'Связать','connect','primary',state.busy?'disabled':'')}</div>`,true);}
-function auth(){return intro(state.register?'Создать аккаунт':'Добро пожаловать',state.register?'Создайте аккаунт на выбранном сервере.':'Войдите в аккаунт этого сервера.',`${icon('server')}<span class="r5-muted"> ${esc(new URL(state.server).host)}</span><form id="auth-form" class="r5-form"><label><span class="r5-label">Логин</span><input name="login" autocomplete="username" required maxlength="64" value="${esc(state.login||'')}"></label><label><span class="r5-label">Пароль</span><input name="password" type="password" autocomplete="${state.register?'new-password':'current-password'}" required minlength="${state.register?8:1}"></label>${state.register?'<label><span class="r5-label">Повторите пароль</span><input name="confirm" type="password" autocomplete="new-password" required></label>':''}${error()}<button class="r5-primary r5-full" ${state.busy?'disabled':''}>${state.busy?'Подключаем…':state.register?'Зарегистрироваться':'Войти'}</button></form><p class="r5-form-toggle">${state.register?'Уже есть аккаунт?':'Пока нет аккаунта?'}<button class="r5-link" data-action="toggle-auth">${state.register?'Войти':'Зарегистрироваться'}</button></p><p class="r5-small r5-muted r5-connections">Сессия и привязка устройства сохраняются отдельно для каждого сервера.</p>`,true);}
-function access(){const blocked=state.access==='blocked';return intro(blocked?'Доступ отозван':'Осталось получить доступ',blocked?'Аккаунт сохранён. Обратитесь к администратору или выберите другой сервер.':'Аккаунт создан. Можно дождаться одобрения или воспользоваться приглашением.',`${blocked?'':`<div class="r5-connections"><span class="r5-spinner" aria-hidden="true"></span><p class="r5-intro">Ожидаем одобрения администратора</p></div><form id="invite-form" class="r5-form"><label><span class="r5-label">Ссылка или код приглашения</span><input name="invite" autocomplete="off" required placeholder="Вставьте приглашение"></label><button class="r5-secondary" ${state.busy?'disabled':''}>Применить приглашение</button></form>`}${error()}<div class="r5-actions">${button('Выбрать другой сервер','other-server','quiet')}${button('Проверить доступ','access-check','secondary',state.busy?'disabled':'')}</div>`,true);}
-function links(){const shiki=state.me?.shikimori;return intro('Добавим то, что уже ваше','Необязательно. Всё это можно настроить позже.',`<div class="r5-connections"><div class="r5-connection">${icon('monitor')}<div><h3>Этот компьютер</h3><p>Загрузка серий из веба и доступ для комнат.</p></div>${state.linked?`<span class="r5-status">${icon('check')}Привязан</span>`:button('Привязать','bind','secondary',state.busy?'disabled':'')}</div><div class="r5-connection">${icon('book-open')}<div><h3>Shikimori</h3><p>${!shiki?.configured?'Не настроен на этом сервере.':shiki?.linked?'Подключён. Статусы можно синхронизировать.':'Перенести ваши списки и статусы просмотра.'}</p></div>${shiki?.linked?`<span class="r5-status">${icon('check')}Подключён</span>`:button('Подключить','shikimori','secondary',state.busy||!shiki?.configured?'disabled':'')}</div></div>${!state.secureStorage?'<p class="r5-intro">Системное хранилище ключей недоступно. Для сохранения привязки настройте хранилище секретов операционной системы.</p>':''}${error()}<div class="r5-actions end">${button(state.linked||shiki?.linked?'Далее':'Пропустить','sync','primary',state.busy?'disabled':'')}</div>`);}
-function sync(){return intro(state.syncDone?'Можно начинать':'Собираем всё на месте',state.syncDone?'Аккаунт и выбранные подключения сохранены. При следующем запуске откроется этот сервер.':'Синхронизируем данные с выбранным сервером.',`<div class="r5-sync-list">${state.syncRows.map(r=>`<div class="r5-sync-row" data-failed="${!!r.failed}"><span>${r.done?icon('check'):r.failed?icon('circle-alert'):'<span class="r5-spinner" aria-hidden="true"></span>'}${esc(r.name)}</span><small data-failed="${!!r.failed}">${r.done?'Готово':r.failed?'Требуется внимание':'Синхронизация…'}</small></div>`).join('')}</div>${error()}<div class="r5-actions end">${state.syncDone?button('Открыть приложение '+icon('arrow-right'),'finish'):!state.busy?button('Повторить','sync')+(state.optionalFailure?button('Продолжить без импорта','skip-import','secondary'):''):''}</div>`,true);}
+function welcome(){return `<section class="r5-page welcome"><img class="r5-welcome-mark" src="arka.svg" alt="${esc(state.product.name)}" width="144" height="48"><p class="r5-intro">Планируйте просмотр аниме с друзьями и ведите списки аниме, манги и ранобэ.</p>${button('Начать '+icon('arrow-right'),'next')}</section>`;}
+function modes(){return intro('Режим работы','',`<div class="r5-modes"><button class="r5-mode" type="button" aria-pressed="true">${icon('server')}<div><strong>Сервер управления</strong><p>Подбор аниме, аккаунт и списки — на сервере. Скачивание и подготовка — на этом устройстве.</p></div></button><button class="r5-mode" type="button" disabled>${icon('monitor')}<div><strong>Автономное управление</strong><p>Все данные запрашиваются и хранятся на этом устройстве.</p><span class="r5-unavailable">${icon('lock')}После 1.0</span></div></button></div><div class="r5-actions end">${button('Далее '+icon('arrow-right'),'next')}</div>`);}
+function server(){const selected=state.selected||state.product.server,p=state.probe;return intro('Выберите сервер','',`<div class="r5-server-field r5-picker"><span class="r5-label">Сервер управления</span><button type="button" class="r5-picker-trigger" data-action="picker" aria-haspopup="menu" aria-expanded="${state.pickerOpen}">${icon(state.custom?'globe':'server')}<span class="r5-server-copy"><strong>${state.custom?'Свой сервер':esc(selected.name)}</strong><small>${state.custom?'Укажите адрес ниже':esc(new URL(selected.origin).host)}</small></span>${icon('chevron-down')}</button>${state.pickerOpen?'<div id="wizard-options"></div>':''}</div>${state.custom?`<div class="r5-custom-server"><label><span class="r5-label">Адрес сервера</span><input id="address" autocomplete="off" inputmode="url" value="${esc(state.address)}" placeholder="cinema.example.org"></label><label><span class="r5-label">Название (необязательно)</span><input id="server-label" maxlength="80" value="${esc(state.name)}" placeholder="Мой кинозал"></label></div>`:''}${p?.status==='error'?`<div class="r5-error" role="alert">${icon('circle-alert')} ${esc(p.detail)}</div>`:''}${error()}<div class="r5-actions end">${button(state.busy?spinner+'Подключаемся':p?.status==='error'?'Повторить':'Подключиться','connect','primary',state.busy?'disabled':'')}</div>`,true);}
+function auth(){return intro(state.register?'Регистрация':'Вход','',`<form id="auth-form" class="r5-form"><label><span class="r5-label">Логин</span><input name="login" autocomplete="username" required maxlength="40" value="${esc(state.login||'')}"></label><label><span class="r5-label">Пароль</span><input name="password" type="password" autocomplete="${state.register?'new-password':'current-password'}" required minlength="${state.register?12:1}"></label>${state.register?'<small>Не менее 12 символов</small><label><span class="r5-label">Повторите пароль</span><input name="confirm" type="password" autocomplete="new-password" required></label><label><span class="r5-label">Отображаемое имя</span><input name="displayName" autocomplete="nickname" required maxlength="60"></label><small>Для доступа потребуется одобрение администратора.</small>':''}${error()}<button class="r5-primary r5-full" ${state.busy?'disabled':''}>${state.busy?'Подключаем…':state.register?'Зарегистрироваться':'Войти'}</button></form><p class="r5-form-toggle"><button class="r5-link" data-action="toggle-auth">${state.register?'Войти':'Зарегистрироваться'}</button></p>`,true);}
+function access(){
+ const checking=state.checkingAccess||!state.access&&!state.statusFailed;
+ const blocked=state.access==='blocked';
+ const message=checking?spinner+'Запрашиваем статус доступа у сервера…':state.statusFailed?'Не удалось проверить доступ.':blocked?'Доступ отозван. Для восстановления обратитесь к администратору.':'Ожидаем одобрения администратора.';
+ let action='';
+ if(!checking){
+  if(state.statusFailed)action=button('Повторить','access-check','secondary');
+  else if(blocked)action=button('Выбрать другой сервер','other-server','secondary');
+  else action=state.showInvite?`<form id="invite-form" class="r5-form"><label><span class="r5-label">Ссылка или код приглашения</span><input name="invite" autocomplete="off" required></label><button class="r5-secondary" ${state.busy?'disabled':''}>Применить приглашение</button></form>`:button('Есть приглашение?','show-invite','link');
+ }
+ return intro('Проверка доступа','',`<div class="r5-access-status" role="status">${message}</div>${action}${error()}`,true);
+}
+function links(){const shiki=state.me?.shikimori;return intro('Подключения','',`<div class="r5-connections"><div class="r5-connection">${icon('monitor')}<div><h3>Этот компьютер</h3><p>Загрузка серий из веба и доступ для комнат.</p></div>${state.linked?`<span class="r5-status">${icon('check')}Привязан</span>`:button('Привязать','bind','secondary',state.busy?'disabled':'')}</div><div class="r5-connection">${icon('book-open')}<div><h3>Shikimori</h3><p>${!shiki?.configured?'Не настроен на этом сервере.':shiki?.linked?'Подключён. Статусы можно синхронизировать.':'Перенести ваши списки и статусы просмотра.'}</p></div>${shiki?.linked?`<span class="r5-status">${icon('check')}Подключён</span>`:button('Подключить','shikimori','secondary',state.busy||!shiki?.configured?'disabled':'')}</div></div>${!state.secureStorage?'<p class="r5-intro">Системное хранилище ключей недоступно. Для сохранения привязки настройте хранилище секретов операционной системы.</p>':''}${error()}<div class="r5-actions end">${button('Далее','sync','primary',state.busy?'disabled':'')}</div>`);}
+function sync(){
+ const rows=state.syncRows.map(row=>{
+  const mark=row.done?icon('check'):row.failed?icon('circle-alert'):row.working?spinner:'<span class="r5-waiting" aria-hidden="true">·</span>';
+  const status=row.done?'Готово':row.failed?'Ошибка':row.working?'Синхронизация':'В очереди';
+  return `<li class="r5-sync-row" data-failed="${!!row.failed}"><span>${mark}${esc(row.name)}<span class="r5-sr">${status}</span></span></li>`;
+ }).join('');
+ let actions='';
+ if(state.syncDone)actions=button('Открыть '+esc(state.product.name)+' '+icon('arrow-right'),'finish');
+ else if(!state.busy)actions=(state.optionalFailure?button('Продолжить без импорта','skip-import','secondary'):'')+button('Повторить','sync');
+ return intro(state.syncDone?'Всё готово':'Синхронизация','',`<ul class="r5-sync-list" aria-label="Состояние синхронизации">${rows}</ul>${error()}<div class="r5-actions">${actions}</div>`,true);
+}
 function render(){if(pickerMode){$('#r5-stage').replaceChildren();mountPicker($('#r5-stage'),'header');$('#r5-stage button')?.focus();return;}
  const focused=document.activeElement,focusKey=root.contains(focused)?(focused.id?'#'+CSS.escape(focused.id):focused.dataset.action?'[data-action="'+CSS.escape(focused.dataset.action)+'"]':focused.name?'[name="'+CSS.escape(focused.name)+'"]':null):null;
  $('#r5-stage').innerHTML=({welcome,mode:modes,server,auth,access,links,sync}[state.step]||welcome)();
  if(lastStep!==state.step){$('.r5-page').classList.add('r5-panel-enter');lastStep=state.step;$('#r5-announcer').textContent=$('h1')?.textContent||'';}
  if($('#wizard-options'))mountPicker($('#wizard-options'),'wizard');
  $('#r5-server-name').textContent=state.server?new URL(state.server).host:state.product?.name||'';
+ $('#r5-server-icon').innerHTML=state.server?icon('server'):'';
  updateFooter();updateAurora();renderDialog();if(focusKey&&!pending){const next=$(focusKey);if(next&&!next.disabled)next.focus({preventScroll:true});}
 }
-async function go(step){attempt++;void call('setup-cancel-probe');state.busy=false;state.error='';state.pickerOpen=false;root.style.setProperty('--r5-slide-from',order.indexOf(step)<order.indexOf(state.step)?'-14px':'14px');state.step=step;if(step==='server')state.probe=null;await call('setup-step',{step});render();requestAnimationFrame(()=>$('.r5-page input,.r5-page button')?.focus({preventScroll:true}));if(step==='links')await loadLinks();}
+async function go(step){attempt++;void call('setup-cancel-probe');state.busy=false;state.error='';state.pickerOpen=false;root.style.setProperty('--r5-slide-from',order.indexOf(step)<order.indexOf(state.step)?'-14px':'14px');state.step=step;if(step==='server')state.probe=null;await call('setup-step',{step});render();requestAnimationFrame(()=>$('.r5-page input,.r5-page button')?.focus({preventScroll:true}));if(step==='links')await loadLinks();if(step==='access')await checkAccess(true);}
 async function run(fn){try{state.error='';await fn();}catch(e){state.busy=false;state.error=e.message.replace(/^Error invoking remote method 'host': Error: /,'');if(pickerMode){const p=document.createElement('p');p.className='r5-picker-error';p.setAttribute('role','alert');p.textContent=state.error;$('#r5-stage').append(p);}else render();}}
 async function loadLinks(){await run(async()=>{state.me=await call('setup-me');const d=await call('setup-binding');state.linked=d.active;render();});}
 async function probe(){
  if(state.busy)return;
  if(state.probe?.status==='verified'&&Date.now()-(state.probe.at||Date.now())<300000)return connect();
  const own=++attempt;state.busy=true;state.probe={status:'checking',title:'Устанавливаем соединение',detail:'Проверяем адрес и совместимость API'};render();
- const progress=setTimeout(()=>{if(own===attempt){state.probe.title='Проверяем сервер';render();}},500);
  try{const p=await call('setup-probe',{address:state.address||state.selected?.origin||state.product.server.origin});if(own!==attempt)return;state.address=p.origin;state.probe={...p,status:'verified',title:'Сервер подтверждён',detail:'API совместим. Можно перейти к входу в аккаунт.'};}
  catch(e){if(own!==attempt)return;state.probe={status:'error',title:'Не удалось подключиться',detail:e.message.replace(/^Error invoking remote method 'host': Error: /,'')};}
- finally{clearTimeout(progress);if(own===attempt){state.busy=false;render();}}
+ finally{if(own===attempt){state.busy=false;render();}}
+ if(own===attempt&&state.probe?.status==='verified')await connect();
 }
 function renderDialog(){const overlay=$('#r5-overlay');overlay.hidden=!pending;if(!pending){pendingMeta=null;return;}overlay.innerHTML=`<section class="r5-dialog" role="dialog" aria-modal="true" aria-labelledby="pause-heading"><h2 id="pause-heading">${esc(pendingMeta?.title||"Приостановить загрузку?")}</h2><p>${esc(pendingMeta?.text||"Файлы и задания останутся у прежнего сервера. После возвращения загрузку можно продолжить.")}</p><div class="r5-actions end">${button('Остаться','stay','quiet')}${button(esc(pendingMeta?.confirm||'Приостановить и перейти'),'confirm')}</div></section>`;overlay.querySelector('button')?.focus();}
 async function connect(confirm=false){state.busy=true;render();const result=await call('setup-connect',{address:state.address,name:state.name,confirm});if(result.needsPause){state.busy=false;pending=()=>connect(true);renderDialog();return;}state.server=state.address;state.profiles=(await call('setup-state')).profiles;await go(result.step);}
@@ -65,10 +88,50 @@ async function switchProfile(p,confirm,panel){
   renderDialog();
  }
 }
-async function checkAccess(){if(polling||state.step!=='access')return;polling=true;try{const user=await call('setup-status');if(!user)await go('auth');else if(user.access==='approved')await go('links');else{const changed=state.access!==user.access;state.access=user.access;if(changed)render();}}finally{polling=false;}}
-async function synchronize(skipImport=false){await go('sync');state.busy=true;state.syncRows=[];state.syncDone=false;state.optionalFailure=false;render();
- const operations=[['Аккаунт','setup-me'],['Списки и прогресс просмотра','setup-lists'],...(state.linked?[['Устройство','setup-binding']]:[])];
- for(const[name,action]of operations){const row={name};state.syncRows.push(row);render();try{const result=await call(action);row.done=true;if(action==='setup-me'){state.me=result;if(!skipImport&&result?.shikimori?.linked)operations.push(['Импорт Shikimori','setup-import']);}}catch(e){row.failed=true;state.error=e.message.replace(/^Error invoking remote method 'host': Error: /,'');state.optionalFailure=action==='setup-import';state.busy=false;render();return;}}
+async function checkAccess(visible=false){
+ if(polling||state.step!=='access')return;
+ const generation=attempt;
+ polling=true;
+ if(visible){state.checkingAccess=true;render();}
+ try{
+  const user=await call('setup-status');
+  if(state.step!=='access'||attempt!==generation)return;
+  const changed=state.statusFailed||state.access!==user?.access||visible;
+  state.statusFailed=false;state.checkingAccess=false;
+  if(!user)await go('auth');
+  else if(user.access==='approved')await go('links');
+  else{state.access=user.access;if(changed)render();}
+ }catch{if(state.step==='access'&&attempt===generation){state.checkingAccess=false;state.statusFailed=true;render();}}
+ finally{polling=false;}
+}
+async function finishSetup(){if(state.busy)return;state.busy=true;render();try{await call('setup-finish');}finally{state.busy=false;render();}}
+async function synchronize(){
+ if(state.busy)return;
+ const retry=state.step==='sync'&&state.syncRows.some(row=>row.failed);
+ if(!retry){
+  state.syncRows=[{name:'Аккаунт',action:'setup-me'},{name:'Списки и прогресс просмотра',action:'setup-lists'}];
+  if(state.linked)state.syncRows.push({name:'Устройство',action:'setup-binding'});
+  if(state.me?.shikimori?.linked)state.syncRows.push({name:'Импорт Shikimori',action:'setup-import'});
+ }
+ state.syncDone=false;state.optionalFailure=false;state.error='';state.busy=true;
+ if(state.step!=='sync'){state.step='sync';await call('setup-step',{step:'sync'});}
+ for(const row of state.syncRows){
+  if(row.done)continue;
+  row.failed=false;row.working=true;render();
+  try{
+   const result=await call(row.action);
+   if(row.action==='setup-me'){
+    state.me=result;
+    const index=state.syncRows.findIndex(item=>item.action==='setup-import');
+    if(result?.shikimori?.linked&&index<0)state.syncRows.push({name:'Импорт Shikimori',action:'setup-import'});
+    if(!result?.shikimori?.linked&&index>=0)state.syncRows.splice(index,1);
+   }
+   row.done=true;
+  }catch(e){
+   row.failed=true;state.error=e.message.replace(/^Error invoking remote method 'host': Error: /,'');
+   state.optionalFailure=row.action==='setup-import';state.busy=false;render();return;
+  }finally{row.working=false;}
+ }
  state.busy=false;state.syncDone=true;render();
 }
 root.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(!b||b.disabled)return;void run(async()=>{switch(b.dataset.action){
@@ -77,16 +140,17 @@ root.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(!
  case 'back':return go(({mode:'welcome',server:'mode',auth:'server',access:'auth',links:'auth'})[state.step]||'welcome');
  case 'picker':state.pickerOpen=!state.pickerOpen;render();if(state.pickerOpen)$('#wizard-options button')?.focus();return;
  case 'connect':return probe();case 'toggle-auth':state.register=!state.register;render();$('[name=login]')?.focus();return;
- case 'access-check':return checkAccess();case 'other-server':return go('server');
+ case 'show-invite':state.showInvite=true;render();$('[name=invite]')?.focus();return;
+ case 'access-check':return checkAccess(true);case 'other-server':return go('server');
  case 'bind':state.busy=true;render();try{const r=await call('setup-binding',{link:true});state.linked=r.active;}finally{state.busy=false;render();}return;
  case 'shikimori':state.busy=true;render();try{state.me=await call('setup-shikimori');}finally{state.busy=false;render();}return;
- case 'sync':return synchronize();case 'skip-import':return synchronize(true);case 'finish':return call('setup-finish');
+ case 'sync':return synchronize();case 'skip-import':if(!state.optionalFailure)return;return finishSetup();case 'finish':if(state.syncDone)return finishSetup();return;
  case 'stay':pending=null;renderDialog();if(pickerMode)await fitPicker();return;case 'confirm':{const fn=pending;pending=null;renderDialog();return fn?.();}
  }});});
-root.addEventListener('input',e=>{if(e.target.id==='address'){state.address=e.target.value;state.probe=null;state.busy=false;attempt++;void call('setup-cancel-probe');const status=$('.r5-probe');status.dataset.result='idle';status.removeAttribute('aria-busy');status.innerHTML=`${icon('server')}<div><strong>Проверим перед входом</strong><p>Соединение, тип сервера и совместимость приложения.</p></div>`;const b=$('[data-action=connect]');b.disabled=false;b.textContent='Связать';}if(e.target.id==='server-label')state.name=e.target.value;if(e.target.name==='login')state.login=e.target.value;});
+root.addEventListener('input',e=>{if(e.target.id==='address'){state.address=e.target.value;state.probe=null;state.busy=false;attempt++;void call('setup-cancel-probe');$('.r5-server-field ~ .r5-error')?.replaceChildren();const b=$('[data-action=connect]');b.disabled=false;b.textContent='Подключиться';}if(e.target.id==='server-label')state.name=e.target.value;if(e.target.name==='login')state.login=e.target.value;});
 root.addEventListener('submit',e=>{e.preventDefault();const form=e.target;if(state.busy||!form.reportValidity())return;void run(async()=>{state.busy=true;const data=new FormData(form);render();if(form.id==='auth-form'){
  if(state.register&&data.get('password')!==data.get('confirm'))throw Error('Пароли не совпадают');
- const user=await call('setup-auth',{login:data.get('login'),password:data.get('password'),register:state.register});state.access=user.access;await go(user.access==='approved'?'links':'access');
+ const user=await call('setup-auth',{login:data.get('login'),password:data.get('password'),register:state.register,name:data.get('displayName')});state.access=user.access;await go(user.access==='approved'?'links':'access');
  }else if(form.id==='invite-form'){await call('setup-invite',{token:data.get('invite')});await checkAccess();}state.busy=false;render();});});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(pickerMode){e.preventDefault();void call('setup-close-picker').catch(()=>{});return;}const headerOpen=!$('#r5-server-popover').hidden,wizardOpen=state.pickerOpen,dialogOpen=!!pending;if(headerOpen||wizardOpen||dialogOpen){e.preventDefault();pending=null;state.pickerOpen=false;$('#r5-server-popover').hidden=true;$('#r5-server-menu').setAttribute('aria-expanded','false');if(headerOpen&&!wizardOpen&&!dialogOpen){$('#r5-server-menu').focus();return;}render();(headerOpen?$('#r5-server-menu'):dialogOpen?$('[data-action=connect]'):$('[data-action=picker]'))?.focus();}}if(e.key==='Tab'&&pending){const buttons=[...$('#r5-overlay').querySelectorAll('button')];if(e.shiftKey&&document.activeElement===buttons[0]){e.preventDefault();buttons.at(-1).focus();}else if(!e.shiftKey&&document.activeElement===buttons.at(-1)){e.preventDefault();buttons[0].focus();}}});
 root.addEventListener('click',e=>{const pop=$('#r5-server-popover');if(!pop.hidden&&!e.target.closest('#r5-server-popover,#r5-server-menu')){pop.hidden=true;$('#r5-server-menu').setAttribute('aria-expanded','false');}if(state.pickerOpen&&!e.target.closest('.r5-picker')){state.pickerOpen=false;render();}});
@@ -155,7 +219,7 @@ try{
   new ResizeObserver(()=>void fitPicker().catch(()=>{})).observe($('#r5-stage'));
  }
  if(!pickerMode&&state.server&&['auth','access','links','sync'].includes(state.step)){
-  try{const user=await call('setup-status');if(!user)state.step='auth';else if(user.access!=='approved'){state.step='access';state.access=user.access;}else if(['auth','access'].includes(state.step))state.step='links';}catch(e){state.error=e.message;}
+  try{const user=await call('setup-status');if(!user)state.step='auth';else if(user.access!=='approved'){state.step='access';state.access=user.access;}else if(['auth','access'].includes(state.step))state.step='links';}catch(e){if(state.step==='access')state.statusFailed=true;else state.error=e.message;}
   render();
  }
  if(!pickerMode&&state.step==='links')await loadLinks();

@@ -683,7 +683,7 @@ async function setupAction(kind,data){
   }
   if(kind==="profile-select")return selectProfile(data);
   if(kind==="setup-auth"){
-    await accountRequest(data.register?"/api/auth/register":"/api/auth/login",{login:data.login,name:data.login,password:data.password,...(data.invite?{token:invitationCode(data.invite)}:{})});
+    await accountRequest(data.register?"/api/auth/register":"/api/auth/login",{login:data.login,name:data.name||data.login,password:data.password,...(data.invite?{token:invitationCode(data.invite)}:{})});
     await profileSession().cookies.flushStore();
     return accountRequest("/api/auth/status");
   }
