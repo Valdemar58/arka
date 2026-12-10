@@ -32,6 +32,12 @@ it("keeps loading, errors and a room waiting for a desktop distinct", () => {
 });
 it("renders the host picker in the source panel and offers server media only when available", () => {
   const html = render({ canControl: true, data: { ...data, selected: null, active: null } });
-  expect(html).toContain("<select"); expect(html).toContain("Компьютер хоста"); expect(html).not.toMatch(/Серверн/);
-  expect(render({ canControl: true, serverAvailable: true })).toContain("Серверная библиотека");
+  expect(html).not.toContain("<select"); expect(html).toContain('id="watch-room-host"'); expect(html).toContain("Выбрать компьютер"); expect(html).not.toMatch(/Серверн/);
+  expect(render({ canControl: true, serverAvailable: true, data: { ...data, selected:null, active:null } })).toContain("Серверная библиотека");
+});
+
+it("opens the download controls immediately for the host, without a second picker or download prompt", () => {
+  const html = render({ ownHost:true, canControl:true, children:createElement("p", null, "Очередь серий") });
+  expect(html).toContain("Очередь серий");
+  expect(html).not.toMatch(/Мои загрузки|Хост серии|Скачать на своё устройство|<select/);
 });

@@ -9,7 +9,7 @@ export const POST = authed(async (req, user) => {
   const text = await req.text();
   if (text.length > 40000) throw new ApiError(413, "Слишком большой запрос");
   const b = JSON.parse(text);
-  if (b.action === "select") { selectSource(user.id, String(b.room), b.device === null ? null : String(b.device)); return json({ ok: true }); }
+  if (b.action === "select") { selectSource(user.id, String(b.room), b.device === null ? null : String(b.device), b.device && typeof b.release === "string" && b.release ? b.release : undefined); return json({ ok: true }); }
   if (b.action === "close") { closeLease(String(b.lease), user.id); return json({ ok: true }); }
   return json(viewerSignal(String(b.lease), user.id, b.offer, b.generation));
 });

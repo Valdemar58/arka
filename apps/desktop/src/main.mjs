@@ -261,7 +261,6 @@ async function openApp(room, destination) {
   const appMenu = Menu.buildFromTemplate([{ label: product.name, submenu: [
     { id: "desktop-back", label: "Назад", accelerator: "Alt+Left", enabled: false, click: goBack },
     { label:"Настройки приложения",click:()=>{void setupAction("setup-updates-panel",{});} },
-    { label: "Локальные файлы", click: () => { void setupAction("setup-local-library",{}); } },
     { label: "Перезагрузить", accelerator:"CmdOrCtrl+R", click:()=>webWindow?.visible?webWindow.webContents.reload():window.webContents.reload() }, { type: "separator" }, { label: "Завершить", click: () => window.close() },
   ] }]);
   window.setMenu(appMenu);
@@ -432,6 +431,10 @@ async function action(kind, data = {}) {
   }
 
   if (kind === "web") {
+    if (window.webContents.getURL() === "hostapp://local/index.html") {
+      await window.loadURL(startupUrl);
+      if (connectionErrorVisible || connectionState?.status === "blocked") { emitLoadingState(); return; }
+    }
     const requestedRoom = Number(data.room);
     await openApp(Number.isSafeInteger(requestedRoom) && rooms.some(r => r.id === requestedRoom) ? requestedRoom : undefined);
     return;
