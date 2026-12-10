@@ -4,7 +4,7 @@ vi.mock("./client", () => ({ api: mocks.api }));
 import { connectDesktop, mobileMediaSource, type DesktopDiagnostics } from "./desktop-transport";
 class Channel extends EventTarget {
   readyState = "connecting"; binaryType = "arraybuffer";
-  onopen?: () => void; onclose?: () => void; onmessage?: (e: { data: ArrayBuffer }) => void;
+  onopen?: () => void; onclose?: () => void; onmessage?: (e: { data: ArrayBuffer | string }) => void;
   open() { this.readyState = "open"; this.onopen?.(); this.dispatchEvent(new Event("open")); }
   send(raw: string) {
     const r = JSON.parse(raw), bytes = new Uint8Array(r.length + 8), view = new DataView(bytes.buffer);
@@ -149,4 +149,27 @@ it("reports host and browser candidate kinds without copying their SDP addresses
   await start();
   expect(reports.at(-1)?.progress).toMatchObject({ offerSent: true, answerReceived: true, remoteCandidates: { host: 0, srflx: 1, prflx: 0, relay: 0 } });
   expect(JSON.stringify(reports)).not.toContain("203.0.113"); expect(JSON.stringify(reports)).not.toContain("candidate:secret");
+});
+
+it("correlates host timings, packet arrival and delivery to the native stream", async () => {
+  await start();
+  const dc = Peer.all[0].dc;
+  dc.open();
+  const send = dc.send.bind(dc);
+  dc.send = raw => {
+    const { trace, id } = JSON.parse(raw);
+    expect(trace).toBe(1);
+    const marker = (stage: string, ms?: number) => dc.onmessage?.({ data: JSON.stringify({ trace, id, stage, ms }) });
+    marker("accepted");
+    marker("read", 3);
+    send(raw);
+    queueMicrotask(() => marker("sent", 7));
+  };
+  const port = range();
+  await vi.advanceTimersByTimeAsync(1);
+  const { bytes, id } = port.postMessage.mock.calls[0][0];
+  expect([...new Uint8Array(bytes)]).toEqual([42, 42, 42, 42]);
+  sw.dispatchEvent(Object.assign(new Event("message"), { data: { type: "desktop-delivered", lease: "fixture-lease", id } }));
+  expect(reports.at(-1)?.ranges?.()).toEqual([expect.objectContaining({ id, wire: 1, received: 4, hostAck: expect.any(Number),
+    hostReadMs: 3, hostSendMs: 7, first: expect.any(Number), last: expect.any(Number), complete: expect.any(Number), delivered: expect.any(Number) })]);
 });

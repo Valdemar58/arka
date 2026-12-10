@@ -7,7 +7,7 @@ const data = { selected: host.id, active: host.id, hosts: [host] };
 beforeEach(() => vi.stubGlobal("React", React));
 afterEach(() => vi.unstubAllGlobals());
 function render(props: Partial<React.ComponentProps<typeof RoomDownloadSource>> = {}) {
-  return renderToStaticMarkup(createElement(RoomDownloadSource, { data, ep: 1, loading: false, error: false, retry() {}, canControl: false, manage() {}, children: createElement("p", null, "Подключите домашний компьютер"), ...props }));
+  return renderToStaticMarkup(createElement(RoomDownloadSource, { room: "room", data, ep: 1, loading: false, error: false, retry() {}, canControl: false, serverAvailable: false, children: createElement("p", null, "Подключите домашний компьютер"), ...props }));
 }
 it("shows the room host without requiring or mounting a viewer's personal library", () => {
   const html = render();
@@ -24,12 +24,20 @@ it("waits for a host or episode without asking the viewer to link a device", () 
     const html = render(props); expect(html).toContain("Ожидаем доступный хост"); expect(html).not.toContain("Подключите домашний компьютер");
   }
 });
-it("distinguishes loading, errors and the legacy server source", () => {
+it("keeps loading, errors and a room waiting for a desktop distinct", () => {
   expect(render({ data: undefined, loading: true })).toContain("Получаем источник комнаты");
   expect(render({ data: undefined, error: true })).toContain("Повторить проверку источника");
   const html = render({ data: { selected: null, active: null, hosts: [] } });
-  expect(html).toContain("Серверный источник"); expect(html).not.toContain("Ожидаем доступный хост");
+  expect(html).toContain("Ожидаем выбора хоста"); expect(html).not.toMatch(/Серверн|<select/);
 });
-it("preserves an explicit route to source management for participants with control rights", () => {
-  expect(render({ canControl: true })).toContain("Управление источником комнаты");
+it("renders the host picker in the source panel and offers server media only when available", () => {
+  const html = render({ canControl: true, data: { ...data, selected: null, active: null } });
+  expect(html).not.toContain("<select"); expect(html).toContain('id="watch-room-host"'); expect(html).toContain("Выбрать компьютер"); expect(html).not.toMatch(/Серверн/);
+  expect(render({ canControl: true, serverAvailable: true, data: { ...data, selected:null, active:null } })).toContain("Серверная библиотека");
+});
+
+it("opens the download controls immediately for the host, without a second picker or download prompt", () => {
+  const html = render({ ownHost:true, canControl:true, children:createElement("p", null, "Очередь серий") });
+  expect(html).toContain("Очередь серий");
+  expect(html).not.toMatch(/Мои загрузки|Хост серии|Скачать на своё устройство|<select/);
 });

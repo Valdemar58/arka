@@ -454,13 +454,26 @@ function reportLocked(userId: number, id: string, p: { telemetry?: unknown; play
   if (diagnostic) {
     const key = `playback-diagnostic:${userId}:${diagnostic.client}`;
     const row = db.prepare<[string], { value: string }>("SELECT value FROM app_settings WHERE key=?").get(key);
+    const at = Date.now();
+    const action = liveOf(id).actions.at(-1);
+    const sample = { at, playing: s.playing, held: s.hold.includes(userId), buffering: p.buffering === true,
+      action: action?.kind, actionAt: action?.at, pos: diagnostic.element.currentTime, ahead: diagnostic.element.bufferedAhead,
+      seeking: diagnostic.element.seeking, paused: diagnostic.element.paused, frames: diagnostic.element.decodedFrames,
+      sampledAt: diagnostic.transport.sampledAt, nativeOpen: diagnostic.transport.nativeOpen, nativeMeta: diagnostic.transport.nativeMeta,
+      nativeStop: diagnostic.transport.nativeStop, nativeStream: diagnostic.transport.nativeStream,
+      ranges: diagnostic.ranges, queuedRanges: diagnostic.transport.queuedRanges,
+      directBytes: diagnostic.transport.directBytes, channel: diagnostic.transport.channel };
+    let history: (typeof sample)[] = [];
     let previous: unknown = null;
     try {
       const old = row ? JSON.parse(row.value) : null;
-      if (old?.room === id && old.title === r.anilist_id && old.ep === s.ep && old.at > Date.now() - 60000) previous = { at: old.at, element: old.element, transport: old.transport };
+      if (old?.room === id && old.title === r.anilist_id && old.ep === s.ep && old.at > at - 60000) {
+        previous = { at: old.at, element: old.element, transport: old.transport };
+        if (Array.isArray(old.history)) history = old.history.slice(-23).filter((entry: typeof sample) => entry?.at >= at - 120000);
+      }
     } catch { /* A malformed old diagnostic must not break room reporting. */ }
     db.prepare("DELETE FROM app_settings WHERE key LIKE 'playback-diagnostic:%' AND updated_at < ?").run(now() - 86400);
-    db.prepare("INSERT INTO app_settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").run(key, JSON.stringify({ ...diagnostic, room: id, title: r.anilist_id, ep: s.ep, at: Date.now(), previous }), now());
+    db.prepare("INSERT INTO app_settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").run(key, JSON.stringify({ ...diagnostic, room: id, title: r.anilist_id, ep: s.ep, at, previous, history: [...history, sample] }), now());
   }
   const l = liveOf(id);
   const cur = l.presence.get(userId) ?? { online: true, buffering: false, bw: null, rtt: null, drift: null, seenAt: 0, conns: 0 };
