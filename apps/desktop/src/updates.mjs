@@ -4,6 +4,7 @@ import {join} from "node:path";
 import semver from "semver";
 
 export const updateFeed="https://raw.githubusercontent.com/Valdemar58/home_theatre/desktop-updates/";
+export const renamedUpdateFeed="https://raw.githubusercontent.com/Valdemar58/arka/desktop-updates/";
 export const releasePage="https://github.com/Valdemar58/home_theatre/releases";
 export const defaultChannel=version=>semver.prerelease(version)?"preview":"stable";
 

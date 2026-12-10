@@ -3,6 +3,7 @@ import {createRequire} from "node:module";
 import {access,stat,statfs} from "node:fs/promises";
 import {constants} from "node:fs";
 import {dirname} from "node:path";
+import {updateFeed,renamedUpdateFeed} from "./updates.mjs";
 const require=createRequire(import.meta.url);
 const {CancellationToken}=createRequire(require.resolve("electron-updater"))("builder-util-runtime");
 
@@ -18,8 +19,23 @@ export class ElectronUpdates {
   async check(){
     // A timed-out check must finish before another channel starts a fresh request.
     if(this.checking)await this.checking.catch(()=>{});
-    const pending=this.engine.checkForUpdates();this.checking=pending;
+    const pending=this.checkPublishedFeed();this.checking=pending;
     try{const result=await pending;if(!result?.updateInfo)throw Error("No update information");return result.updateInfo;}finally{if(this.checking===pending)this.checking=null;}
+  }
+  async checkPublishedFeed(){
+    try { return await this.engine.checkForUpdates(); }
+    catch(error) {
+      if(error.code!=="ERR_UPDATER_CHANNEL_FILE_NOT_FOUND" || this.renamedFeed)throw error;
+      this.engine.setFeedURL({provider:"generic",url:renamedUpdateFeed,useMultipleRangeRequest:false});
+      try {
+        const result=await this.engine.checkForUpdates();
+        this.renamedFeed=true;
+        return result;
+      } catch(renamedError) {
+        this.engine.setFeedURL({provider:"generic",url:updateFeed,useMultipleRangeRequest:false});
+        throw renamedError;
+      }
+    }
   }
   async download(progress,signal){
     const token=new CancellationToken(),cancel=()=>token.cancel();signal.addEventListener("abort",cancel,{once:true});
