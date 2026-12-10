@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { animeFirstOptions, animeOptions, api, desktopDownloadOptions, useArchiveOpenedAnime, useEpisodeStatus, useList, usePlot, watchRoomsOptions } from "@/lib/client";
+import { animeFirstOptions, animeOptions, api, desktopDownloadOptions, useArchiveOpenedAnime, useEpisodeStatus, useList, useMe, usePlot, watchRoomsOptions } from "@/lib/client";
 import { FORMAT_LABELS, label, STATUS_LABELS } from "@/lib/labels";
 import { playable, waitText, type EpisodeStatus } from "@/lib/playback";
 import type { PlayInfo } from "@/lib/player";
@@ -33,7 +33,7 @@ import { episodeAvailability } from "@/lib/session-plan";
 import { nextSessionItem } from "@/lib/session-playback";
 import { SessionTransition } from "./SessionTransition";
 import type { WatchHistoryData } from "../WatchHistorySettings";
-import { DesktopSource, type DesktopSources } from "./DesktopSource";
+import type { DesktopSources } from "./DesktopSource";
 import { RoomDownloadSource } from "./RoomDownloadSource";
 import { ConnectionDiagnostics } from "./ConnectionDiagnostics";
 import type { DesktopDiagnostics } from "@/lib/desktop-transport";
@@ -125,6 +125,9 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
   const { data: plot } = usePlot(id);
   const { data: st, isPending: episodesPending } = useEpisodeStatus(id);
   const { byId } = useList();
+  const { data: me } = useMe();
+  const serverEpisode = st?.episodes.find(s => s.ep === ep);
+  const serverAvailable = Boolean(serverEpisode && ((serverEpisode.state === "library" && me?.serverLibrary) || (serverEpisode.state === "stream" && me?.ru.stream)));
   const entry = byId.get(id);
   const historyKey = ["watch-history",id];
   const {data:history}=useQuery({queryKey:historyKey,queryFn:()=>api<WatchHistoryData>(`/api/watch-history?title=${id}`)});
@@ -142,7 +145,7 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
   const rm = useRoom(rid);
   const meInRoom = rm.room?.members.find((m) => m.id === rm.room!.me);
   const inRoom = Boolean(rm.room && !rm.ended && meInRoom?.status === "joined");
-  const desktopSources = useQuery({ queryKey: ["desktop-source", rid, id, ep], enabled: inRoom && Boolean(rm.room?.groupId), queryFn: () => api<DesktopSources>(`/api/desktop/stream?room=${rid}`), refetchInterval: 2000 });
+  const desktopSources = useQuery({ queryKey: ["desktop-source", rid, id, ep], enabled: inRoom, queryFn: () => api<DesktopSources>(`/api/desktop/stream?room=${rid}`), refetchInterval: 2000 });
   const desktopDevice = desktopSources.data?.selected;
   useEffect(() => setConnectionMedia(null), [rid, id, ep, desktopDevice]);
   const preferredFiles = desktopSources.data?.hosts.find(h => h.id === desktopDevice)?.files ?? [];
@@ -184,7 +187,7 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
   }
   for(const status of eps) if(a&&!extraNames.has(status.ep)&&!episodeAvailability(a,status.ep,Date.now()/1000).selectable)status.state="upcoming";
   const nextEp = personalRelease ? eps.find(s => s.ep === ep + 1 && s.state !== "upcoming" && (playable(s) || personalFiles.some(f => f.episode === s.ep))) : eps.find(s => s.ep > ep && playable(s));
-  const sourcePending = Boolean(rid && (!rm.room || (inRoom && rm.room.groupId && desktopSources.isPending)));
+  const sourcePending = Boolean(rid && (!rm.room || (inRoom && desktopSources.isPending)));
   // Пришли по приглашению — войти
   const joining = useRef(false);
   useEffect(() => {
@@ -253,7 +256,8 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
   const [downloadStage,setDownloadStage]=useState<{phase:WatchPhase;progress?:number}|null>(null);
   const currentStatus=eps.find(s=>s.ep===ep);
   const unavailable=currentStatus?.state==="upcoming";
-  const canPlay=Boolean(!unavailable&&(personalDevice?personalEpisodes.has(ep):desktopDevice||currentStatus&&playable(currentStatus)));
+  const canSelectHost = Boolean(rm.canControl && (rm.room?.groupId || rm.room?.me === rm.room?.ownerId));
+  const canPlay = !unavailable && (personalDevice ? personalEpisodes.has(ep) : Boolean(desktopDevice) || serverAvailable);
   const checkingSource = sourcePending || (!canPlay && !unavailable &&
     (metadataPending || (personalDevice ? personalDownloads.isPending : episodesPending || roomsPending)));
   const phase:WatchPhase=canPlay ? player.preparing?"prepare":"watch" : (downloadStage?.phase!=="source"&&downloadStage?.phase!=="watch"?downloadStage?.phase:null)??(currentStatus?.state==="downloading"?"download":currentStatus?.preparing?"prepare":"source");
@@ -292,7 +296,13 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
       <div className="watch-layout">
         <div className="min-w-0 space-y-4">
         <div ref={stage} className="watch-stage relative min-w-0 self-start bg-black">
-        {inRoom && rm.room?.groupId && desktopSources.isError && !desktopSources.data ? <div className={cx(framePanel,"gap-2")}><ErrorBox error={desktopSources.error} /><Button onClick={() => void desktopSources.refetch()}>Повторить подключение к комнате</Button></div> : checkingSource ? <FrameLoading/> : !canPlay ? <div className={cx(framePanel,"gap-2 sm:gap-4")}><p className="text-base font-medium sm:text-lg">{unavailable?"Серия ещё не вышла":phase==="download"?"Скачиваем серию":phase==="prepare"?"Подготавливаем серию":"Выберите источник для этой серии"}</p><p className="max-w-sm text-sm text-gray-400">{unavailable?(a?.schedule.find(s=>s.episode===ep)?.airingAt?new Date(a.schedule.find(s=>s.episode===ep)!.airingAt*1000).toLocaleString("ru-RU"):"Дата выхода пока не объявлена") : "Выберите раздачу для загрузки на своё устройство. Подготовка серии начнётся автоматически."}</p>{!unavailable&&<Button onClick={()=>{setSideTab("releases");document.getElementById("watch-tools-releases")?.focus();}}>Выбрать источник</Button>}</div> : <Player key={`${id}:${ep}:${desktopDevice || params.get("device") || "server"}:${personalRelease??""}:${personalFile??""}`} anilistId={id} ep={ep} desktopRoom={inRoom ? (desktopDevice ? rid! : undefined) : params.get("device") ? `device:${params.get("device")}` : undefined} desktopFile={personalFile} source={params.get("source") ?? undefined} autoPlay={autoPlay || Boolean(desktopDevice)} fullscreenRoot={stage}
+        {inRoom && desktopSources.isError && !desktopSources.data ? <div className={cx(framePanel,"gap-2")}><ErrorBox error={desktopSources.error} /><Button onClick={() => void desktopSources.refetch()}>Повторить подключение к комнате</Button></div> : checkingSource ? <FrameLoading/> : inRoom && !canPlay && !unavailable ? <div className={cx(framePanel,"gap-3")}>
+          <p className="font-medium">{canSelectHost ? "Выберите компьютер для этой серии" : "Ожидаем выбора хоста"}</p>
+          {canSelectHost && <Button onClick={() => {
+            setSideTab("releases");
+            requestAnimationFrame(() => { const host = document.getElementById("watch-room-host"); host?.focus(); host?.scrollIntoView({ block: "nearest" }); });
+          }}>Выбрать компьютер</Button>}
+        </div> : !canPlay ? <div className={cx(framePanel,"gap-2 sm:gap-4")}><p className="text-base font-medium sm:text-lg">{unavailable?"Серия ещё не вышла":phase==="download"?"Скачиваем серию":phase==="prepare"?"Подготавливаем серию":"Выберите источник для этой серии"}</p><p className="max-w-sm text-sm text-gray-400">{unavailable?(a?.schedule.find(s=>s.episode===ep)?.airingAt?new Date(a.schedule.find(s=>s.episode===ep)!.airingAt*1000).toLocaleString("ru-RU"):"Дата выхода пока не объявлена") : "Выберите раздачу для загрузки на своё устройство. Подготовка серии начнётся автоматически."}</p>{!unavailable&&<Button onClick={()=>{setSideTab("releases");document.getElementById("watch-tools-releases")?.focus();}}>Выбрать источник</Button>}</div> : <Player key={`${id}:${ep}:${desktopDevice || params.get("device") || "server"}:${personalRelease??""}:${personalFile??""}`} anilistId={id} ep={ep} desktopRoom={inRoom ? (desktopDevice ? rid! : undefined) : params.get("device") ? `device:${params.get("device")}` : undefined} desktopFile={personalFile} source={params.get("source") ?? undefined} autoPlay={autoPlay || Boolean(desktopDevice)} fullscreenRoot={stage}
           title={`${name} · ${ep} серия${!spoiler && info?.title ? ` · ${info.title}` : ""}`}
           preview={{ still: spoiler?null:info?.still ?? null, heading: `${ep} серия${!spoiler && info?.title ? ` · ${info.title}` : ""}`, text: spoiler ? null : info?.overview ?? null }}
           next={session ? (plannedNext && rm.canControl ? { label: `${plannedNext.anilistId !== id ? nextTitle + " · " : ""}${plannedNext.ep} серия`, go: () => { void rm.act({ action: "session-next", revision: session.revision }).catch(e => alert({ title: "Не удалось перейти", text: String(e.message) })); } } : null) : nextEp && (!inRoom || rm.canControl) ? { label: `${nextEp.ep} серия`, go: () => pickEp(nextEp.ep, true) } : null}
@@ -318,14 +328,14 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
         <aside className="min-w-0 self-start space-y-4">
           <WatchTabs id="watch-tools" value={sideTab} onChange={setSideTab} items={[["releases","Источник"],["sub","Субтитры"],["room","Комната"]]}/>
           <div hidden={sideTab!=="releases"} role="tabpanel" id="watch-tools-panel-releases" aria-labelledby="watch-tools-releases" className="watch-panel space-y-4">
-            {metadataPending ? <div className="min-w-0 space-y-5"><DeviceSelector loading/><DownloadSourceLoading/></div> : inRoom ? <RoomDownloadSource data={rm.room?.groupId ? desktopSources.data : {selected:null,active:null,hosts:[]}} ep={ep} loading={!!rm.room?.groupId && desktopSources.isPending} error={!!rm.room?.groupId && desktopSources.isError} retry={()=>void desktopSources.refetch()} canControl={rm.canControl && !!rm.room?.groupId} manage={()=>{setSideTab("room");document.getElementById("watch-tools-room")?.focus();}}>
+            {inRoom ? <RoomDownloadSource room={rid!} data={desktopSources.data} ep={ep} loading={desktopSources.isPending} error={desktopSources.isError} retry={()=>void desktopSources.refetch()} canControl={canSelectHost} serverAvailable={serverAvailable}>
               {a && <DesktopDownloads compact title={id} titleName={name} episodeCount={a.episodes??undefined}/>}
-            </RoomDownloadSource> : a && <DesktopDownloads compact title={id} titleName={name} episodeCount={a.episodes??undefined} watchEpisode={ep} onWatchStage={setDownloadStage} activeRelease={personalRelease??""} playbackDevice={personalDevice} onRelease={(device,release)=>{const query=new URLSearchParams(params.toString());query.set("device",device);if(release){query.set("release",release);query.set("play","1");}else{query.delete("release");query.delete("play");}showEp(ep,query,true);}} onReady={(device,release)=>{const query=new URLSearchParams({device,play:"1"});if(release)query.set("release",release);showEp(ep,query,true);}} />}
+            </RoomDownloadSource> : metadataPending ? <div className="min-w-0 space-y-5"><DeviceSelector loading/><DownloadSourceLoading/></div> : a && <DesktopDownloads compact title={id} titleName={name} episodeCount={a.episodes??undefined} watchEpisode={ep} onWatchStage={setDownloadStage} activeRelease={personalRelease??""} playbackDevice={personalDevice} onRelease={(device,release)=>{const query=new URLSearchParams(params.toString());query.set("device",device);if(release){query.set("release",release);query.set("play","1");}else{query.delete("release");query.delete("play");}showEp(ep,query,true);}} onReady={(device,release)=>{const query=new URLSearchParams({device,play:"1"});if(release)query.set("release",release);showEp(ep,query,true);}} />}
             {metadataPending ? <TrackLoading/> : a && <WatchSidebar media={a} mode="audio" info={player.info} sub={player.sub} subs={player.subs} signs={player.signs} signsState={player.signsState} controls={controls}/>}
           </div>
           <div hidden={sideTab!=="sub"} role="tabpanel" id="watch-tools-panel-sub" aria-labelledby="watch-tools-sub" className="watch-panel">{metadataPending ? <TrackLoading/> : a&&<WatchSidebar media={a} mode="sub" info={player.info} sub={player.sub} subs={player.subs} signs={player.signs} signsState={player.signsState} controls={controls}/>}</div>
           <div hidden={sideTab!=="room"} role="tabpanel" id="watch-tools-panel-room" aria-labelledby="watch-tools-room" className="watch-panel space-y-4">
-            {inRoom&&rm.room?.groupId&&<DesktopSource room={rid!} ep={ep} data={desktopSources.data} canControl={rm.canControl} refresh={()=>{void desktopSources.refetch();}}/>}
+
           <RoomPanel handle={rm} friends={rooms?.friends ?? []} groups={rooms?.groups ?? []}
             invited={!inRoom && rooms?.room && rooms.room.members.find((m) => m.id === rooms.room!.me)?.status === "invited" ? rooms.room : null}
             onJoin={(r) => router.replace(`/anime/${id}/watch/${rooms?.room?.state.ep ?? ep}?room=${r}`)}

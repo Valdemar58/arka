@@ -25,7 +25,7 @@ function personalFile(user: number, device: string, title: number, ep: number, f
 }
 function joined(user: number, room: string) {
   const r = roomView(user, room);
-  if (!r.groupId || r.ended || r.members.find(m => m.id === user)?.status !== "joined") throw new ApiError(403, "Сначала войдите в просмотр комнаты");
+  if (r.ended || r.members.find(m => m.id === user)?.status !== "joined") throw new ApiError(403, "Сначала войдите в просмотр комнаты");
   return r;
 }
 function releaseFiles(device: string, release: string, title: number) {
@@ -34,22 +34,34 @@ function releaseFiles(device: string, release: string, title: number) {
   const job = (Array.isArray(snapshot) ? snapshot : snapshot.jobs ?? []).find((j:{id:string;title:number;state:string}) => j.id === release && j.title === title && j.state !== "cancelled");
   return new Set<string>(job?.files.filter((f:{selected:boolean;libraryId?:string}) => f.selected && f.libraryId).map((f:{libraryId:string}) => f.libraryId) ?? []);
 }
+// A spontaneous room has no persistent group grants. Its owner explicitly shares
+// one of their devices for this room and title. Guests only see that selection.
+function sourceHosts(r: ReturnType<typeof joined>, user: number, selected: string | null) {
+  if (r.groupId) return roomHosts(r.groupId, user);
+  const rows = db.prepare<[number, number, string | null], {
+    id: string; label: string; name: string; last_seen: number; inventory: string;
+  }>(`SELECT d.id,d.label,u.name,d.last_seen,d.inventory FROM desktop_devices d JOIN users u ON u.id=d.user_id
+      WHERE d.user_id=? AND d.revoked=0 AND u.blocked=0 AND (?=1 OR d.id=?) ORDER BY d.id`)
+    .all(r.ownerId, Number(user === r.ownerId), selected);
+  return rows.map(d => ({ id: d.id, userId: r.ownerId, label: d.label, name: d.name, lastSeen: d.last_seen,
+    online: d.last_seen > Date.now()/1000 - 45, files: (JSON.parse(d.inventory) as HostFile[]).filter(f => f.title === r.anilistId) }));
+}
 export function sourceState(user: number, room: string) {
   const r = joined(user, room);
   const choice = db.prepare<[string], { device_id: string | null; release_id:string|null; release_title:number|null }>("SELECT device_id, release_id, release_title FROM desktop_room_sources WHERE room_id=?").get(room);
-  const selected = choice?.device_id ?? null;
+  const selected = r.groupId || choice?.release_title === r.anilistId ? choice?.device_id ?? null : null;
   const release = choice?.release_title === r.anilistId ? choice.release_id : null;
   const files = selected && release ? releaseFiles(selected, release, r.anilistId) : null;
   const active = [...state.leases.values()].find(l => l.room === room && l.title === r.anilistId && l.ep === r.state.ep)?.device ?? selected;
-  return { selected, active, release, relayEnabled: desktopRelayEnabled(), hosts: roomHosts(r.groupId!, user).map(h => ({ ...h, online: h.online && Date.now() - (hostPolls.get(h.id) ?? 0) < HOST_TIMEOUT, files: h.files.filter(f => f.title === r.anilistId && f.state === "ready" && f.preparedVersion && (!files || h.id !== selected || files.has(f.id))) })) };
+  return { selected, active, release, relayEnabled: desktopRelayEnabled(), hosts: sourceHosts(r, user, selected).map(h => ({ ...h, online: h.online && Date.now() - (hostPolls.get(h.id) ?? 0) < HOST_TIMEOUT, files: h.files.filter(f => f.title === r.anilistId && f.state === "ready" && f.preparedVersion && (!files || h.id !== selected || files.has(f.id))) })) };
 }
 export function selectSource(user: number, room: string, device: string | null, release?: string) {
   const r = joined(user, room);
-  if (!canControl(r.preset, r.members.find(m => m.id === user))) throw new ApiError(403, "Нет права управлять просмотром");
+  if (!canControl(r.preset, r.members.find(m => m.id === user)) || (!r.groupId && user !== r.ownerId)) throw new ApiError(403, "Нет права управлять источником");
   const files = device && release ? releaseFiles(device, release, r.anilistId) : null;
-  if (device && !roomHosts(r.groupId!, user).some(h => h.id === device && h.online && Date.now() - (hostPolls.get(device) ?? 0) < HOST_TIMEOUT && h.files.some(f => f.title === r.anilistId && f.state === "ready" && f.preparedVersion && f.ep === r.state.ep && (!files || files.has(f.id))))) throw new ApiError(409, "На хосте нет готовой разрешённой серии");
+  if (device && !sourceHosts(r, user, null).some(h => h.id === device && h.online && Date.now() - (hostPolls.get(device) ?? 0) < HOST_TIMEOUT && h.files.some(f => f.title === r.anilistId && f.state === "ready" && f.preparedVersion && f.ep === r.state.ep && (!files || files.has(f.id))))) throw new ApiError(409, "На хосте нет готовой разрешённой серии");
   const old = db.prepare<[string], {release_id:string|null}>("SELECT release_id FROM desktop_room_sources WHERE room_id=?").get(room);
-  db.prepare("INSERT INTO desktop_room_sources(room_id,device_id,release_id,release_title) VALUES(?,?,?,?) ON CONFLICT(room_id) DO UPDATE SET device_id=excluded.device_id,release_id=excluded.release_id,release_title=excluded.release_title").run(room, device, release ?? null, release ? r.anilistId : null);
+  db.prepare("INSERT INTO desktop_room_sources(room_id,device_id,release_id,release_title) VALUES(?,?,?,?) ON CONFLICT(room_id) DO UPDATE SET device_id=excluded.device_id,release_id=excluded.release_id,release_title=excluded.release_title").run(room, device, release ?? null, device && (release || !r.groupId) ? r.anilistId : null);
   for (const l of state.leases.values()) if (l.room === room && (l.selected !== device || (old?.release_id ?? null) !== (release ?? null))) closeLease(l.id, l.user);
 }
 function check(l: Lease) {
@@ -67,7 +79,7 @@ function check(l: Lease) {
   // Revoked grants and changed files must never remain authorized, even during recovery.
   if (!host?.files.some(matches)) throw new ApiError(409, "Файл изменён или доступ отозван");
   const live = (device: string) => Date.now() - (hostPolls.get(device) ?? 0) < HOST_TIMEOUT;
-  if (process.env.DESKTOP_HANDOVER_ENABLED !== "0" && (!host.online || (!live(l.device) && Date.now() - l.created > HOST_TIMEOUT))) {
+  if (r.groupId && process.env.DESKTOP_HANDOVER_ENABLED !== "0" && (!host.online || (!live(l.device) && Date.now() - l.created > HOST_TIMEOUT))) {
     const backup = source.hosts.filter(h => h.id !== l.device && h.online && live(h.id) && h.files.some(matches))
       .filter(h => [...state.leases.values()].filter(x => x.device === h.id || (x.room === l.room && x.version === l.version && x.ep === l.ep)).length <= 8)
       .sort((a, b) => a.id.localeCompare(b.id))[0];
@@ -104,7 +116,7 @@ export function openLease(user: number, room: string, title: number, ep: number,
   const same = (h: (typeof source.hosts)[number]) => h.files.some(f => f.ep === ep && f.preparedVersion === reference?.preparedVersion && f.preparedBytes === reference?.preparedBytes);
   const active = source.hosts.find(h => h.id === source.active && h.online && same(h));
   const h = active && (Date.now() - (hostPolls.get(active.id) ?? Date.now()) < HOST_TIMEOUT) ? active
-    : process.env.DESKTOP_HANDOVER_ENABLED === "0" ? undefined : source.hosts.find(h => h.online && same(h) && Date.now() - (hostPolls.get(h.id) ?? 0) < HOST_TIMEOUT);
+    : !r.groupId || process.env.DESKTOP_HANDOVER_ENABLED === "0" ? undefined : source.hosts.find(h => h.online && same(h) && Date.now() - (hostPolls.get(h.id) ?? 0) < HOST_TIMEOUT);
   const f = h?.files.find(f => f.ep === ep && f.preparedVersion === reference?.preparedVersion && f.preparedBytes === reference?.preparedBytes);
   if (!h || !f) throw new ApiError(409, "Выбранный хост не готов. Подготовьте серию на устройстве или выберите другой источник");
   if ([...state.leases.values()].filter(l => l.device === h.id).length >= 8 || state.leases.size >= 64) throw new ApiError(429, "Лимит подключений к хосту");
