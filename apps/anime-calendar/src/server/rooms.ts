@@ -459,6 +459,9 @@ function reportLocked(userId: number, id: string, p: { telemetry?: unknown; play
     const sample = { at, playing: s.playing, held: s.hold.includes(userId), buffering: p.buffering === true,
       action: action?.kind, actionAt: action?.at, pos: diagnostic.element.currentTime, ahead: diagnostic.element.bufferedAhead,
       seeking: diagnostic.element.seeking, paused: diagnostic.element.paused, frames: diagnostic.element.decodedFrames,
+      sampledAt: diagnostic.transport.sampledAt, nativeOpen: diagnostic.transport.nativeOpen, nativeMeta: diagnostic.transport.nativeMeta,
+      nativeStop: diagnostic.transport.nativeStop, nativeStream: diagnostic.transport.nativeStream,
+      ranges: diagnostic.ranges, queuedRanges: diagnostic.transport.queuedRanges,
       directBytes: diagnostic.transport.directBytes, channel: diagnostic.transport.channel };
     let history: (typeof sample)[] = [];
     let previous: unknown = null;
