@@ -1,7 +1,16 @@
-import type { DesktopRangeReader } from "./desktop-transport";
+import type { DesktopRangeReader, RangeTrace } from "./desktop-transport";
 import { createFile, MP4BoxBuffer } from "mp4box";
+import { ROOM_REFILL_SECONDS } from "./media-readiness";
 
 type Source = typeof MediaSource;
+
+/** Only the tracks attached to SourceBuffers participate in the playback seek.
+ * A chapter spanning the requested time may live at byte zero of the media. */
+export function seekPlaybackTracks(parser: ReturnType<typeof createFile>, time: number, videoId: number, audioId?: number) {
+  const video = parser.seekTrack(time, true, parser.getTrackById(videoId));
+  const audio = audioId === undefined ? undefined : parser.seekTrack(video.time, true, parser.getTrackById(audioId));
+  return parser.stream.getEndFilePositionAfter(Math.min(video.offset, audio?.offset ?? video.offset));
+}
 
 function ahead(ranges: TimeRanges, at: number) {
   for (let i = 0; i < ranges.length; i++) {
@@ -23,10 +32,12 @@ export function attachDesktopMedia(
   const controller = new AbortController();
   const { signal } = controller;
   const parser = createFile();
+  let videoId: number, audioId: number | undefined;
   const tracks = new Map<number, SourceBuffer>();
   const fragments: { track: number; data: ArrayBuffer }[] = [];
   let offset = 0, target = start, ready = false, seek: number | undefined, finished = false;
   let busy = false, failure: Error | undefined;
+  let firstRange = true;
   let timeout: ReturnType<typeof setTimeout>;
   const fail = (error: unknown) => {
     if (signal.aborted) return;
@@ -36,6 +47,8 @@ export function attachDesktopMedia(
   parser.onError = () => { failure = Error("Не удалось разобрать MP4 с устройства"); };
   parser.onReady = info => {
     if (!info.videoTracks.length) throw Error("В подготовленном файле нет видеодорожки");
+    videoId = info.videoTracks[0].id;
+    audioId = info.audioTracks[0]?.id;
     for (const track of [info.videoTracks[0], info.audioTracks[0]].filter(Boolean)) {
       const type = (track.video ? "video" : "audio") + '/mp4; codecs="' + track.codec + '"';
       if (!SourceClass.isTypeSupported(type)) throw Error("Браузер не поддерживает кодек " + track.codec);
@@ -98,16 +111,17 @@ export function attachDesktopMedia(
         }
         if (signal.aborted || seek !== undefined) continue;
         // Start audio at the video keyframe as well, so that both tracks cover the seek.
-        const keyframe = parser.seek(target, true);
-        offset = parser.seek(keyframe.time, true).offset;
+        offset = seekPlaybackTracks(parser, target, videoId, audioId);
+        firstRange = true;
         parser.start();
         await drain();
         if (signal.aborted) return;
       }
       if (finished) return;
       const at = video.readyState ? video.currentTime : target;
-      if (ready && (ahead(video.buffered, at) >= 24 ||
-        ("streaming" in source && !source.streaming && ahead(video.buffered, at) > 2))) {
+      const buffered = ahead(video.buffered, at);
+      if (ready && (buffered >= 24 ||
+        ("streaming" in source && !source.streaming && buffered >= ROOM_REFILL_SECONDS + 2))) {
         timeout = setTimeout(wake, 500);
         return;
       }
@@ -117,7 +131,10 @@ export function attachDesktopMedia(
         }
       }
       if (signal.aborted || seek !== undefined) continue;
-      const count = Math.min(256 * 1024, bytes - offset);
+      // Keep seeks responsive, then amortize mobile RTT across larger sequential reads.
+      // The desktop protocol permits up to 1 MiB per request.
+      const block = !ready || firstRange ? 256 : buffered < 3 ? 512 : 1024;
+      const count = Math.min(block * 1024, bytes - offset);
       if (count <= 0) {
         if (!ready) throw Error("В файле отсутствуют данные о дорожках MP4");
         parser.flush();
@@ -127,14 +144,18 @@ export function attachDesktopMedia(
         finished = true;
         return;
       }
-      const chunk = await read(offset, count, signal);
+      let trace: RangeTrace | undefined;
+      const chunk = await read(offset, count, signal, r => { trace = r; });
       if (signal.aborted || seek !== undefined) continue;
       if (chunk.byteLength !== count) throw Error("Хост вернул неполный фрагмент видео");
       const wasReady = ready;
+      firstRange = false;
       const next = parser.appendBuffer(MP4BoxBuffer.fromArrayBuffer(chunk, offset));
+      if (trace) { trace.parseEnd = Date.now(); trace.fragments = fragments.length; }
       if (failure) throw failure;
       offset = Number.isSafeInteger(next) && next > offset ? next : offset + count;
       await drain();
+      if (trace) trace.delivered = Date.now(); // Parsed and all emitted fragments appended.
       if (!wasReady && ready && !signal.aborted) {
         seek = target;
         if (target > 0) video.currentTime = target;

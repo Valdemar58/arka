@@ -36,7 +36,7 @@ export function DesktopDownloadLink({ id, name, menu = false }: { id: number; na
   return <Link href={`/downloads?title=${id}&name=${encodeURIComponent(name)}`} role={menu ? "menuitem" : undefined} className={menu ? MENU_ITEM_CLASS : "inline-flex min-h-9 items-center gap-2 rounded-lg bg-gray-800 px-3 text-sm text-gray-200 hover:bg-gray-700"}><ComputerDesktopIcon className="h-4 w-4" />Скачать на устройство</Link>;
 }
 
-export function DesktopDownloads({ title, titleName = "", episodeCount, watchEpisode, onReady, compact=false, onWatchStage, activeRelease, playbackDevice, requestedDevice, onRelease }: { title?: number; titleName?: string; episodeCount?: number; compact?:boolean; onWatchStage?:(s:{phase:"source"|"download"|"prepare"|"watch";progress?:number})=>void; watchEpisode?:number; onReady?:(device:string,release:string)=>void; activeRelease?:string; playbackDevice?:string|null; requestedDevice?:string; onRelease?:(device:string,release:string)=>void }) {
+export function DesktopDownloads({ title, titleName = "", episodeCount, watchEpisode, onReady, compact=false, onWatchStage, activeRelease, playbackDevice, requestedDevice, initialRelease, roomMode=false, onRelease }: { title?: number; titleName?: string; episodeCount?: number; compact?:boolean; onWatchStage?:(s:{phase:"source"|"download"|"prepare"|"watch";progress?:number})=>void; watchEpisode?:number; onReady?:(device:string,release:string)=>void; activeRelease?:string; playbackDevice?:string|null; requestedDevice?:string; initialRelease?:string; roomMode?:boolean; onRelease?:(device:string,release:string)=>void }) {
   const anime = useAnime(title || 0);
   const knownEpisodes = episodeCount ?? anime.data?.episodes ?? 0;
   const shared=useDeviceSelection();
@@ -70,8 +70,9 @@ export function DesktopDownloads({ title, titleName = "", episodeCount, watchEpi
   useEffect(()=>{
     setLocalRelease("");
     if(!releaseKey)return;
+    if (initialRelease && device?.id === requestedDevice) { setLocalRelease(initialRelease); return; }
     try { setLocalRelease(localStorage.getItem(releaseKey)??""); } catch { /* selection still works in this view */ }
-  },[releaseKey]);
+  },[releaseKey, initialRelease, requestedDevice, device?.id]);
   const releaseId=(device && playbackDevice===device.id ? activeRelease : "")||(jobs.some(job=>job.id===localRelease)?localRelease:"");
   const watchFile=jobs.filter(j=>!releaseId||j.id===releaseId).flatMap(j=>j.files).find(f=>f.selected&&f.episode===watchEpisode);
   const phase=watchFile?watchFile.prepareState==="ready"?"watch":watchFile.downloaded>=watchFile.bytes?"prepare":"download":"source";
@@ -178,8 +179,8 @@ export function DesktopDownloads({ title, titleName = "", episodeCount, watchEpi
       {!compact&&!!data.data&&!managed&&<p className="text-xs text-gray-400">Обновите desktop для переименования, защиты раздач и переноса между дисками.</p>}
       {storage?.recoveryError&&<div role="alert" className="space-y-2 text-sm text-amber-300"><p>{storage.recoveryError}</p><Button size="sm" disabled={busy||!device.online} onClick={()=>void call("storage-recover")}>Повторить восстановление</Button></div>}
       {moving&&<div role="status" className="space-y-2 rounded-xl bg-gray-800/50 p-4"><p className="text-sm">Перенос на другой диск · {Math.round(moving.copied/Math.max(1,moving.total)*100)}%</p><progress value={moving.copied} max={Math.max(1,moving.total)} className="h-1.5 w-full accent-accent-400"/><p className="text-xs text-gray-400">{Math.round(moving.copied/1024**2)} из {Math.round(moving.total/1024**2)} МБ · копируем и проверяем файлы</p></div>}
-      {title&&data.data&&<ReleaseSource key={scope} jobs={sourcedJobs} commands={data.data.commands} aliases={aliases} title={title} titleName={titleName} knownEpisodes={knownEpisodes} episode={watchEpisode} ready={watchFile?.prepareState==="ready"}
-        active={releaseId} onActive={id=>{setLocalRelease(id);try{if(id)localStorage.setItem(releaseKey,id);else localStorage.removeItem(releaseKey);}catch{}onRelease?.(device.id,id);}} onWatch={onReady?()=>onReady(device.id,releaseId):undefined}
+      {title&&data.data&&<ReleaseSource roomMode={roomMode} key={scope} jobs={sourcedJobs} commands={data.data.commands} aliases={aliases} title={title} titleName={titleName} knownEpisodes={knownEpisodes} episode={watchEpisode} ready={watchFile?.prepareState==="ready"}
+        active={releaseId} onActive={id=>{setLocalRelease(id);try{if(id)localStorage.setItem(releaseKey,id);else localStorage.removeItem(releaseKey);}catch{}onRelease?.(device.id,id);}} onWatch={onReady && !(roomMode && requestedDevice === device.id && releaseId === initialRelease) ?()=>onReady(device.id,releaseId):undefined}
         online={device.online} busy={busy} supported={supported} canExtend={canExtend} call={call}/>}
       {compact&&watchFile?.error&&<ErrorBox error={watchFile.error}/>}
       {message && <p role="status" className="text-sm text-indigo-300">{message}</p>}

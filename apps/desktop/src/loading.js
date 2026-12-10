@@ -3,6 +3,7 @@ const settings = new URLSearchParams(location.search).has("settings");
 const mb = bytes => (Math.max(0, bytes || 0) / 1024 ** 2).toLocaleString("ru-RU", {minimumFractionDigits: 1, maximumFractionDigits: 1}) + " МиБ";
 let state = {status:"checking"};
 let acting = false;
+let retryingConnection = false;
 let branchSaved = false;
 let pendingRender = false;
 
@@ -40,7 +41,7 @@ function failureFor(s) {
 
 function render(s) {
   state = s;
-  const failure = settings ? null : failureFor(s);
+  const failure = settings || retryingConnection ? null : failureFor(s);
   const checking = s.status === "checking";
   const downloading = s.status === "downloading";
   const installing = s.status === "installing";
@@ -91,7 +92,7 @@ function render(s) {
   $("choose").hidden = !connectionFailure;
   $("preferences").hidden = !updateFailure && !connectionFailure;
   $("releases").hidden = !updateFailure;
-  $("local").hidden = !connectionFailure || !s.runtimeReady;
+  $("startup").setAttribute("aria-busy", String(retryingConnection || (!failure && !settings)));
   $("primary").disabled = acting;
   $("back").disabled = acting;
 }
@@ -106,6 +107,7 @@ function update(s) {
 async function call(action, data) {
   if (acting) return;
   acting = true;
+  retryingConnection = action === "setup-connection-retry";
   $("action-error").hidden = true;
   render(state);
   try {
@@ -122,12 +124,12 @@ async function call(action, data) {
     }
   } finally {
     acting = false;
+    retryingConnection = false;
     render(state);
   }
 }
 
 $("choose").onclick = () => call("setup-server-picker");
-$("local").onclick = () => call("setup-local-library");
 $("back").onclick = () => call("setup-update-return");
 $("preferences").onclick = () => call("setup-updates-panel");
 $("primary").onclick = () => call(settings ? "setup-update-restart" : failureFor(state)?.update ? "setup-update-retry" : "setup-connection-retry");
