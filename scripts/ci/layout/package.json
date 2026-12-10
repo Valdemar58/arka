@@ -1,7 +1,7 @@
 {
   "name": "home-theater-layout-checks",
   "dependencies": {
-    "playwright-core": "1.65.1"
+    "playwright-core": "1.65.2"
   },
   "private": true,
   "type": "module",

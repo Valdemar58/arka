@@ -15,7 +15,7 @@
     "dist:linux": "electron-builder --linux AppImage --x64 --publish never"
   },
   "devDependencies": {
-    "electron": "45.3.3",
+    "electron": "45.6.1",
     "electron-builder": "26.18.0"
   },
   "build": {
