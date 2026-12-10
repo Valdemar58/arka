@@ -1,6 +1,21 @@
 """Publish a complete candidate first, then atomically move both update pointers."""
 import argparse,base64,json,os,pathlib,subprocess,tempfile,urllib.request,urllib.error,urllib.parse
 
+def find_release(tag, optional, api):
+    release = optional('releases/tags/' + urllib.parse.quote(tag, safe=''))
+    if release is not None:
+        return release
+    # GitHub can return 404 by tag for an existing draft even to its author.
+    page = 1
+    while True:
+        releases = api(f'releases?per_page=100&page={page}')
+        for item in releases:
+            if item['tag_name'] == tag:
+                return item
+        if len(releases) < 100:
+            return None
+        page += 1
+
 def main():
     p=argparse.ArgumentParser();p.add_argument('--assets',required=True);p.add_argument('--feed',required=True);p.add_argument('--version',required=True);p.add_argument('--commit',required=True);p.add_argument('--approve-stable',action='store_true');a=p.parse_args()
     repo=os.environ['GITHUB_REPOSITORY'];token=os.environ.get('GH_TOKEN') or os.environ['GITHUB_TOKEN'];tag='v'+a.version
@@ -15,7 +30,7 @@ def main():
             if e.code==404:return None
             raise
     assets=pathlib.Path(a.assets);feed=pathlib.Path(a.feed)
-    release=optional('releases/tags/'+urllib.parse.quote(tag,safe=''))
+    release=find_release(tag,optional,api)
     if release and release['target_commitish']!=a.commit:raise RuntimeError('Draft belongs to a different source revision')
     published=bool(release and not release['draft'])
     if not release:
