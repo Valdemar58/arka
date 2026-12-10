@@ -19,13 +19,13 @@
     <img class="emblem" src="arka.svg" width="120" height="40" data-brand-name alt="">
     <div class="heading" aria-live="polite">
       <h1 id="heading">Проверяем обновления</h1>
-      <p id="detail">Проверяем, доступна ли новая версия приложения.</p>
+      <p id="detail" hidden></p>
     </div>
     <div class="signal">
       <div id="status" class="status"><span class="spinner" aria-hidden="true"></span><span id="context">Получаем данные о выпуске</span></div>
       <div id="download" class="download" hidden>
-        <progress id="progress" value="0" max="100" aria-label="Загрузка обновления"></progress>
         <output id="transfer"></output>
+        <progress id="progress" value="0" max="100" aria-label="Загрузка обновления"></progress>
       </div>
       <div id="failure" class="failure" role="alert" hidden>
         <span class="failure-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 9v4m0 4h.01M10.3 4.8 2.8 18a1.5 1.5 0 0 0 1.3 2.2h15.8a1.5 1.5 0 0 0 1.3-2.2L13.7 4.8a2 2 0 0 0-3.4 0Z"/></svg></span>
