@@ -74,7 +74,12 @@ function ItemRow({ item, list, onTogether, onRemove, onState }: { item: SharedIt
           })}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {item.state !== "proposed" && item.state !== "done" && <Button size="sm" onClick={onTogether}><UsersIcon className="h-4 w-4" />Личные отметки с друзьями</Button>}
+          {item.state !== "proposed" && item.state !== "done" && (
+            <Button size="sm" className="max-w-full max-sm:h-auto max-sm:min-h-7 max-sm:py-1" onClick={onTogether}>
+              <UsersIcon className="h-4 w-4 shrink-0" />
+              <span className="whitespace-normal">Личные отметки с друзьями</span>
+            </Button>
+          )}
           {list.capabilities?.queue&&<Button size="sm" variant="ghost" onClick={()=>onState(item.state==="proposed"?"title-accept":item.state==="dropped"?"title-restore":"title-drop")}>{item.state==="proposed"?"Принять в планы":item.state==="dropped"?"Вернуть в планы":"Брошено"}</Button>}
           <span className="text-xs text-gray-500">добавил{name(item.addedBy) ? ` ${name(item.addedBy)}` : "и"} {ago(item.addedAt)}</span>
         </div>
