@@ -121,6 +121,7 @@ it("stores only the latest bounded diagnostic per viewer/browser and rejects rep
   expect(JSON.parse(rows[0].value)).toMatchObject({ room, element: { paused: false, readyState: 4 }, transport: { packets: 30 } });
   expect(JSON.parse(rows[0].value).previous).toMatchObject({ element: { paused: true, readyState: 2 }, transport: { packets: 20 } });
   expect(JSON.parse(rows[0].value).previous.previous).toBeUndefined();
+  expect(JSON.parse(rows[0].value).history).toMatchObject([{ pos: 5, paused: true }, { paused: false, buffering: false }]);
   expect(db.prepare("SELECT 1 FROM app_settings WHERE key='playback-diagnostic:expired:safari'").get()).toBeUndefined();
   expect(rows[0].value).not.toContain("secret");
   expect(() => roomReport(3, room, { telemetry: { client: "safari" } })).toThrow();

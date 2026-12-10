@@ -1,5 +1,6 @@
 import type { DesktopRangeReader } from "./desktop-transport";
 import { createFile, MP4BoxBuffer } from "mp4box";
+import { ROOM_REFILL_SECONDS } from "./media-readiness";
 
 type Source = typeof MediaSource;
 
@@ -36,6 +37,7 @@ export function attachDesktopMedia(
   const fragments: { track: number; data: ArrayBuffer }[] = [];
   let offset = 0, target = start, ready = false, seek: number | undefined, finished = false;
   let busy = false, failure: Error | undefined;
+  let firstRange = true;
   let timeout: ReturnType<typeof setTimeout>;
   const fail = (error: unknown) => {
     if (signal.aborted) return;
@@ -110,14 +112,16 @@ export function attachDesktopMedia(
         if (signal.aborted || seek !== undefined) continue;
         // Start audio at the video keyframe as well, so that both tracks cover the seek.
         offset = seekPlaybackTracks(parser, target, videoId, audioId);
+        firstRange = true;
         parser.start();
         await drain();
         if (signal.aborted) return;
       }
       if (finished) return;
       const at = video.readyState ? video.currentTime : target;
-      if (ready && (ahead(video.buffered, at) >= 24 ||
-        ("streaming" in source && !source.streaming && ahead(video.buffered, at) > 2))) {
+      const buffered = ahead(video.buffered, at);
+      if (ready && (buffered >= 24 ||
+        ("streaming" in source && !source.streaming && buffered >= ROOM_REFILL_SECONDS + 2))) {
         timeout = setTimeout(wake, 500);
         return;
       }
@@ -127,7 +131,10 @@ export function attachDesktopMedia(
         }
       }
       if (signal.aborted || seek !== undefined) continue;
-      const count = Math.min(256 * 1024, bytes - offset);
+      // Keep seeks responsive, then amortize mobile RTT across larger sequential reads.
+      // The desktop protocol permits up to 1 MiB per request.
+      const block = !ready || firstRange ? 256 : buffered < 3 ? 512 : 1024;
+      const count = Math.min(block * 1024, bytes - offset);
       if (count <= 0) {
         if (!ready) throw Error("В файле отсутствуют данные о дорожках MP4");
         parser.flush();
@@ -141,6 +148,7 @@ export function attachDesktopMedia(
       if (signal.aborted || seek !== undefined) continue;
       if (chunk.byteLength !== count) throw Error("Хост вернул неполный фрагмент видео");
       const wasReady = ready;
+      firstRange = false;
       const next = parser.appendBuffer(MP4BoxBuffer.fromArrayBuffer(chunk, offset));
       if (failure) throw failure;
       offset = Number.isSafeInteger(next) && next > offset ? next : offset + count;
