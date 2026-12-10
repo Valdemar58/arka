@@ -14,7 +14,7 @@ import { positionAt, type RoomState } from "@/lib/room";
 import { RoomPlayback } from "@/lib/room-playback";
 import { bindMediaSession } from "@/lib/media-session";
 import { DesktopRecovery } from "@/lib/desktop-recovery";
-import { mediaReady } from "@/lib/media-readiness";
+import { mediaReady, roomBufferLow } from "@/lib/media-readiness";
 import { cx, ErrorBox, Spinner } from "../ui";
 import { StreamStatus, type Stage } from "./StreamStatus";
 import { connectDesktop, mobileMediaSource, type DesktopDiagnostics } from "@/lib/desktop-transport";
@@ -711,20 +711,27 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
     if (!inRoom || !started) return;
     let since: number | null = null;
     let was: boolean | null = null;
+    let usingInPage = false;
     const tick = (force: boolean) => {
       const rm = roomRef.current;
       const v = video.current;
       if (!rm || !v) return;
-      // Загрузился — когда впереди хотя бы 5 с (иначе комната будет играть по 2 с и снова ждать)
       const b = v.buffered;
       let ahead = 0;
       for (let i = 0; i < b.length; i++) if (b.start(i) <= v.currentTime + 0.5 && b.end(i) > v.currentTime) ahead = b.end(i) - v.currentTime;
       setBufferAhead(ahead);
       // Native MP4 buffering is controlled by the browser; on pause it may stop
       // fetching before five seconds. Requiring more would deadlock the barrier.
-      const low = autoplayBlocked || !mediaReady({ readyState: v.readyState, seeking: v.seeking, ahead, position: v.currentTime, duration: v.duration }) || (!desktopRoom && was === true && ahead < 5 && v.currentTime + ahead < (v.duration || Infinity) - 1);
+      const loader = desktopNetRef.current?.progress?.loader;
+      const inPage = loader === "managed" || loader === "mse";
+      if (inPage !== usingInPage) {
+        usingInPage = inPage;
+        was = null;
+        since = null;
+      }
+      const low = autoplayBlocked || roomBufferLow({ readyState: v.readyState, seeking: v.seeking, ahead, position: v.currentTime, duration: v.duration }, was, inPage ? "in-page" : desktopRoom ? "native-desktop" : "server");
       if (low && !v.ended) since ??= Date.now(); else since = null;
-      const buffering = since !== null && (was === true || Date.now() - since > 1000);
+      const buffering = since !== null && (was === true || (inPage && was === null) || Date.now() - since > 1000);
       if (!force && buffering === was) return;
       was = buffering;
       const bw = hls.current?.bandwidthEstimate;
