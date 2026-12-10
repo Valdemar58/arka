@@ -58,12 +58,8 @@ function render(s) {
   $("heading").textContent = connectionFailure ? "Не удалось подключиться" :
     checking && s.detail === "downloaded" ? "Проверяем последнюю версию" :
     updateHeadings[s.status] || "Подключаемся к серверу";
-  $("detail").textContent = connectionFailure ? "Не удалось открыть выбранный сервер." :
-    updateFailure ? "Подключение станет доступно после проверки обновлений." :
-    downloading ? `Версия ${s.version} → ${s.target}` :
-    installing ? "Приложение откроется снова после установки." :
-    checking ? "Проверяем, доступна ли новая версия приложения." :
-    "Проверяем соединение и совместимость приложения.";
+  $("detail").hidden = !downloading || !s.target;
+  $("detail").textContent = downloading ? `Версия ${s.version} → ${s.target}` : "";
   $("status").hidden = settings || Boolean(failure) || downloading;
   $("context").textContent = checking ? "Получаем данные о выпуске" :
     installing ? "Готовим перезапуск" :

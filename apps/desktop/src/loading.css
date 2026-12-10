@@ -40,17 +40,17 @@ button:disabled, select:disabled { opacity: .55; cursor: default; }
 .startup, .settings { align-self: center; width: min(100%, 490px); margin-inline: auto; padding: 28px 20px; }
 .startup {
   align-self: start;
-  margin-top: clamp(0px, calc((100dvh - 480px) / 2), 24vh);
+  margin-top: clamp(0px, 2vh, 24px);
   display: grid;
-  grid-template-rows: 48px minmax(78px, auto) minmax(126px, auto);
+  grid-template-rows: 48px minmax(54px, auto) minmax(126px, auto);
   gap: 14px;
 }
-.emblem { align-self: center; width: 120px; height: 40px; }
+.emblem { place-self: center; width: 120px; height: 40px; }
 .heading p { margin-top: 8px; max-width: 46ch; }
 .status { min-height: 26px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .spinner { flex: none; width: 15px; height: 15px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 900ms linear infinite; }
 .download { display: grid; gap: 7px; }
-progress { display: block; width: 100%; height: 5px; border: 0; border-radius: 4px; background: var(--raised); accent-color: var(--accent); }
+progress { display: block; width: 100%; height: 8px; border: 0; border-radius: 4px; background: var(--raised); accent-color: var(--accent); }
 progress::-webkit-progress-bar { border-radius: 4px; background: var(--raised); }
 progress::-webkit-progress-value { border-radius: 4px; background: var(--accent); }
 output { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }

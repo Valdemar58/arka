@@ -110,3 +110,16 @@ body.picker #r5-desktop .r5-dialog{padding:16px}
 body.picker #r5-desktop .r5-dialog h2{font-size:17px}
 body.picker #r5-desktop .r5-dialog p{font-size:13px}
 #r5-desktop .r5-stage{scrollbar-color:var(--r5-line) transparent;scrollbar-width:thin}
+body:not(.picker) #r5-desktop .r5-stage{align-items:flex-start;padding-block:clamp(36px,10vh,96px) 28px}
+#r5-desktop .r5-stage .r5-page{width:min(100%,480px);margin:0 auto}
+#r5-desktop .welcome .r5-primary{margin-top:24px}
+#r5-desktop .r5-error:empty{display:none}
+#r5-desktop .r5-form{gap:16px}
+#r5-desktop .r5-access-status{display:flex;align-items:center;gap:10px;min-height:44px;margin:16px 0}
+#r5-desktop .r5-connection>.r5-secondary,#r5-desktop .r5-connection>.r5-status{min-width:120px;min-height:44px;justify-content:center}
+#r5-desktop .r5-sync-list{padding:0;list-style:none}
+#r5-desktop .r5-waiting{width:18px;text-align:center;color:var(--r5-muted)}
+#r5-desktop .r5-picker-trigger{align-items:center}
+#r5-desktop #r5-server-icon{display:inline-flex}
+#r5-desktop #r5-server-icon:empty{display:none}
+@media(min-width:380px){#r5-desktop .r5-connection{flex-wrap:nowrap}#r5-desktop .r5-connection>div{min-width:0}#r5-desktop .r5-connection>button{margin-left:0}}

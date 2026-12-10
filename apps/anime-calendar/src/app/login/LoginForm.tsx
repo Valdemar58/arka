@@ -24,6 +24,7 @@ export function LoginForm({
     [name, setName] = useState(""),
     [password, setPassword] = useState(""),
     [repeat, setRepeat] = useState("");
+  const [showRecovery, setShowRecovery] = useState(false);
   const [token, setToken] = useState(""),
     [info, setInfo] = useState<TokenInfo | null>(null),
     [loading, setLoading] = useState(mode === "setup"),
@@ -59,14 +60,14 @@ export function LoginForm({
   const setting = registration || claim || info?.purpose === "reset";
   const title =
     mode === "login"
-      ? "Войти"
+      ? "Вход"
       : registration
-        ? "Создать аккаунт"
+        ? "Регистрация"
         : claim
-          ? "Настроить личный аккаунт"
+          ? "Настройка аккаунта"
           : info?.purpose === "reset"
             ? "Новый пароль"
-            : "Проверяем ссылку";
+            : loading ? "Проверяем ссылку" : "Не удалось открыть ссылку";
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -94,32 +95,23 @@ export function LoginForm({
     }
   }
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-gray-900 px-4 py-10">
+    <main className="min-h-dvh bg-gray-900 px-4 pb-10 pt-[clamp(2rem,10vh,6rem)]">
       <div className="page-compact">
         <Link
           href="/login"
-          className="mb-8 inline-flex align-top focus-visible:outline-2 focus-visible:outline-accent-300"
+          className="mx-auto mb-7 flex w-fit focus-visible:outline-2 focus-visible:outline-accent-300"
         >
           <ArkaLogo className="h-9 w-auto" />
         </Link>
-        <h1 className="text-2xl font-semibold text-gray-100">{title}</h1>
-        <p className="mb-7 mt-2 text-sm leading-relaxed text-gray-300">
-          {claim
-            ? "Сохранятся ваши списки, история, комнаты и привязанные устройства. Администратор останется вашей ролью."
-            : registration
-              ? info?.purpose === "invite"
-                ? "Приглашение даст доступ сразу после регистрации."
-                : "После регистрации администратор одобрит доступ."
-              : "Один аккаунт для браузера и desktop."}
-        </p>
+        <h1 className={mode === "login" ? "sr-only" : "text-2xl font-semibold text-gray-100"}>{title}</h1>
         {loading ? (
           <p role="status" className="py-6 text-sm text-gray-300">
             Проверяем срок действия ссылки…
           </p>
         ) : mode === "setup" && !info ? (
-          <ErrorBox error={error} />
+          <><ErrorBox error={error} /><p className="mt-3 text-sm text-gray-300">Попросите администратора прислать новую ссылку.</p></>
         ) : (
-          <form onSubmit={submit} className="space-y-5" aria-label={title}>
+          <form onSubmit={submit} className={mode === "login" ? "space-y-4 pt-12" : "space-y-4 pt-4"} aria-label={title}>
             {info?.purpose !== "reset" && (
               <label className="block text-sm text-gray-200">
                 Логин
@@ -133,26 +125,14 @@ export function LoginForm({
                   required
                   minLength={3}
                   maxLength={40}
-                  pattern="[a-zA-Z0-9][a-zA-Z0-9_.-]{2,39}"
+                  pattern={setting ? String.raw`[a-zA-Z0-9][a-zA-Z0-9_.\-]{2,39}` : undefined}
+                  title={setting ? "От 3 до 40 символов. Латинские буквы, цифры, точка, дефис или подчёркивание." : undefined}
                 />
-                <span className="mt-1.5 block text-xs leading-relaxed text-gray-400">
-                  Латинские буквы, цифры, точка, дефис или подчёркивание.
-                </span>
+
               </label>
             )}
-            {(registration || claim) && (
-              <label className="block text-sm text-gray-200">
-                Ник
-                <input
-                  className={field}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  autoComplete="nickname"
-                  required
-                  maxLength={60}
-                />
-              </label>
-            )}
+            <div className="relative">
+            {mode === "login" && <button type="button" className="absolute right-0 top-0 text-sm text-accent-200" aria-expanded={showRecovery} onClick={() => setShowRecovery(!showRecovery)}>Забыли пароль?</button>}
             <label className="block text-sm text-gray-200">
               {info?.purpose === "reset" ? "Новый пароль" : "Пароль"}
               <input
@@ -167,10 +147,12 @@ export function LoginForm({
               />
               {setting && (
                 <span className="mt-1.5 block text-xs text-gray-400">
-                  Не менее 12 символов. Можно использовать фразу.
+                  Не менее 12 символов
                 </span>
               )}
             </label>
+            {showRecovery && <p className="mt-2 text-sm text-gray-300">Попросите администратора прислать ссылку для восстановления пароля.</p>}
+            </div>
             {setting && (
               <label className="block text-sm text-gray-200">
                 Повторите пароль
@@ -185,6 +167,21 @@ export function LoginForm({
                 />
               </label>
             )}
+            {(registration || claim) && (
+              <label className="block text-sm text-gray-200">
+                Отображаемое имя
+                <input
+                  className={field}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  autoComplete="nickname"
+                  required
+                  maxLength={60}
+                />
+              </label>
+            )}
+            {claim && <p className="text-sm text-gray-400">Ваши списки, история, комнаты и устройства сохранятся.</p>}
+            {mode === "register" && <p className="text-sm text-gray-400">Для доступа потребуется одобрение администратора.</p>}
             {error ? (
               <div role="alert">
                 <ErrorBox error={error} />
@@ -206,11 +203,10 @@ export function LoginForm({
             </Button>
           </form>
         )}
-        <div className="mt-6 space-y-4 text-sm text-gray-300">
+        <div className="mt-5 text-center text-sm text-gray-300">
           {mode === "login" ? (
             <>
               <p>
-                Нет аккаунта?{" "}
                 <Link
                   className="text-accent-200 underline-offset-4 hover:underline"
                   href="/register"
@@ -218,16 +214,7 @@ export function LoginForm({
                   Зарегистрироваться
                 </Link>
               </p>
-              <details className="text-gray-400">
-                <summary className="cursor-pointer hover:text-gray-200">
-                  Забыли пароль?
-                </summary>
-                <p className="mt-2 leading-relaxed">
-                  Попросите администратора создать одноразовую ссылку
-                  восстановления. Владельцу сервера доступна команда
-                  восстановления.
-                </p>
-              </details>
+
             </>
           ) : (
             <Link className="text-accent-200 hover:underline" href="/login">
