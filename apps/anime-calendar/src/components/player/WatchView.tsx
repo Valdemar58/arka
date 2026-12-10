@@ -1,13 +1,13 @@
 "use client";
-import { DesktopDownloads } from "../DesktopDownloads";
+import { DesktopDownloads, DownloadSourceLoading } from "../DesktopDownloads";
+import { DeviceSelector } from "../DeviceSelector";
 import { usePlayerScrollSnap } from "./usePlayerScrollSnap";
-import type { DownloadJob, LibraryFile } from "../DownloadInventory";
 import { CheckIcon, EyeIcon, EyeSlashIcon, ChevronLeftIcon, ChevronRightIcon, LockClosedIcon } from "@heroicons/react/24/outline";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, useAnime, useEpisodeStatus, useList, usePlot } from "@/lib/client";
+import { animeFirstOptions, animeOptions, api, desktopDownloadOptions, useArchiveOpenedAnime, useEpisodeStatus, useList, usePlot, watchRoomsOptions } from "@/lib/client";
 import { FORMAT_LABELS, label, STATUS_LABELS } from "@/lib/labels";
 import { playable, waitText, type EpisodeStatus } from "@/lib/playback";
 import type { PlayInfo } from "@/lib/player";
@@ -22,7 +22,7 @@ import { ListControl } from "../ListControl";
 
 
 import { Scores } from "../Scores";
-import { Badge, Button, ErrorBox, cx } from "../ui";
+import { Badge, Button, ErrorBox, Skel, cx } from "../ui";
 import { usePrepare } from "../WatchButton";
 import { clock, Player, type PlayerControls, type RoomSync, type SignsState, type SubSettings } from "./Player";
 import { actionDescription, actionText, RoomPanel } from "./RoomPanel";
@@ -43,6 +43,50 @@ import type { DesktopDiagnostics } from "@/lib/desktop-transport";
 
 // Общий с «Показать все описания» на странице тайтла (Plot.tsx)
 const SPOILERS_KEY = "episodes-show-all";
+const watchHeader = "grid min-h-37 grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2 rounded-xl bg-gray-800/40 p-3 ring-1 ring-gray-700 sm:min-h-22 sm:grid-cols-[3rem_minmax(0,1fr)_auto]";
+const watchActions = "col-span-2 flex min-h-9 items-center gap-2 sm:col-span-1";
+const framePanel = "grid h-full w-full justify-center content-center-safe overflow-y-auto rounded-xl bg-gray-950 p-4 text-center";
+const episodeTrack = "flex snap-x items-start gap-3 overflow-x-auto px-1 py-2 [scrollbar-width:thin]";
+const episodeCard = "w-44 shrink-0 snap-start overflow-hidden rounded-lg bg-gray-800/60 ring-1";
+
+function WatchHeaderLoading() {
+  return <div className={watchHeader} aria-busy="true">
+    <span className="sr-only" role="status">Загружаем данные тайтла…</span>
+    <Skel className="h-16 w-12"/>
+    <div className="min-w-0 space-y-1">
+      <Skel className="h-6 w-3/4 max-w-72"/><Skel className="h-5 w-56"/>
+    </div>
+    <div className={watchActions}><Skel className="h-9 w-29"/><Skel className="size-9"/></div>
+  </div>;
+}
+function FrameLoading() {
+  return <div className={framePanel} aria-busy="true">
+    <span className="sr-only" role="status">Проверяем источник серии…</span>
+    <Skel className="mx-auto h-6 w-36"/>
+    <Skel className="mx-auto mt-2 h-4 w-44"/>
+    <Skel className="mx-auto mt-3 h-9 w-28"/>
+  </div>;
+}
+function TrackLoading() {
+  return <div className="min-h-18 rounded-xl bg-gray-800/40 px-4 py-4 ring-1 ring-gray-700" aria-busy="true">
+    <Skel className="h-3.5 w-4/5"/><Skel className="mt-1.5 h-3.5 w-1/2"/>
+  </div>;
+}
+function EpisodeStripLoading() {
+  return <section className="space-y-2" aria-busy="true">
+    <div className="flex h-11 items-center gap-3">
+      <h2 className="text-lg font-bold">Серии</h2><Skel className="h-4 w-9"/>
+      <div className="ml-auto flex gap-1">{[0, 1].map(key => <div key={key} className="grid size-11 place-items-center"><Skel className="size-4"/></div>)}</div>
+    </div>
+    <div className={cx(episodeTrack, "overflow-hidden")}>
+      {Array.from({ length: 14 }, (_, key) => <div key={key} className={cx(episodeCard,"ring-gray-700")}>
+        <Skel className="aspect-video w-full rounded-none"/>
+        <div className="flex h-[22px] items-end px-2"><Skel className="h-3 w-16"/></div>
+        <div className="flex h-7 items-center px-2 pb-1.5"><Skel className="h-2.5 w-24"/></div>
+      </div>)}
+    </div>
+  </section>;
+}
 
 export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: number }) {
   const [connectionMedia, setConnectionMedia] = useState<DesktopDiagnostics | null>(null);
@@ -66,9 +110,20 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
     else window.history.pushState(null, "", url);
   }, [id]);
   const qc = useQueryClient();
-  const { data: a } = useAnime(id);
+  const [headerPainted, setHeaderPainted] = useState<number>();
+  const anime = useQuery({ ...animeOptions(id), enabled: headerPainted === id });
+  const header = useQuery({ ...animeFirstOptions(id), enabled: !anime.data });
+  const a = anime.data ?? header.data;
+  useEffect(() => {
+    if (!a || headerPainted === id) return;
+    let next = 0;
+    const frame = requestAnimationFrame(() => { next = requestAnimationFrame(() => setHeaderPainted(id)); });
+    return () => { cancelAnimationFrame(frame); cancelAnimationFrame(next); };
+  }, [a, headerPainted, id]);
+  useArchiveOpenedAnime(a?.id);
+  const metadataPending = !a && header.isPending;
   const { data: plot } = usePlot(id);
-  const { data: st } = useEpisodeStatus(id);
+  const { data: st, isPending: episodesPending } = useEpisodeStatus(id);
   const { byId } = useList();
   const entry = byId.get(id);
   const historyKey = ["watch-history",id];
@@ -81,10 +136,7 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
   // Комната совместного просмотра: из ссылки-приглашения (?room=) или та, где уже вошли
   const alert = useAlert();
   const urlRoom = params.get("room");
-  const { data: rooms, refetch: refetchRooms } = useQuery({
-    queryKey: ["rooms", id],
-    queryFn: () => api<{ room: RoomView | null; friends: { id: number; name: string }[]; groups: { id: number; name: string; members: { id: number; name: string }[] }[] }>(`/api/rooms?anilistId=${id}`),
-  });
+  const { data: rooms, isPending: roomsPending, refetch: refetchRooms } = useQuery(watchRoomsOptions(id));
   const mineJoined = rooms?.room?.members.find((m) => m.id === rooms.room!.me)?.status === "joined";
   const rid = urlRoom ?? (!params.get("device") && mineJoined ? rooms!.room!.id : null);
   const rm = useRoom(rid);
@@ -97,13 +149,13 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
   const desktopEpisodes = new Set(preferredFiles.filter(f => desktopSources.data?.hosts.some(h => h.online && h.files.some(copy => copy.ep === f.ep && copy.preparedVersion === f.preparedVersion && copy.preparedBytes === f.preparedBytes))).map(f => f.ep));
   const personalDevice = !inRoom ? params.get("device") : null;
   const personalRelease = personalDevice ? params.get("release") : null;
-  const personalDownloads = useQuery({ queryKey: ["desktop-downloads", personalDevice], enabled: !!personalDevice, queryFn: () => api<{library?:LibraryFile[];jobs:DownloadJob[]}>(`/api/desktop/downloads?device=${personalDevice}`), refetchInterval: 2500 });
+  const personalDownloads = useQuery({ ...desktopDownloadOptions(personalDevice, false, id), refetchInterval: 2500 });
   const personalJobs = personalDownloads.data?.jobs.filter(j => j.title === id && (!personalRelease || j.id === personalRelease)) ?? [];
   const personalFiles = personalJobs.flatMap(j => j.files).filter(f => f.selected);
   const roomRelease = inRoom ? desktopSources.data?.release : null;
   const ownerDevices = useQuery({queryKey:["desktop-devices"],enabled:!!roomRelease&&!!desktopDevice,queryFn:()=>api<{id:string;online:boolean;revoked:number}[]>("/api/desktop/devices"),refetchInterval:5000});
   const roomHost = roomRelease ? ownerDevices.data?.find(d=>d.id===desktopDevice&&d.online&&!d.revoked) : undefined;
-  const roomDownloads = useQuery({queryKey:["desktop-downloads",roomHost?.id],enabled:!!roomHost,queryFn:()=>api<{jobs:DownloadJob[];capabilities?:string[]}>(`/api/desktop/downloads?device=${roomHost!.id}`),refetchInterval:2500});
+  const roomDownloads = useQuery({ ...desktopDownloadOptions(roomHost?.id, false, id), refetchInterval: 2500 });
   const roomJob = roomDownloads.data?.jobs.find(j=>j.id===roomRelease&&j.title===id&&j.prefetch);
   const nextRoomFile = roomJob?.mapping?.find(f=>f.episode===ep+1);
   const roomPrefetchKey = roomHost&&nextRoomFile&&roomJob&&roomDownloads.data?.capabilities?.includes("release-management-v1")&&
@@ -159,8 +211,10 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
   }, [roomEp, roomTitle, ep, id, rid]);
   const session = inRoom ? rm.room?.state.session : undefined;
   const plannedNext = session ? nextSessionItem(session) : null;
-  const { data: nextAnime } = useAnime(plannedNext?.anilistId ?? id);
-  const nextTitle = nextAnime ? displayTitle(nextAnime.title) : "Следующий тайтл";
+  const nextId = plannedNext?.anilistId;
+  const { data: nextAnime } = useQuery({ ...animeFirstOptions(nextId ?? id), enabled: Boolean(nextId && nextId !== id) });
+  const nextDetails = nextId === id ? a : nextAnime;
+  const nextTitle = nextDetails ? displayTitle(nextDetails.title) : "Следующий тайтл";
   const sync: RoomSync | null = useMemo(() => (inRoom && rm.room ? {
     id: rm.room.id,
     policy: rm.room.syncPolicy,
@@ -200,19 +254,22 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
   const currentStatus=eps.find(s=>s.ep===ep);
   const unavailable=currentStatus?.state==="upcoming";
   const canPlay=Boolean(!unavailable&&(personalDevice?personalEpisodes.has(ep):desktopDevice||currentStatus&&playable(currentStatus)));
+  const checkingSource = sourcePending || (!canPlay && !unavailable &&
+    (metadataPending || (personalDevice ? personalDownloads.isPending : episodesPending || roomsPending)));
   const phase:WatchPhase=canPlay ? player.preparing?"prepare":"watch" : (downloadStage?.phase!=="source"&&downloadStage?.phase!=="watch"?downloadStage?.phase:null)??(currentStatus?.state==="downloading"?"download":currentStatus?.preparing?"prepare":"source");
   useEffect(()=>{setDownloadStage(null);setPlayer(p=>({...p,info:null,preparing:true}));},[id,ep]);
 
   return (
-    <div className="space-y-4">
+    <div className="watch-page" data-room={rid ? "" : undefined}>
+    <div className="watch-body space-y-4">
       {/* Шапка тайтла */}
-      {a && (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl bg-gray-800/40 p-3 ring-1 ring-gray-700">
-          <Link href={`/anime/${id}`} className="shrink-0">
+      {metadataPending ? <WatchHeaderLoading/> : a ? (
+        <div className={watchHeader}>
+          <Link href={`/anime/${id}`} className="block h-16 w-12 overflow-hidden rounded-md bg-gray-800" aria-label={name}>
             {a.coverImage.large && <Img src={a.coverImage.large} size="thumb" className="h-16 w-12 rounded-md object-cover" />}
           </Link>
           <div className="min-w-0 flex-1">
-            <Link href={`/anime/${id}`} className="block truncate text-lg font-bold hover:text-accent-200">{name}</Link>
+            <Link href={`/anime/${id}`} title={name} className="block truncate text-lg font-bold hover:text-accent-200">{name}</Link>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-400">
               <span>{label(FORMAT_LABELS, a.format)}</span>
               <Badge tone={a.status === "RELEASING" ? "positive" : "neutral"}>{label(STATUS_LABELS, a.status)}</Badge>
@@ -220,19 +277,22 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
               <Scores media={a} size="sm" />
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className={watchActions}>
             <ListControl media={a} />
             <EpisodeAlerts id={a.id} airing={a.status === "RELEASING" || a.status === "NOT_YET_RELEASED"} />
           </div>
         </div>
-      )}
+      ) : <div className="flex min-h-37 items-center gap-3 rounded-xl bg-gray-800/40 p-3 sm:min-h-22">
+        <ErrorBox error={header.error ?? "Не удалось загрузить данные тайтла."}/><Button size="sm" onClick={()=>void header.refetch()}>Повторить</Button>
+      </div>}
 
-      <WatchStep key={`step:${id}:${ep}`} phase={phase} progress={downloadStage?.progress??currentStatus?.pct}/>
+      {checkingSource ? <div className="flex h-11 items-center gap-3 px-1"><Skel className="size-2 rounded-full"/><Skel className="h-4 w-32"/></div>
+        : <WatchStep key={`step:${id}:${ep}`} phase={phase} progress={downloadStage?.progress??currentStatus?.pct}/>}
       {/* Плеер и боковая панель */}
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_clamp(24rem,42%,32rem)]">
+      <div className="watch-layout">
         <div className="min-w-0 space-y-4">
-        <div ref={stage} className="relative min-w-0 self-start bg-black">
-        {inRoom && rm.room?.groupId && desktopSources.isError && !desktopSources.data ? <div className="grid aspect-video place-content-center gap-3 p-6"><ErrorBox error={desktopSources.error} /><Button onClick={() => void desktopSources.refetch()}>Повторить подключение к комнате</Button></div> : sourcePending ? <div className="grid aspect-video place-items-center text-sm text-gray-400" role="status">Подключаемся к источнику комнаты…</div> : !canPlay ? <div className="grid aspect-video place-content-center gap-4 rounded-xl bg-gray-950 px-6 text-center"><p className="text-lg font-medium">{unavailable?"Серия ещё не вышла":phase==="download"?"Скачиваем серию":phase==="prepare"?"Подготавливаем серию":"Выберите источник для этой серии"}</p><p className="max-w-sm text-sm text-gray-400">{unavailable?(a?.schedule.find(s=>s.episode===ep)?.airingAt?new Date(a.schedule.find(s=>s.episode===ep)!.airingAt*1000).toLocaleString("ru-RU"):"Дата выхода пока не объявлена") : "Выберите раздачу для загрузки на своё устройство. Подготовка серии начнётся автоматически."}</p>{!unavailable&&<Button onClick={()=>{setSideTab("releases");document.getElementById("watch-tools-releases")?.focus();}}>Выбрать источник</Button>}</div> : <Player key={`${id}:${ep}:${desktopDevice || params.get("device") || "server"}:${personalRelease??""}:${personalFile??""}`} anilistId={id} ep={ep} desktopRoom={inRoom ? (desktopDevice ? rid! : undefined) : params.get("device") ? `device:${params.get("device")}` : undefined} desktopFile={personalFile} source={params.get("source") ?? undefined} autoPlay={autoPlay || Boolean(desktopDevice)} fullscreenRoot={stage}
+        <div ref={stage} className="watch-stage relative min-w-0 self-start bg-black">
+        {inRoom && rm.room?.groupId && desktopSources.isError && !desktopSources.data ? <div className={cx(framePanel,"gap-2")}><ErrorBox error={desktopSources.error} /><Button onClick={() => void desktopSources.refetch()}>Повторить подключение к комнате</Button></div> : checkingSource ? <FrameLoading/> : !canPlay ? <div className={cx(framePanel,"gap-2 sm:gap-4")}><p className="text-base font-medium sm:text-lg">{unavailable?"Серия ещё не вышла":phase==="download"?"Скачиваем серию":phase==="prepare"?"Подготавливаем серию":"Выберите источник для этой серии"}</p><p className="max-w-sm text-sm text-gray-400">{unavailable?(a?.schedule.find(s=>s.episode===ep)?.airingAt?new Date(a.schedule.find(s=>s.episode===ep)!.airingAt*1000).toLocaleString("ru-RU"):"Дата выхода пока не объявлена") : "Выберите раздачу для загрузки на своё устройство. Подготовка серии начнётся автоматически."}</p>{!unavailable&&<Button onClick={()=>{setSideTab("releases");document.getElementById("watch-tools-releases")?.focus();}}>Выбрать источник</Button>}</div> : <Player key={`${id}:${ep}:${desktopDevice || params.get("device") || "server"}:${personalRelease??""}:${personalFile??""}`} anilistId={id} ep={ep} desktopRoom={inRoom ? (desktopDevice ? rid! : undefined) : params.get("device") ? `device:${params.get("device")}` : undefined} desktopFile={personalFile} source={params.get("source") ?? undefined} autoPlay={autoPlay || Boolean(desktopDevice)} fullscreenRoot={stage}
           title={`${name} · ${ep} серия${!spoiler && info?.title ? ` · ${info.title}` : ""}`}
           preview={{ still: spoiler?null:info?.still ?? null, heading: `${ep} серия${!spoiler && info?.title ? ` · ${info.title}` : ""}`, text: spoiler ? null : info?.overview ?? null }}
           next={session ? (plannedNext && rm.canControl ? { label: `${plannedNext.anilistId !== id ? nextTitle + " · " : ""}${plannedNext.ep} серия`, go: () => { void rm.act({ action: "session-next", revision: session.revision }).catch(e => alert({ title: "Не удалось перейти", text: String(e.message) })); } } : null) : nextEp && (!inRoom || rm.canControl) ? { label: `${nextEp.ep} серия`, go: () => pickEp(nextEp.ep, true) } : null}
@@ -250,20 +310,20 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
         {session && <SessionTransition handle={rm} nextTitle={nextTitle} />}
         </div>
         {rid && <ConnectionDiagnostics room={rm.connection} media={connectionMedia} sourceError={desktopSources.isError && !desktopSources.data} element={() => controls.current?.diagnostics?.() ?? null} />}
-      {eps.length > 0 && (
+      {eps.length > 0 ? (
         <EpisodeStrip id={id} current={ep} statuses={eps} watched={currentCycle?.baseline??watched} seenEpisodes={currentCycle?.episodes ?? []} positions={st?.positions ?? []}
           extraNames={extraNames} schedule={[...(a?.schedule??[]),...(a?.nextAiringEpisode?[a.nextAiringEpisode]:[])]} titles={new Map(plot?.episodes.map((e) => [e.number, e]) ?? [])} onPick={(n) => pickEp(n)} />
-      )}
+      ) : (metadataPending || episodesPending) && <EpisodeStripLoading/>}
         </div>
         <aside className="min-w-0 self-start space-y-4">
           <WatchTabs id="watch-tools" value={sideTab} onChange={setSideTab} items={[["releases","Источник"],["sub","Субтитры"],["room","Комната"]]}/>
           <div hidden={sideTab!=="releases"} role="tabpanel" id="watch-tools-panel-releases" aria-labelledby="watch-tools-releases" className="watch-panel space-y-4">
-            {inRoom ? <RoomDownloadSource data={rm.room?.groupId ? desktopSources.data : {selected:null,active:null,hosts:[]}} ep={ep} loading={!!rm.room?.groupId && desktopSources.isPending} error={!!rm.room?.groupId && desktopSources.isError} retry={()=>void desktopSources.refetch()} canControl={rm.canControl && !!rm.room?.groupId} manage={()=>{setSideTab("room");document.getElementById("watch-tools-room")?.focus();}}>
+            {metadataPending ? <div className="min-w-0 space-y-5"><DeviceSelector loading/><DownloadSourceLoading/></div> : inRoom ? <RoomDownloadSource data={rm.room?.groupId ? desktopSources.data : {selected:null,active:null,hosts:[]}} ep={ep} loading={!!rm.room?.groupId && desktopSources.isPending} error={!!rm.room?.groupId && desktopSources.isError} retry={()=>void desktopSources.refetch()} canControl={rm.canControl && !!rm.room?.groupId} manage={()=>{setSideTab("room");document.getElementById("watch-tools-room")?.focus();}}>
               {a && <DesktopDownloads compact title={id} titleName={name} episodeCount={a.episodes??undefined}/>}
             </RoomDownloadSource> : a && <DesktopDownloads compact title={id} titleName={name} episodeCount={a.episodes??undefined} watchEpisode={ep} onWatchStage={setDownloadStage} activeRelease={personalRelease??""} playbackDevice={personalDevice} onRelease={(device,release)=>{const query=new URLSearchParams(params.toString());query.set("device",device);if(release){query.set("release",release);query.set("play","1");}else{query.delete("release");query.delete("play");}showEp(ep,query,true);}} onReady={(device,release)=>{const query=new URLSearchParams({device,play:"1"});if(release)query.set("release",release);showEp(ep,query,true);}} />}
-            {a && <WatchSidebar media={a} mode="audio" info={player.info} sub={player.sub} subs={player.subs} signs={player.signs} signsState={player.signsState} controls={controls}/>}
+            {metadataPending ? <TrackLoading/> : a && <WatchSidebar media={a} mode="audio" info={player.info} sub={player.sub} subs={player.subs} signs={player.signs} signsState={player.signsState} controls={controls}/>}
           </div>
-          <div hidden={sideTab!=="sub"} role="tabpanel" id="watch-tools-panel-sub" aria-labelledby="watch-tools-sub" className="watch-panel">{a&&<WatchSidebar media={a} mode="sub" info={player.info} sub={player.sub} subs={player.subs} signs={player.signs} signsState={player.signsState} controls={controls}/>}</div>
+          <div hidden={sideTab!=="sub"} role="tabpanel" id="watch-tools-panel-sub" aria-labelledby="watch-tools-sub" className="watch-panel">{metadataPending ? <TrackLoading/> : a&&<WatchSidebar media={a} mode="sub" info={player.info} sub={player.sub} subs={player.subs} signs={player.signs} signsState={player.signsState} controls={controls}/>}</div>
           <div hidden={sideTab!=="room"} role="tabpanel" id="watch-tools-panel-room" aria-labelledby="watch-tools-room" className="watch-panel space-y-4">
             {inRoom&&rm.room?.groupId&&<DesktopSource room={rid!} ep={ep} data={desktopSources.data} canControl={rm.canControl} refresh={()=>{void desktopSources.refetch();}}/>}
           <RoomPanel handle={rm} friends={rooms?.friends ?? []} groups={rooms?.groups ?? []}
@@ -281,7 +341,7 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
 
 
 
-      <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-lg font-semibold">Серия {ep}</h1>
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-3"><h1 className="text-lg font-semibold">Серия {ep}</h1>
               {a && (seenEpisode(ep) ? (
                 <Badge tone="positive"><CheckIcon className="h-3.5 w-3.5" /> Просмотрено</Badge>
               ) : (
@@ -291,7 +351,7 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
               ))}
       </div>
       <EpisodePanels key={`content:${id}:${ep}`} id={id} ep={ep} plot={plot}/>
-
+    </div>
     </div>
   );
 }
@@ -322,23 +382,37 @@ function EpisodeStrip({ id, current, statuses, watched, seenEpisodes, positions,
   const pos = new Map(positions.map((p) => [p.ep, p]));
   // Текущая серия — в середине ленты
   useEffect(() => {
-    const list=strip.current,item=list?.querySelector<HTMLElement>(`[data-ep="${current}"]`);
-    if(list&&item)list.scrollTo({left:list.scrollLeft+item.getBoundingClientRect().left-list.getBoundingClientRect().left-(list.clientWidth-item.clientWidth)/2,behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});
+    const list = strip.current;
+    const item = list?.querySelector<HTMLElement>(`[data-ep="${current}"]`);
+    if (!list || !item) return;
+    const center = (behavior: ScrollBehavior) => list.scrollTo({
+      left: list.scrollLeft + item.getBoundingClientRect().left - list.getBoundingClientRect().left - (list.clientWidth - item.clientWidth) / 2,
+      behavior,
+    });
+    center(window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth");
+    let width = list.clientWidth;
+    const resize = new ResizeObserver(() => {
+      if (width === list.clientWidth) return;
+      width = list.clientWidth;
+      center("instant");
+    });
+    resize.observe(list);
+    return () => resize.disconnect();
   }, [current, statuses.length]);
   return (
     <section className="space-y-2">
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-lg font-bold">Серии <span className="text-sm font-normal text-gray-500">{statuses.length}</span></h2>
+      <div className="flex min-h-11 items-center gap-2 sm:gap-3">
+        <h2 className="shrink-0 text-lg font-bold">Серии <span className="text-sm font-normal text-gray-500">{statuses.length}</span></h2>
         {statuses.some((s) => s.ep > watched + 1) && (
-          <button onClick={toggleShots} className="flex items-center gap-1.5 text-sm text-gray-400 hover:text-gray-200"
+          <button onClick={toggleShots} className="flex min-w-0 items-center gap-1.5 text-sm text-gray-400 hover:text-gray-200"
             title="Кадры серий дальше вашей размыты, чтобы не подсмотреть сюжет">
             {shots ? <EyeSlashIcon className="h-4 w-4" /> : <EyeIcon className="h-4 w-4" />}
-            {shots ? "Размыть кадры дальше моей" : "Показать кадры"}
+            <span className="truncate">{shots ? "Размыть кадры дальше моей" : "Показать кадры"}</span>
           </button>
         )}
-        <div className="ml-auto flex gap-1">{[-1,1].map(dir=><button key={dir} aria-label={dir<0?"Предыдущие серии":"Следующие серии"} onClick={()=>strip.current?.scrollBy({left:dir*strip.current.clientWidth*.8,behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"})} className="grid h-11 w-11 place-items-center rounded-lg text-gray-400 hover:bg-gray-800 hover:text-white focus-visible:outline-2 focus-visible:outline-accent-300">{dir<0?<ChevronLeftIcon className="h-4 w-4"/>:<ChevronRightIcon className="h-4 w-4"/>}</button>)}</div>
+        <div className="ml-auto flex shrink-0 gap-1">{[-1,1].map(dir=><button key={dir} aria-label={dir<0?"Предыдущие серии":"Следующие серии"} onClick={()=>strip.current?.scrollBy({left:dir*strip.current.clientWidth*.8,behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"})} className="grid h-11 w-11 place-items-center rounded-lg text-gray-400 hover:bg-gray-800 hover:text-white focus-visible:outline-2 focus-visible:outline-accent-300">{dir<0?<ChevronLeftIcon className="h-4 w-4"/>:<ChevronRightIcon className="h-4 w-4"/>}</button>)}</div>
       </div>
-      <div ref={strip} className="flex snap-x items-start gap-3 overflow-x-auto px-1 py-2 [scrollbar-width:thin]">
+      <div ref={strip} className={episodeTrack}>
         {statuses.map((s) => {
           const t = extraNames.has(s.ep)?undefined:titles.get(s.ep);
           const p = pos.get(s.ep);
@@ -350,7 +424,7 @@ function EpisodeStrip({ id, current, statuses, watched, seenEpisodes, positions,
           // Название — только у просмотренных и открытой сейчас, у остальных номер (названия серий тоже спойлерят)
           const named = extraNames.get(s.ep) ?? (t?.title && (seen || shots) ? t.title : null);
           return (
-            <div key={s.ep} data-ep={s.ep} className={cx("w-44 shrink-0 snap-start overflow-hidden rounded-lg bg-gray-800/60 ring-1",
+            <div key={s.ep} data-ep={s.ep} className={cx(episodeCard,
               s.ep === current ? "ring-2 ring-accent-400" : "ring-gray-700", !can && "opacity-60")}>
               <button aria-label={`Серия ${s.ep}${!can?", ещё не вышла":""}`} aria-current={s.ep===current?"true":undefined} onClick={() => onPick(s.ep)} disabled={!can} title={s.desktop ? "На desktop-хосте" : STATE_TIP[s.state]} className="block w-full text-left disabled:cursor-not-allowed">
                 <div className="relative aspect-video overflow-hidden bg-gray-700">

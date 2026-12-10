@@ -3,14 +3,15 @@ import { DEFAULT_GROUP_PERMISSIONS, GROUP_CAPABILITIES } from "@/lib/group-polic
 import { groupAccess, requireGroupCapability } from "./group-policy";
 import { defaultUpTo, episodesRange, togetherChange, type MemberState } from "@/lib/together-rules";
 import type {
-  CoWatcher, SharedItem, SharedListDetail, SharedListSummary, SharedMember, WatchSessionInfo,
+  CoWatcher, ListPage, MediaLite, SharedItem, SharedListDetail, SharedListSummary, SharedMember, WatchSessionInfo,
 } from "@/lib/types";
 import { db, now } from "./db";
 import { ensureMedia, getMedia, getRow, logWatch, pushSoon, upsertEntry, type EntryRow } from "./lists";
 import { notify, resolveActions } from "./notifications";
 import { ApiError } from "./route";
 import { areFriends, friendIds } from "./social";
-import { groupEpisodes } from "./meeting-history";
+import { groupMeetingResults } from "./meeting-history";
+import { mediaField, titleMatcher } from "./media-fields";
 
 // Совместный просмотр: общие списки, «посмотрели вместе» (с отменой) и режим «Смотрим вместе с…».
 // Статусы участников в общем списке не хранятся отдельно — это их личные записи (живые данные);
@@ -122,66 +123,119 @@ function entriesOf(userIds: number[], anilistIds: number[]): Map<string, EntryLi
   return new Map(rows.map((r) => [`${r.user_id}:${r.anilist_id}`, r]));
 }
 
-/** Общее состояние тайтла: никто не начал / смотрим / все досмотрели. */
-function itemState(states: SharedItem["members"]): SharedItem["state"] {
-  const known = states.filter((s) => !s.hidden);
-  if (known.length && known.every((s) => s.status === "completed")) return "done";
-  if (known.some((s) => s.status && (s.episodes > 0 || ["watching", "rewatching", "completed"].includes(s.status)))) return "watching";
-  return "planned";
-}
-
 export function myLists(userId: number): SharedListSummary[] {
   const lists = db.prepare<[number], ListRow & { role: string }>(
     `SELECT l.*, m.status role FROM shared_lists l JOIN shared_list_members m ON m.list_id = l.id
      WHERE m.user_id = ? ORDER BY l.created_at DESC`).all(userId);
   return lists.map((l) => {
     const members = membersOf(l.id);
-    const items = db.prepare<[number], { anilist_id: number }>("SELECT anilist_id FROM shared_list_items WHERE list_id = ?").all(l.id).map((r) => r.anilist_id);
-    const detail = itemsOf(l.id, members, items);
+    const total = db.prepare<[number], { total: number }>("SELECT COUNT(*) AS total FROM shared_list_items WHERE list_id = ?").get(l.id)?.total ?? 0;
+    const detail = itemsOf(l.id, []);
     return {
       id: l.id, name: l.name, ownerId: l.owner_id,
       role: l.owner_id === userId ? "owner" : (l.role as "member" | "invited"),
       canInvite: l.role === "member" && groupAccess(l.id, userId).can("invite"),
       members: members.map((m): SharedMember => ({ id: m.user_id, name: m.name, status: m.status })),
-      counts: { total: items.length, watching: detail.filter((i) => i.state === "watching").length, done: detail.filter((i) => i.state === "done").length },
+      counts: { total: Number(total), watching: detail.filter((i) => i.state === "watching").length, done: detail.filter((i) => i.state === "done").length },
       covers: detail.slice(0, 4).map((i) => i.media.coverImage.large).filter((c): c is string => Boolean(c)),
     };
   });
 }
 
-export function itemsOf(listId: number, members: MemberRow[], ids?: number[]): SharedItem[] {
-  const rows = db.prepare<[number], { anilist_id: number; added_by: number | null; added_at: number; planning_state: "proposed" | "accepted" }>(
-    "SELECT anilist_id, added_by, added_at, planning_state FROM shared_list_items WHERE list_id = ? ORDER BY added_at DESC").all(listId)
-    .filter((r) => !ids || ids.includes(r.anilist_id));
+type RoomStateRow = { anilist_id: number; planning_state: "proposed" | "accepted"; group_dropped: number };
+function roomItemState(row: RoomStateRow, status: MediaLite["status"], episodes: number | null, watched: readonly number[]): SharedItem["state"] {
+  if (row.group_dropped) return "dropped";
+  if (row.planning_state === "proposed") return "proposed";
+  if (!watched.length) return "planned";
+  const completed = status === "FINISHED" && episodes && Array.from({length:episodes},(_,i)=>i+1).every(ep=>watched.includes(ep));
+  return completed ? "done" : "watching";
+}
+
+function itemsOf(listId: number, members: MemberRow[], ids?: number[], watchedForList?: Map<number, number[]>): SharedItem[] {
+  if (ids?.length === 0) return [];
+  const rows = db.prepare<number[], RoomStateRow & { added_by: number | null; added_at: number; json: string }>(`
+    SELECT i.anilist_id, i.added_by, i.added_at, i.planning_state, i.group_dropped, m.json
+    FROM shared_list_items i JOIN media m ON m.anilist_id = i.anilist_id
+    WHERE i.list_id = ? ${ids ? `AND i.anilist_id IN (${ids.map(() => "?").join(",")})` : ""}
+    ORDER BY i.added_at DESC, i.anilist_id DESC`).all(listId, ...ids ?? []);
+  if (!rows.length) return [];
   const active = members.filter((m) => m.status === "member");
   const entries = entriesOf(active.map((m) => m.user_id), rows.map((r) => r.anilist_id));
+  const watchedByTitle = watchedForList ?? groupMeetingResults(listId).byTitle();
   const out: SharedItem[] = [];
   for (const r of rows) {
-    const media = getMedia(r.anilist_id);
-    if (!media) continue;
+    const media = JSON.parse(r.json) as MediaLite;
     const states = active.map((m) => {
       const e = entries.get(`${m.user_id}:${r.anilist_id}`);
       if (e?.private) return { userId: m.user_id, status: null, episodes: 0, score: 0, updatedAt: null, hidden: true };
       return { userId: m.user_id, status: e?.status ?? null, episodes: e?.episodes ?? 0, score: e?.score ?? 0, updatedAt: e?.updated_at ?? null, hidden: false };
     });
-    const watched = groupEpisodes(listId,r.anilist_id);
-    const completed = media.status === "FINISHED" && media.episodes && Array.from({length:media.episodes},(_,i)=>i+1).every(ep=>watched.includes(ep));
-    out.push({ media, addedBy: r.added_by, addedAt: r.added_at, members: states, planningState: r.planning_state,
-      state: r.planning_state === "proposed" ? "proposed" : completed ? "done" : watched.length ? "watching" : "planned" });
+    const watched = watchedByTitle.get(r.anilist_id) ?? [];
+    out.push({ media, addedBy: r.added_by, addedAt: r.added_at, members: states, planningState: r.planning_state, watchedEpisodes: watched,
+      state: roomItemState(r, media.status, media.episodes, watched) });
   }
   return out;
 }
 
-export function listDetail(userId: number, listId: number): SharedListDetail {
+function roomListIndex(listId: number, query = "") {
+  const matches = query ? titleMatcher(query) : null;
+  const watched = groupMeetingResults(listId).byTitle();
+  const rows = db.prepare<[number], RoomStateRow & { status: MediaLite["status"]; episodes: number | null; title?: string }>(`
+    SELECT i.anilist_id, i.planning_state, i.group_dropped, ${mediaField("status")} AS status,
+      CAST(${mediaField("episodes")} AS INTEGER) AS episodes ${matches ? `, ${mediaField("title")} AS title` : ""}
+    FROM shared_list_items i JOIN media m ON m.anilist_id = i.anilist_id
+    WHERE i.list_id = ? ORDER BY i.added_at DESC, i.anilist_id DESC`).all(listId);
+  return {
+    watched,
+    entries: rows.filter(row => !matches || matches(row.title ?? null)).map(row => ({
+      id: row.anilist_id, state: roomItemState(row, row.status, row.episodes, watched.get(row.anilist_id) ?? []),
+    })),
+  };
+}
+
+export function roomListPage(userId: number, listId: number, tab: SharedItem["state"] | "all", query: string, offset: number): ListPage<SharedItem> {
+  requireMember(listId, userId);
+  const index = roomListIndex(listId, query);
+  const limit = 30;
+  const ids = index.entries.filter(item => tab === "all" || item.state === tab).slice(offset, offset + limit + 1);
+  return {
+    items: itemsOf(listId, membersOf(listId), ids.slice(0, limit).map(item => item.id), index.watched),
+    next: ids.length > limit ? offset + limit : null,
+  };
+}
+
+export function roomListIds(userId: number, listId: number) {
+  requireMember(listId, userId);
+  return db.prepare<[number], {anilist_id: number}>("SELECT anilist_id FROM shared_list_items WHERE list_id = ?").all(listId).map(row => row.anilist_id);
+}
+
+export function listDetail(userId: number, listId: number, scope: boolean | "summary" | "header" = true): SharedListDetail {
   const role = roleIn(listId, userId);
   const l = listRow(listId);
   if (!l || !role) throw new ApiError(404, "Список не найден");
   const members = membersOf(listId);
   const access = role === "invited" ? null : groupAccess(listId, userId);
+  let items: SharedItem[] = [];
+  let itemCounts: SharedListDetail["itemCounts"];
+  if (role !== "invited" && scope === "summary") {
+    const index = roomListIndex(listId);
+    itemCounts = {};
+    const preview: number[] = [];
+    for (const { id, state } of index.entries) {
+      const count = (itemCounts[state] ?? 0) + 1;
+      itemCounts[state] = count;
+      if (count <= 2) preview.push(id);
+    }
+    items = itemsOf(listId, [], preview, index.watched);
+  } else if (role !== "invited" && scope !== "header") {
+    items = itemsOf(listId, scope ? members : []);
+  }
   return {
     id: l.id, name: l.name, ownerId: l.owner_id, role,
     members: members.map((m) => ({ id: m.user_id, name: m.name, status: m.status })),
-    items: role === "invited" ? [] : itemsOf(listId, members),
+    items,
+    itemCounts,
+    avatarRevision: db.prepare<[number], {revision: string}>("SELECT CAST(revision AS TEXT) revision FROM shared_list_avatars WHERE list_id = ?").get(listId)?.revision ?? null,
     capabilities: !access ? undefined : Object.fromEntries(GROUP_CAPABILITIES.map(k => [k, access.can(k)])) as SharedListDetail["capabilities"],
   };
 }

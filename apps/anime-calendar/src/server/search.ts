@@ -3,9 +3,10 @@ import type { Filters } from "@/lib/filters";
 import type { MediaLite } from "@/lib/types";
 import { browse, type BrowseParams } from "./anilist";
 import { db, now } from "./db";
-import { withShikimori } from "./lists";
-import { isOutage, noteServed, SourceDown } from "./sources";
+import { withCachedShikimori, withShikimori } from "./lists";
+import { isOutage, noteServed, sourceDown, SourceDown } from "./sources";
 import { shikiSearch } from "./shikimori";
+import { cached, getCached } from "./cache";
 
 // Каталог и поиск. По-русски ищет Shikimori (AniList знает только латиницу и японский),
 // найденные MAL id догружаются из AniList одним запросом — уже с фильтрами каталога.
@@ -13,14 +14,29 @@ import { shikiSearch } from "./shikimori";
 const CYRILLIC = /\p{Script=Cyrillic}/u;
 const PAGE = 40; // = perPage каталога AniList
 
-export async function searchCatalog(p: BrowseParams): Promise<{ media: MediaLite[]; hasNextPage: boolean }> {
+export type CatalogPage = { media: MediaLite[]; hasNextPage: boolean; pendingLocalization?: boolean; archived?: boolean };
+
+export async function searchCatalog(p: BrowseParams, firstPaint = false): Promise<CatalogPage> {
   try {
-    return await searchOnline(p);
+    if (p.page !== 1) return await searchOnline(p, false);
+    const f = p.filters;
+    const normalized: BrowseParams = { ...p, filters: {
+      ...f, list: "any", mode: "finales", q: f.q.trim(),
+      formats: [...f.formats].sort(), genresIn: [...f.genresIn].sort(), genresEx: [...f.genresEx].sort(),
+      countries: [...f.countries].sort(), sources: [...f.sources].sort(),
+      seasons: [...f.seasons].sort(), statuses: [...f.statuses].sort(),
+    } };
+    const cacheKey = `browse:localized:${JSON.stringify(normalized)}`;
+    if (!firstPaint || p.filters.minScore)
+      return await cached(cacheKey, { fresh: 300, source: "anilist" }, () => searchOnline(normalized, false));
+    const ready = getCached<CatalogPage>(cacheKey);
+    if (ready) return ready;
+    return await searchOnline(normalized, true);
   } catch (e) {
     // AniList или Shikimori лежат — ищем по сохранённым тайтлам (карточки и страницы архива)
     if (!isOutage(e)) throw e;
     noteServed(e instanceof SourceDown ? e.source : "anilist", now());
-    return localSearch(p);
+    return { ...localSearch(p), archived: true };
   }
 }
 
@@ -58,7 +74,7 @@ function localSearch(p: BrowseParams): { media: MediaLite[]; hasNextPage: boolea
   return { media: structuredClone(found.slice(start, start + PAGE)), hasNextPage: found.length > start + PAGE };
 }
 
-async function searchOnline(p: BrowseParams): Promise<{ media: MediaLite[]; hasNextPage: boolean }> {
+async function searchOnline(p: BrowseParams, firstPaint: boolean): Promise<CatalogPage> {
   const q = p.filters.q.trim();
   let result: { media: MediaLite[]; hasNextPage: boolean };
   if (q && CYRILLIC.test(q)) {
@@ -70,6 +86,10 @@ async function searchOnline(p: BrowseParams): Promise<{ media: MediaLite[]; hasN
     result = await browse(p);
   }
   const media = structuredClone(result.media);
+  if (firstPaint) {
+    const complete = withCachedShikimori(media);
+    return { media, hasNextPage: result.hasNextPage, pendingLocalization: !complete && !sourceDown("shikimori") };
+  }
   await withShikimori(media);
   return { media, hasNextPage: result.hasNextPage };
 }

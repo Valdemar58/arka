@@ -135,7 +135,10 @@ const fromVector = (v: number[]) => Buffer.from(new Float32Array(v).buffer);
 
 export function getProfile(id: number): Profile | null {
   const r = getRowStmt().get(id);
-  if (!r) return null;
+  return r ? toProfile(r) : null;
+}
+
+function toProfile(r: Row): Profile {
   return {
     data: JSON.parse(r.data) as ProfileData,
     analysis: r.analysis ? adaptAnalysis(JSON.parse(r.analysis)) : null,
@@ -145,9 +148,17 @@ export function getProfile(id: number): Profile | null {
 
 export function getProfiles(ids: number[]): Map<number, Profile> {
   const out = new Map<number, Profile>();
+  const rows = new Map<number, Row>();
+  for (let offset = 0; offset < ids.length; offset += 400) {
+    const batch = ids.slice(offset, offset + 400);
+    for (const r of db.prepare<number[], Row>(
+      `SELECT * FROM anime_profile WHERE anilist_id IN (${batch.map(() => "?").join(",")})`).all(...batch)) {
+      rows.set(r.anilist_id, r);
+    }
+  }
   for (const id of ids) {
-    const p = getProfile(id);
-    if (p) out.set(id, p);
+    const r = rows.get(id);
+    if (r && !out.has(id)) out.set(id, toProfile(r));
   }
   return out;
 }
@@ -193,14 +204,22 @@ function cleanSynopsis(s: string | null): string | null {
  * обновляются в фоне (рекомендации не ждут AniList); AniList лежит — работаем с тем, что сохранено.
  */
 export async function ensureProfileData(ids: number[]): Promise<void> {
+  if (sourceDown("anilist") || !ids.length) return;
   const missing: number[] = [];
   const old: number[] = [];
-  for (const id of ids) {
-    const r = getRowStmt().get(id);
-    if (!r) missing.push(id);
-    else if (r.updated_at < now() - DATA_TTL && !refreshingProfiles.has(id)) old.push(id);
+  const deadline = now() - DATA_TTL;
+  const unique = [...new Set(ids)];
+  for (let offset = 0; offset < unique.length; offset += 400) {
+    const batch = unique.slice(offset, offset + 400);
+    const dates = new Map(db.prepare<number[], Pick<Row, "anilist_id" | "updated_at">>(
+      `SELECT anilist_id, updated_at FROM anime_profile WHERE anilist_id IN (${batch.map(() => "?").join(",")})`)
+      .all(...batch).map((r) => [r.anilist_id, r.updated_at]));
+    for (const id of batch) {
+      const date = dates.get(id);
+      if (date === undefined) missing.push(id);
+      else if (date < deadline && !refreshingProfiles.has(id)) old.push(id);
+    }
   }
-  if (sourceDown("anilist")) return;
   if (old.length) {
     old.forEach((id) => refreshingProfiles.add(id));
     void loadProfileData(old).catch(() => undefined).finally(() => old.forEach((id) => refreshingProfiles.delete(id)));

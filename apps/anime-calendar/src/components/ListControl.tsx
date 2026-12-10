@@ -1,10 +1,10 @@
 "use client";
 import { CheckIcon, ChevronDownIcon, MinusIcon, PlusIcon, TrashIcon } from "@heroicons/react/24/outline";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useList, useListMutation } from "@/lib/client";
 import { episodeProgress } from "@/lib/entry-rules";
 import { LIST_LABELS } from "@/lib/labels";
-import { LIST_STATUSES, type ListEntry, type ListStatus, type MediaLite } from "@/lib/types";
+import { LIST_STATUSES, type ListEntry, type ListEntryWithMedia, type ListStatus, type MediaLite } from "@/lib/types";
 import { CONTROL_BASE, CONTROL_NEUTRAL, CONTROL_SIZES, cx } from "./ui";
 
 export const STATUS_COLORS: Record<ListStatus | "waiting", string> = {
@@ -39,13 +39,36 @@ const OPTIONS: Option[] = [
     (s): Option => ({ key: s, patch: { status: s, waiting: false } })),
 ];
 
-export function ListControl({ media, compact, titleLayout = false }: { media: MediaLite; compact?: boolean; titleLayout?: boolean }) {
-  const { byId } = useList();
+export function ListControl({ media, compact, titleLayout = false, currentEntry, onChanged }: {
+  media: MediaLite; compact?: boolean; titleLayout?: boolean; currentEntry?: ListEntry | null; onChanged?: (entry: ListEntryWithMedia) => void;
+}) {
+  const { byId } = useList(currentEntry === undefined);
   const { upsert, remove } = useListMutation();
-  const entry = byId.get(media.id);
+  const entry = currentEntry === undefined ? byId.get(media.id) : currentEntry;
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const panel = menu.current;
+    const button = trigger.current;
+    if (!open || !panel || !button) return;
+    const align = () => {
+      // On phones .mobile-popover already positions the panel in the viewport.
+      if (getComputedStyle(panel).position === "fixed") {
+        panel.style.removeProperty("left");
+        return;
+      }
+      const available = document.documentElement.clientWidth - button.getBoundingClientRect().left - 16;
+      panel.style.left = `${Math.min(0, available - panel.offsetWidth)}px`;
+    };
+    align();
+    const observer = new ResizeObserver(align);
+    observer.observe(document.querySelector("main") ?? document.body);
+    window.addEventListener("resize", align);
+    return () => { observer.disconnect(); window.removeEventListener("resize", align); };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -56,12 +79,15 @@ export function ListControl({ media, compact, titleLayout = false }: { media: Me
 
   const current = entry ? entryKey(entry) : null;
   // Статус по отметке серии (Смотрю / Пересматриваю / Просмотрено) решает сервер — lib/entry-rules.ts
-  const setEpisodes = (n: number) => upsert.mutate({ media, patch: { episodes: n } });
+  const update = (patch: import("@/lib/client").EntryPatch) => upsert.mutate({ media, patch }, {
+    onSuccess: result => { if (result.entry) onChanged?.(result.entry); },
+  });
+  const setEpisodes = (n: number) => update({ episodes: n });
   const { fresh, remaining } = entry ? episodeProgress(entry, media) : { fresh: 0, remaining: 0 };
 
   const progressControls = (entry && ["watching", "rewatching", "on_hold"].includes(entry.status) && (
         <div className="flex max-w-full flex-wrap items-center gap-1.5">
-        <div className={cx(CONTROL_BASE, CONTROL_SIZES[compact ? "sm" : "md"], "gap-0 overflow-hidden bg-gray-800/80 px-0 text-gray-100 ring-gray-600")}>
+        <div className={cx(CONTROL_BASE, CONTROL_SIZES[compact ? "sm" : "md"], "max-w-full gap-0 overflow-hidden bg-gray-800/80 px-0 text-gray-100 ring-gray-600")}>
           <button className="flex h-full items-center px-2 text-gray-400 hover:bg-gray-700 hover:text-white disabled:opacity-40" disabled={entry.episodes <= 0}
             onClick={() => setEpisodes(entry.episodes - 1)} aria-label="Минус серия">
             <MinusIcon className="h-4 w-4" />
@@ -90,22 +116,23 @@ export function ListControl({ media, compact, titleLayout = false }: { media: Me
 
   return (
     <div className={titleLayout ? "min-w-0" : "flex flex-wrap items-center gap-2"}>
-      <div ref={ref} className="relative" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false); }} onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setOpen(false); trigger.current?.focus(); } }}>
+      <div ref={ref} className="relative max-w-full" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false); }} onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setOpen(false); trigger.current?.focus(); } }}>
         <button ref={trigger} aria-haspopup="dialog" aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
-          className={cx(CONTROL_BASE, titleLayout ? "h-11 w-full min-w-0 px-3 text-sm" : CONTROL_SIZES[compact ? "sm" : "md"], current ? STATUS_TINT[current] : CONTROL_NEUTRAL)}
+          title={current ? LIST_LABELS[current] : undefined}
+          className={cx(CONTROL_BASE, "max-w-full", titleLayout ? "h-11 w-full min-w-0 px-3 text-sm" : CONTROL_SIZES[compact ? "sm" : "md"], current ? STATUS_TINT[current] : CONTROL_NEUTRAL)}
         >
           {current ? <span className={cx("h-2 w-2 rounded-full border", STATUS_COLORS[current])} /> : <PlusIcon className="h-4 w-4" />}
           <span className="min-w-0 truncate">{current ? LIST_LABELS[current] : "В список"}</span>
           <ChevronDownIcon className="h-4 w-4 opacity-70" />
         </button>
         {open && (
-          <div role="dialog" aria-label="Личный список" className="mobile-popover absolute left-0 z-40 mt-1 w-64 max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg bg-gray-800 py-1 shadow-xl ring-1 ring-gray-600">
+          <div ref={menu} role="dialog" aria-label="Личный список" className="mobile-popover absolute left-0 z-40 mt-1 w-64 max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg bg-gray-800 py-1 shadow-xl ring-1 ring-gray-600">
             {OPTIONS.map((o) => (
               <button
                 key={o.key}
                 onClick={() => {
-                  upsert.mutate({ media, patch: o.patch });
+                  update(o.patch);
                   setOpen(false);
                 }}
                 className="flex w-full items-center justify-between px-3 py-2 text-left text-sm text-gray-200 hover:bg-gray-700"

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ api: vi.fn() }));
 vi.mock("./client", () => ({ api: mocks.api }));
-import { connectDesktop, type DesktopDiagnostics } from "./desktop-transport";
+import { connectDesktop, mobileMediaSource, type DesktopDiagnostics } from "./desktop-transport";
 class Channel extends EventTarget {
   readyState = "connecting"; binaryType = "arraybuffer";
   onopen?: () => void; onclose?: () => void; onmessage?: (e: { data: ArrayBuffer }) => void;
@@ -41,11 +41,57 @@ function range() {
   const event = new Event("message"); Object.assign(event, { data: { type: "desktop-range", lease: "fixture-lease", offset: 0, length: 4 }, ports: [port] });
   sw.dispatchEvent(event); return port;
 }
+it("selects managed playback on iPhone and desktop-mode iPad only with usable codecs", () => {
+  const managed = { isTypeSupported: () => true } as unknown as typeof MediaSource;
+  const standard = { isTypeSupported: () => true } as unknown as typeof MediaSource;
+  const test = (userAgent: string, maxTouchPoints: number) => mobileMediaSource({
+    navigator: { userAgent, maxTouchPoints }, ManagedMediaSource: managed, MediaSource: standard,
+  });
+  expect(test("iPhone", 5)).toBe(managed);
+  expect(test("Macintosh", 5)).toBe(managed);
+  expect(test("Macintosh", 0)).toBeUndefined();
+  expect(test("Windows", 10)).toBeUndefined();
+  managed.isTypeSupported = type => type.startsWith("video");
+  expect(test("iPad", 5)).toBe(standard);
+  standard.isTypeSupported = () => false;
+  expect(test("iPhone", 5)).toBeUndefined();
+});
+it("serves ordered in-page ranges over RTC even without a service worker, with no relay", async () => {
+  vi.stubGlobal("navigator", {});
+  const opening = connectDesktop("fixture-lease", d => reports.push(d), false, true);
+  await vi.advanceTimersByTimeAsync(4001);
+  const connection = await opening; dispose = connection;
+  const dc = Peer.all[0].dc; dc.open();
+  const send = vi.spyOn(dc, "send");
+  const signal = new AbortController().signal;
+  const reads = Promise.all([connection.readRange(128, 4, signal), connection.readRange(76, 8, signal)]);
+  await vi.advanceTimersByTimeAsync(1);
+  expect((await reads).map(b => b.byteLength)).toEqual([4, 8]);
+  expect(send.mock.calls.map(([request]) => JSON.parse(request).offset)).toEqual([128, 76]);
+  await expect(connection.readRange(-1, 4, signal)).rejects.toThrow("диапазон");
+  expect(reports.at(-1)).toMatchObject({ mode: "direct", directBytes: 12, relayBytes: 0, progress: { rangeCompleted: 2, queuedRanges: 0 } });
+  expect(fetch).not.toHaveBeenCalled();
+});
 it("direct-only connection ends initial loading after 30 seconds without attempting the disabled HTTP relay", async () => {
   await start(); const port = range(); await vi.advanceTimersByTimeAsync(30000);
   expect(reports.at(-1)?.mode).toBe("closed"); expect(reports.at(-1)?.reason).toContain("30 секунд");
   expect(reports.at(-1)?.reason).toContain("ретрансляция отключена");
   expect(fetch).not.toHaveBeenCalled(); expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ error: expect.stringContaining("30 секунд") }));
+});
+it("an incomplete first range cannot disable the startup timeout forever", async () => {
+  await start();
+  const dc = Peer.all.at(-1)!.dc;
+  dc.open();
+  dc.send = raw => {
+    const packet = new Uint8Array(9);
+    new DataView(packet.buffer).setUint32(0, JSON.parse(raw).id);
+    dc.onmessage?.({ data: packet.buffer });
+  };
+  const port = range();
+  await vi.advanceTimersByTimeAsync(31000);
+  expect(reports.at(-1)).toMatchObject({ mode: "closed", directBytes: 0, progress: { packets: 1 } });
+  expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ error: expect.stringContaining("30 секунд") }));
+  expect(fetch).not.toHaveBeenCalled();
 });
 it("a successful direct read cancels the initial deadline and preserves later buffered recovery", async () => {
   await start(); Peer.all.at(-1)!.dc.open(); const port = range(); await vi.advanceTimersByTimeAsync(1);
@@ -61,8 +107,15 @@ it("missing browser transport produces an actionable failure instead of an endle
   vi.stubGlobal("navigator", {}); await start();
   expect(reports.at(-1)?.mode).toBe("closed"); expect(reports.at(-1)?.reason).toContain("Браузер"); expect(fetch).not.toHaveBeenCalled();
 });
-it("older servers without relay capability information retain the existing HTTP fallback", async () => {
+it("a missing capability never authorizes HTTP fallback, including after signaling polls", async () => {
   mocks.api.mockResolvedValue({ generation: 1, recovering: false, iceServers: [] });
+  await start(); const port = range(); await vi.advanceTimersByTimeAsync(30000);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(reports.at(-1)?.mode).toBe("closed");
+  expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ error: expect.stringContaining("ретрансляция отключена") }));
+});
+it("uses the HTTP fallback when the server explicitly allows it", async () => {
+  mocks.api.mockResolvedValue({ generation: 1, recovering: false, relayEnabled: true, iceServers: [] });
   await start(); const port = range(); await vi.advanceTimersByTimeAsync(1);
   expect(fetch).toHaveBeenCalledWith(expect.stringContaining("?offset=0&length=4"), expect.any(Object));
   expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ bytes: expect.any(ArrayBuffer) }), expect.any(Array)); expect(reports.at(-1)?.mode).toBe("relay");

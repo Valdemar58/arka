@@ -427,7 +427,7 @@ export function RpgProfileSkeleton({ user, actions, avatar, extra }: {
   user?: User; actions?: React.ReactNode; avatar?: React.ReactNode; extra?: React.ReactNode;
 }) {
   return (
-    <div className="space-y-5" aria-busy>
+    <div className="@container/rpg space-y-5" aria-busy>
       <div className="relative z-10 rounded-2xl ring-1 ring-gray-700">
         <div className="absolute inset-0 overflow-hidden rounded-2xl"><div className="absolute inset-0 bg-linear-to-t from-gray-950 via-gray-950/70 to-gray-950/10" /></div>
         {actions && <div className="absolute right-3 top-3 z-10 flex gap-2">{actions}</div>}
@@ -437,15 +437,15 @@ export function RpgProfileSkeleton({ user, actions, avatar, extra }: {
               ? <div className="absolute inset-[7%]">{avatar ?? <Avatar user={user} className="h-full w-full text-4xl" />}</div>
               : <Skel className="h-full w-full rounded-full" />}
           </div>
-          <div className="min-w-0 flex-1 space-y-2 pb-1">
-            {user ? <h2 className="text-3xl font-bold drop-shadow">{user.name}</h2> : <Skel className="h-9 w-48" />}
+          <div className="min-w-0 basis-full space-y-2 pb-1 @min-[36rem]/rpg:grow @min-[36rem]/rpg:basis-72">
+            {user ? <h2 className="text-2xl font-bold drop-shadow @min-[36rem]/rpg:text-3xl">{user.name}</h2> : <Skel className="h-9 w-48" />}
             <Skel className="h-5 w-56" />
             <Skel className="h-1.5 w-full max-w-sm rounded-full" />
-            <div className="flex gap-1.5 pt-1">{[0, 1, 2].map((i) => <Skel key={i} className="h-6 w-20 rounded-full" />)}</div>
+            <div className="flex flex-wrap gap-1.5 pt-1">{[0, 1, 2].map((i) => <Skel key={i} className="h-6 w-20 rounded-full" />)}</div>
           </div>
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
+      <div className="grid grid-cols-2 gap-3 @min-[34rem]/rpg:grid-cols-4 @min-[70rem]/rpg:grid-cols-8">
         {TOTAL_LABELS.map((l) => (
           <div key={l} className="rounded-2xl bg-gray-800/50 px-4 py-3 ring-1 ring-gray-700/80">
             <Skel className="my-1 h-6 w-14" />
@@ -454,12 +454,12 @@ export function RpgProfileSkeleton({ user, actions, avatar, extra }: {
         ))}
       </div>
       {extra}
-      <div className="grid gap-5 lg:grid-cols-[1fr_1.1fr]">
+      <div className="grid gap-5 @min-[50rem]/rpg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
         <Panel title="Атрибуты"><div className="space-y-3.5">{[0, 1, 2, 3, 4, 5].map((i) => <Skel key={i} className="h-8 w-full" />)}</div></Panel>
         <Panel title="Стихии — роза жанров"><Skel className="mx-auto aspect-square w-full max-w-80 rounded-full" /></Panel>
       </div>
       <Panel title="Награды"><div className="flex flex-wrap gap-3">{Array.from({ length: 8 }, (_, i) => <Skel key={i} className="h-20 w-20 rounded-xl" />)}</div></Panel>
-      <Panel title="Зал славы"><SkelPosters count={10} className="grid grid-cols-3 gap-3 sm:grid-cols-5 lg:grid-cols-10" /></Panel>
+      <Panel title="Зал славы"><SkelPosters count={10} className="grid grid-cols-3 gap-3 @min-[36rem]/rpg:grid-cols-5 @min-[72rem]/rpg:grid-cols-10" /></Panel>
     </div>
   );
 }
@@ -482,7 +482,7 @@ function VariantD({ user, d, self, actions, avatar, extra }: {
     : s.activity.map((a) => ({ label: MONTHS[Number(a.month.slice(5)) - 1], value: a.count, title: `${MONTHS[Number(a.month.slice(5)) - 1]} ${a.month.slice(0, 4)}: отметок ${a.count}` }));
 
   return (
-    <div className="space-y-5">
+    <div className="@container/rpg space-y-5">
       {/* Шапка: баннер, уровень, витрина */}
       <div className="relative z-10 rounded-2xl ring-1 ring-gray-700">
         <div className="absolute inset-0 overflow-hidden rounded-2xl">
@@ -500,8 +500,8 @@ function VariantD({ user, d, self, actions, avatar, extra }: {
         </div>
         <div className="relative flex flex-wrap items-end gap-6 p-6 pt-28">
           <LevelRing user={user} s={s} size={124} avatar={avatar} />
-          <div className="min-w-0 basis-full pb-1 sm:basis-0 sm:flex-1">
-            <h2 className="text-3xl font-bold drop-shadow">{user.name}</h2>
+          <div className="min-w-0 basis-full pb-1 @min-[36rem]/rpg:grow @min-[36rem]/rpg:basis-72">
+            <h2 className="text-2xl font-bold drop-shadow @min-[36rem]/rpg:text-3xl">{user.name}</h2>
             <p className="text-base text-warning-200">Уровень {s.level.level} · {s.level.rank}</p>
             <div className="group relative mt-2 max-w-sm">
               <div className="h-1.5 overflow-hidden rounded-full bg-gray-800/80"><div className="h-full rounded-full bg-linear-to-r from-warning-600 to-warning-300" style={{ width: `${s.level.progress * 100}%` }} /></div>
@@ -519,15 +519,15 @@ function VariantD({ user, d, self, actions, avatar, extra }: {
               {s.genres.slice(0, 4).map((x) => <span key={x.genre} className="tone-accent soft rounded-full px-2.5 py-1">{g(x.genre)}</span>)}
             </div>
           </div>
-          <div className="flex flex-wrap gap-2 pb-1">
+          <div className="flex min-w-0 max-w-full flex-wrap gap-2 pb-1 @min-[60rem]/rpg:max-w-[45%]">
             {d.showcase.ids.map((id) => <BadgeTile key={id} a={d.achievements.find((x) => x.id === id)!} hours={s.totals.hours} />)}
           </div>
         </div>
-        {d.banner && <p className="absolute bottom-2 right-3 text-[10px] text-gray-500">баннер: {d.banner.title}</p>}
+        {d.banner && <p className="absolute bottom-2 right-3 max-w-[90%] truncate text-[10px] text-gray-500">баннер: {d.banner.title}</p>}
       </div>
 
       {/* Общие цифры */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
+      <div className="grid grid-cols-2 gap-3 @min-[34rem]/rpg:grid-cols-4 @min-[70rem]/rpg:grid-cols-8">
         {([
           ["Часов", s.totals.hours.toLocaleString("ru-RU"), `${Math.floor(s.totals.hours / 24)} дн. без сна`],
           ["Тайтлов", s.totals.titles, "в списках"],
@@ -548,7 +548,7 @@ function VariantD({ user, d, self, actions, avatar, extra }: {
       {extra}
 
       {/* Атрибуты и стихии */}
-      <div className="grid gap-5 lg:grid-cols-[1fr_1.1fr]">
+      <div className="grid gap-5 @min-[50rem]/rpg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
         <Panel title="Атрибуты" aside={<span className="text-xs text-gray-500">наведите — что это</span>}>
           <div className="space-y-3.5">{s.attributes.map((a) => <StatBar key={a.key} name={a.name} value={a.value} hint={a.hint} desc={a.desc} tone="warning" />)}</div>
         </Panel>
@@ -574,7 +574,7 @@ function VariantD({ user, d, self, actions, avatar, extra }: {
       {/* Зал славы (выбор пользователя) + все оценки */}
       <Panel title="Зал славы" aside={self ? <Button size="sm" variant="ghost" onClick={() => setPick("hall")}><PencilIcon className="h-4 w-4" />Выбрать</Button> : undefined}>
         {d.hall.items.length ? (
-          <div className="grid grid-cols-3 gap-3 sm:grid-cols-5 lg:grid-cols-10">
+          <div className="grid grid-cols-3 gap-3 @min-[36rem]/rpg:grid-cols-5 @min-[72rem]/rpg:grid-cols-10">
             {d.hall.items.map((h) => (
               <HoverLink key={h.id} id={h.id} title={h.title} className="group relative block aspect-[2/3] overflow-hidden rounded-lg ring-1 ring-gray-700" style={{ backgroundColor: h.color ?? undefined }}>
                 {h.cover && <Img src={h.cover} size="card" className="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-105" />}
@@ -601,7 +601,7 @@ function VariantD({ user, d, self, actions, avatar, extra }: {
 
       {/* Достижения — рекорды зрителя */}
       <Panel title="Достижения">
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-3 @min-[40rem]/rpg:grid-cols-2 @min-[66rem]/rpg:grid-cols-3">
           {s.records.map((r) => (
             <HoverLink key={r.kind} id={r.id} className="block rounded-xl bg-gray-900/40 p-3 ring-1 ring-gray-700/70 transition hover:ring-accent-500/50">
               <p className="text-[11px] uppercase tracking-wider text-gray-500">{r.label}</p>
@@ -612,7 +612,7 @@ function VariantD({ user, d, self, actions, avatar, extra }: {
         </div>
       </Panel>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid gap-5 @min-[50rem]/rpg:grid-cols-2">
         <Panel title="Оценки"><ScoreHist s={s} /></Panel>
         <Panel title="Эпохи — годы выхода просмотренного"><Eras s={s} /></Panel>
       </div>
@@ -629,12 +629,13 @@ function VariantD({ user, d, self, actions, avatar, extra }: {
 }
 
 export function ProfilePrototypes({ userId }: { userId?: number }) {
-  const { data: me } = useMe();
+  const { data: me, error: accountError } = useMe();
   const id = userId ?? me?.id ?? 0;
-  const { data: profile } = useProfile(id);
+  const { data: profile, error: profileError } = useProfile(id);
   const { data, isLoading, error } = useQuery({ queryKey: ["profile-stats", id], queryFn: () => api<Data>(`/api/users/${id}/stats`), enabled: id > 0 });
   const [v, setV] = useState<"A" | "B" | "C" | "D">("D");
-  if (isLoading || !data || !profile) return error ? <p className="text-negative-300">{String(error)}</p> : <div className="max-w-7xl"><RpgProfileSkeleton user={profile?.user} /></div>;
+  const loadError = (!userId && !me ? accountError : null) ?? profileError ?? error;
+  if (isLoading || !data || !profile) return loadError ? <p role="status" className="text-negative-300">{loadError.message}</p> : <div className="max-w-7xl"><RpgProfileSkeleton user={profile?.user} /></div>;
   return (
     <div className="max-w-7xl space-y-6">
       <div className="flex flex-wrap items-center gap-4">

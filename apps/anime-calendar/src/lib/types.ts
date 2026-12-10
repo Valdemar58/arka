@@ -442,25 +442,52 @@ export type SharedListSummary = {
   covers: string[];
 };
 
+export type GroupDirectorySession = {
+  id: number;
+  startsAt: number;
+  plan: import("./session-plan").SessionDraft;
+  attendeeIds: number[];
+  live: { anilistId: number; episode: number; elapsed: number; onBreak: boolean } | null;
+};
+
+export type GroupDirectory = {
+  rooms: {
+    id: number;
+    name: string;
+    avatarRevision: string | null;
+    members: SharedMember[];
+    covers: string[];
+    session: GroupDirectorySession | null;
+  }[];
+  invitations: { id: number; name: string; inviter: { id: number; name: string } | null }[];
+  media: Pick<MediaLite, "id" | "title" | "coverImage" | "bannerImage" | "popularity" | "format">[];
+};
+
 /** Тайтл общего списка: живые статусы участников из их личных списков. */
 export type SharedItem = {
   media: MediaLite;
   addedBy: number | null;
   addedAt: number;
   members: { userId: number; status: ListStatus | null; episodes: number; score: number; updatedAt: number | null; hidden: boolean }[];
-  state: "proposed" | "planned" | "watching" | "done";
+  state: "proposed" | "planned" | "watching" | "done" | "dropped";
   planningState?: "proposed" | "accepted";
+  watchedEpisodes?: number[];
 };
 
 export type SharedListDetail = {
+  avatarRevision?: string | null;
   id: number;
   name: string;
   ownerId: number;
   role: "owner" | "member" | "invited";
   members: SharedMember[];
   items: SharedItem[];
+  itemCounts?: Partial<Record<SharedItem["state"], number>>;
+  planMedia?: MediaLite[];
   capabilities?: Record<import("./group-policy").GroupCapability, boolean>;
 };
+
+export type ListPage<T> = { items: T[]; next: number | null };
 
 /** Кандидат в окне «Посмотрели вместе». */
 export type CoWatcher = {
@@ -540,6 +567,7 @@ export type PlotViewMode = "progress" | "ep" | "all";
 /** Карта мест на курсор зрителя: подложка с вики, закрытые подписи, места, события и пути. Координаты — доли 0…1 вырезанной карты. */
 export type PlotMap = {
   cursor: PlotCursor;
+  analysisDisabled?: boolean;
   map: { url: string; width: number; height: number; crop: { x: number; y: number; w: number; h: number } } | null;
   /** Подписи будущих мест — закрыть пятном цвета фона вокруг подписи */
   masks: { x: number; y: number; w: number; h: number; color: string | null }[];
@@ -675,6 +703,7 @@ export type FranchiseView = {
 
 export type TitleCast = {
   cursor: PlotCursor;
+  analysisDisabled?: boolean;
   /** Граф построен (иначе — состав из AniList без сюжета) */
   built: boolean;
   upTo: number;
@@ -721,7 +750,7 @@ export type EventDetails = EventBrief & {
 
 /** Место в списке мест тайтла (на курсор зрителя) */
 export type PlaceBrief = { id: number; name: string; kind: string; inside: string | null; firstEp: number; description: string | null; events: number };
-export type TitlePlaces = { cursor: PlotCursor; places: PlaceBrief[]; hidden: number; map: boolean };
+export type TitlePlaces = { cursor: PlotCursor; places: PlaceBrief[]; hidden: number; map: boolean; analysisDisabled?: boolean };
 /** Страница места: названия по сериям, вложенность, что внутри и рядом, события, кто бывал */
 export type PlaceDetails = {
   cursor: PlotCursor;
@@ -739,12 +768,13 @@ export type PlaceDetails = {
 /** Карта персонажей на курсор: узлы — персонажи состава, рёбра — отношения, которые зритель уже видел */
 export type RelationMap = {
   cursor: PlotCursor;
+  analysisDisabled?: boolean;
   groupWord: string | null;
   nodes: { id: number; name: string; href: string; image: string | null; role: CharacterRole; groups: { id: number; name: string }[]; description: string | null }[];
   edges: { a: number; b: number; kind: string; label: string | null; fromEp: number | null; endedEp: number | null }[];
 };
 
-export type TitleEvents = { cursor: PlotCursor; arcs: { name: string | null; events: EventBrief[] }[]; hidden: number };
+export type TitleEvents = { cursor: PlotCursor; arcs: { name: string | null; events: EventBrief[] }[]; hidden: number; analysisDisabled?: boolean };
 
 /** Карточка персонажа для имени в тексте — сам этот персонаж (не тот, с кем его потом склеили), картинки по сериям */
 export type NameCard = {

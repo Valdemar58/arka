@@ -1,5 +1,5 @@
 "use client";
-import { AdjustmentsHorizontalIcon, ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
+import { AdjustmentsHorizontalIcon, ArrowLeftIcon, ArrowPathIcon, ArrowsPointingOutIcon, ChevronLeftIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -7,9 +7,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { aiCref } from "@/lib/book-translate";
 import { chapterName, pickTranslation, translationLabel, translationsOf, type ChapterContentView, type ChapterSummary, type Edition } from "@/lib/books";
 import { api, useBook, useBookChapter, useBookProgress } from "@/lib/client";
+import { MANGA_DEFAULTS } from "@/lib/manga-reader";
+import { allowsPrefetch } from "@/lib/prefetch-network";
 import { Button, cx, ErrorBox, Skel, Spinner } from "../ui";
 import { providerName, readHref } from "./BookView";
-import { MangaReader, MangaSettingsPanel, useMangaSettings } from "./MangaReader";
+import { MangaLoading, MangaReader, MangaSettingsPanel, useMangaSettings } from "./MangaReader";
 import type { MangaAiPage } from "@/lib/manga-ocr";
 
 // Ридер главы. Ранобэ — текст абзацами (шрифт, размер, ширина, интервал, тема — у браузера), позиция — по абзацу,
@@ -49,7 +51,7 @@ export function Reader({ id }: { id: number }) {
   const provider = params.get("p");
   const cref = params.get("r");
   const { data: page } = useBook(id);
-  const { data: progress } = useBookProgress(id);
+  const { data: progress, isPending: progressPending } = useBookProgress(id);
   const { data: content, error, isLoading } = useBookChapter(id, provider, cref);
   const [settings, set] = useSettings();
   const [manga, setManga, mangaScope] = useMangaSettings(id, page?.book.kind);
@@ -58,6 +60,9 @@ export function Reader({ id }: { id: number }) {
   const readerRoot = useRef<HTMLDivElement>(null);
   const theme = THEMES[settings.theme];
   const pages = content?.kind === "pages" ? content.pages : null;
+  const kind = page?.book.kind ?? params.get("kind") ?? "manga";
+  const showPages = content ? content.kind === "pages" : kind !== "novel";
+  const waiting = isLoading || Boolean(content && progressPending);
   // Перевод страниц ИИ (TASKS 5.8): слой поверх картинок, пока идёт — опрос раз в 3 с
   const mangaAi = useQuery({
     queryKey: ["manga-ai", id, provider, cref], enabled: Boolean(pages && provider && cref),
@@ -75,28 +80,43 @@ export function Reader({ id }: { id: number }) {
   const go = useCallback((i: number) => {
     const c = ed?.chapters[i];
     const t = c && pickTranslation(c, pref);
-    if (c && t) router.push(readHref(id, edition, c, t));
-  }, [ed, pref, router, id, edition]);
+    if (c && t) router.push(readHref(id, edition, c, t, kind));
+  }, [ed, pref, router, id, edition, kind]);
   const prev = idx > 0 ? () => go(idx - 1) : null;
   const next = ed && idx >= 0 && idx < ed.chapters.length - 1 ? () => go(idx + 1) : null;
-
-  // Следующая глава — заранее
-  useEffect(() => {
-    const c = ed && idx >= 0 ? ed.chapters[idx + 1] : null;
-    const t = c && pickTranslation(c, pref);
-    if (t) void qc.prefetchQuery({ queryKey: ["book-chapter", id, t.provider, t.cref], staleTime: Infinity,
-      queryFn: () => api(`/api/books/${id}/chapter?provider=${encodeURIComponent(t.provider)}&cref=${encodeURIComponent(t.cref)}`) });
-  }, [ed, idx, pref, qc, id]);
 
   // Позиция: первый видимый абзац; раз в 5 с и при уходе. Конец главы виден — дочитано
   const pos = useRef(0);
   const done = useRef(false);
   const positionOwner = useRef<string | null>(null);
   const positionKey = `${id}:${edition}:${key}:${provider}:${cref}`;
+  const [nearEnd, setNearEnd] = useState<string | null>(null);
+  const nextChapter = ed && idx >= 0 ? ed.chapters[idx + 1] : undefined;
+  const nextTranslation = nextChapter && pickTranslation(nextChapter, pref);
+  const nextProvider = nextTranslation?.provider;
+  const nextRef = nextTranslation?.cref;
+  useEffect(() => {
+    if (nearEnd !== positionKey || !nextProvider || !nextRef || !allowsPrefetch()) return;
+    const queryKey = ["book-chapter", id, nextProvider, nextRef];
+    if (qc.getQueryData(queryKey) || qc.getQueryState(queryKey)?.fetchStatus === "fetching") return;
+    const controller = new AbortController();
+    void fetch(`/api/books/${id}/chapter?provider=${encodeURIComponent(nextProvider)}&cref=${encodeURIComponent(nextRef)}&prefetch=1`, { signal: controller.signal })
+      .then(async (response) => {
+        if (response.status !== 200) return;
+        const data = await response.json() as ChapterContentView;
+        if (!controller.signal.aborted && !qc.getQueryData(queryKey) && qc.getQueryState(queryKey)?.fetchStatus !== "fetching") {
+          qc.setQueryData(queryKey, data);
+        }
+      }).catch(() => undefined);
+    return () => controller.abort();
+  }, [nearEnd, positionKey, nextProvider, nextRef, qc, id]);
+
   const reportPosition = (i: number) => {
     if (positionOwner.current !== positionKey) done.current = false;
     positionOwner.current = positionKey;
     pos.current = i;
+    const units = pages?.length ?? (content?.kind === "text" ? content.blocks.length : 0);
+    if (units > 1 && (i + 1) / units >= 0.75) setNearEnd(positionKey);
   };
   const saved = progress?.positions.find((p) => p.edition === edition && p.chapter === key && p.provider === provider && p.cref === cref);
   const save = useCallback((final = false) => {
@@ -131,61 +151,76 @@ export function Reader({ id }: { id: number }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [prev, next, pages]);
 
-  const finish = () => { if (!done.current) { done.current = true; save(); void qc.invalidateQueries({ queryKey: ["book-progress", id] }); } };
+  const finish = () => {
+    setNearEnd(positionKey);
+    if (!done.current) { done.current = true; save(); void qc.invalidateQueries({ queryKey: ["book-progress", id] }); }
+  };
   const title = chapter ? `${chapterName(chapter, edition)}${chapter.title ? ` · ${chapter.title}` : ""}` : "Глава";
   const bookName = page ? page.book.title.ru || page.book.title.romaji || "" : "";
 
   return (
-    <div ref={readerRoot} className="-mx-4 -mt-4 md:-mt-6 min-h-screen overflow-y-auto lg:-mx-8" style={{ background: theme.bg, color: theme.fg }}>
+    <div ref={readerRoot} className="page-canvas -mt-4 md:-mt-6 min-h-screen overflow-x-clip [--reader-top:calc(6.5rem+env(safe-area-inset-top))] md:[--reader-top:4rem] [&:fullscreen]:overflow-y-auto [&:fullscreen]:[--reader-top:0px]" style={{ background: theme.bg, color: theme.fg }}>
       {/* Шапка ридера */}
-      <div className={cx("sticky top-[calc(6.5rem+env(safe-area-inset-top))] z-10 flex flex-wrap items-center md:top-16 gap-2 border-b px-3 py-2 backdrop-blur", !tools && "hidden")} style={{ background: `${theme.bg}e6`, borderColor: `${theme.dim}40` }}>
-        <Link href={`/manga/${id}`} className="flex min-w-0 items-center gap-1.5 text-sm" style={{ color: theme.dim }} title="К книге">
+      <div className={cx("sticky top-[var(--reader-top)] z-10 flex h-12 items-center gap-1.5 border-b px-3 backdrop-blur", !tools && "hidden")} style={{ background: `${theme.bg}e6`, borderColor: `${theme.dim}40` }}>
+        <Link href={`/manga/${id}`} className="flex min-w-0 max-w-[25%] items-center gap-1.5 text-sm" style={{ color: theme.dim }} aria-label="К книге" title={bookName || "К книге"}>
           <ArrowLeftIcon className="h-4 w-4 shrink-0" /><span className="hidden truncate sm:inline">{bookName}</span>
         </Link>
         <span className="min-w-0 flex-1 truncate text-center text-sm font-medium">{title}</span>
         {translations.length > 1 && (
           <select value={`${provider}|${cref}`} onChange={(e) => {
             const [p, r] = e.target.value.split("|");
-            if (chapter) router.replace(readHref(id, edition, chapter, { provider: p, cref: r }));
-          }} className="max-w-full sm:max-w-[14rem] rounded-md border bg-transparent px-2 py-1 text-xs" style={{ borderColor: `${theme.dim}60` }} title="Перевод главы">
+            if (chapter) router.replace(readHref(id, edition, chapter, { provider: p, cref: r }, kind));
+          }} className="min-w-0 max-w-[35%] truncate rounded-md border bg-transparent px-2 py-1 text-xs sm:max-w-[14rem]" style={{ borderColor: `${theme.dim}60` }} aria-label="Перевод главы">
             {translations.map((t) => <option key={`${t.provider}|${t.cref}`} value={`${t.provider}|${t.cref}`} style={{ color: "#111" }}>{translationLabel(t, providerName)}</option>)}
           </select>
         )}
-        <button onClick={() => setPanel(!panel)} className="rounded p-1.5" style={{ color: theme.dim }} title={pages ? "Вид страниц" : "Вид текста"}><AdjustmentsHorizontalIcon className="h-5 w-5" /></button>
-        <button className="rounded p-1.5 text-xs" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); else void readerRoot.current?.requestFullscreen(); }} title="Полный экран">⛶</button>
-        {pages && <button className="rounded p-1.5 text-xs" onClick={async () => {
+        <button onClick={() => setPanel(!panel)} aria-expanded={panel} className="shrink-0 rounded p-1.5" style={{ color: theme.dim }} title={showPages ? "Вид страниц" : "Вид текста"}><AdjustmentsHorizontalIcon className="h-5 w-5" /></button>
+        <button className="shrink-0 rounded p-1.5" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); else void readerRoot.current?.requestFullscreen(); }} title="Полный экран"><ArrowsPointingOutIcon className="h-5 w-5" /></button>
+        {showPages && <button disabled={!pages} className="shrink-0 rounded p-1.5 disabled:opacity-40" onClick={async () => {
           const refreshed = await api<ChapterContentView>(`/api/books/${id}/chapter?provider=${encodeURIComponent(provider!)}&cref=${encodeURIComponent(cref!)}&refresh=1`);
           qc.setQueryData(["book-chapter", id, provider, cref], refreshed);
-        }} title="Обновить истёкшие ссылки на страницы">Обновить страницы</button>}
+        }} title="Обновить страницы"><ArrowPathIcon className="h-5 w-5" /></button>}
+        {panel && showPages && <MangaSettingsPanel s={manga} set={setManga} scope={mangaScope} />}
       </div>
       {!tools && <button onClick={() => setTools(true)} className="fixed right-4 top-28 md:top-20 z-20 rounded-lg bg-gray-900/90 px-3 py-2 text-xs text-white">Панели</button>}
-      {panel && (pages ? <MangaSettingsPanel s={manga} set={setManga} scope={mangaScope} /> : <SettingsPanel s={settings} set={set} />)}
+      {panel && !showPages && <SettingsPanel s={settings} set={set} />}
 
-      {pages && provider && cref && (current?.lang !== "ru" || mangaAi.data?.pages) && (
+      {showPages && provider && cref && ((current && current.lang !== "ru") || mangaAi.data?.pages) && (
         <MangaAiBar bookId={id} provider={provider} cref={cref} data={mangaAi.data} on={aiOn} setOn={setAiOn} dim={theme.dim}
           refresh={() => void qc.invalidateQueries({ queryKey: ["manga-ai", id, provider, cref] })} />
       )}
-      {pages && progress && <MangaReader key={`${provider}:${cref}`} pages={pages} ai={aiOn ? mangaAi.data?.pages : null} s={manga} restore={saved && !saved.done ? saved.pos : 0} prev={prev} next={next} dim={theme.dim} onToggleControls={() => { setTools((v) => !v); setPanel(false); }}
+      {showPages && waiting && <MangaLoading s={manga} />}
+      {showPages && error && <div className="mx-auto max-w-3xl p-4"><ErrorBox error={error} /></div>}
+      {pages && !waiting && <MangaReader key={`${provider}:${cref}`} pages={pages} ai={aiOn ? mangaAi.data?.pages : null} s={manga} restore={saved && !saved.done ? saved.pos : 0} prev={prev} next={next} dim={theme.dim} onToggleControls={() => { setTools((v) => !v); setPanel(false); }}
         onPos={reportPosition} onEnd={finish} />}
-      {pages && <ChapterNav prev={prev} next={next} id={id} />}
+      {showPages && !waiting && <ChapterNav prev={prev} next={next} id={id} />}
 
-      {!pages && <article className="mx-auto px-4 pb-10 pt-6" style={{ maxWidth: `${settings.width}rem`, fontSize: settings.size, lineHeight: settings.leading,
-        fontFamily: settings.serif ? "Georgia, 'PT Serif', 'Times New Roman', serif" : "inherit" }}>
+      {!showPages && <article className="mx-auto px-4 pb-10 pt-6" style={{ maxWidth: `${settings.width}rem`, fontSize: settings.size, lineHeight: settings.leading,
+        fontFamily: settings.serif ? "var(--font-reader-serif)" : "inherit" }}>
         <h1 className="mb-6 text-center font-bold" style={{ fontSize: "1.25em" }}>{title}</h1>
         {chapter && (!chapter.langs.ru || provider === "ai") && (chapter.langs.orig || chapter.langs.en) && page?.book.kind === "novel" && (
           <AiBar bookId={id} edition={edition} chapter={chapter} current={provider} ahead={progress?.pref.aiAhead ?? 0} dim={theme.dim}
-            onReady={() => { void qc.invalidateQueries({ queryKey: ["book", id] }).then(() => router.replace(readHref(id, edition, chapter, { provider: "ai", cref: aiCref(edition, chapter.key) }))); }} />
+            onReady={() => { void qc.invalidateQueries({ queryKey: ["book", id] }).then(() => router.replace(readHref(id, edition, chapter, { provider: "ai", cref: aiCref(edition, chapter.key) }, kind))); }} />
         )}
-        {isLoading && <div className="space-y-3"><Skel className="h-4 w-full" /><Skel className="h-4 w-11/12" /><Skel className="h-4 w-10/12" /></div>}
+        {waiting && <ProseLoading />}
         {error ? <ErrorBox error={error} /> : null}
-        {content && <Body content={content} restore={saved && !saved.done ? saved.pos : 0} onPos={reportPosition}
+        {content && !waiting && <Body key={positionKey} content={content} restore={saved && !saved.done ? saved.pos : 0} onPos={reportPosition}
           onEnd={finish} dim={theme.dim} />}
-        <ChapterNav prev={prev} next={next} id={id} />
+        {!waiting && <ChapterNav prev={prev} next={next} id={id} />}
       </article>}
     </div>
   );
 }
 
+function ProseLoading() {
+  return <div aria-busy="true">
+    {[0, 1, 2].map((paragraph) => <div key={paragraph} className="mb-[0.9em]">
+      {["ml-[1.5em] w-[calc(100%-1.5em)]", "w-full", "w-3/4"].map((width) => (
+        <div key={width} className="flex h-[1lh] items-center"><Skel className={cx("h-[0.65em]", width)} /></div>
+      ))}
+    </div>)}
+  </div>;
+}
 /**
  * Перевод ИИ (TASKS 5.7): у главы без русского — «Перевести ИИ» (и вперёд на N глав, запоминается у книги);
  * пока переводится — состояние раз в 3 с, готово — открыть перевод. Читаешь перевод ИИ — пометка об этом.
@@ -305,7 +340,7 @@ function Body({ content, restore, onPos, onEnd, dim }: { content: ChapterContent
   return (
     <div ref={root}>
       {content.kind === "text" ? content.blocks.map((b, i) =>
-        b.t === "p" ? <p key={i} data-i={i} className="mb-[0.9em] indent-[1.5em]">{b.text}</p>
+        b.t === "p" ? <p key={i} data-i={i} className="scroll-mt-[calc(var(--reader-top)+3rem)] mb-[0.9em] indent-[1.5em]">{b.text}</p>
           : b.t === "img" ? <img key={i} data-i={i} src={b.url} alt="" loading="lazy" className="mx-auto my-6 max-h-[80vh] rounded" />
           : <hr key={i} data-i={i} className="my-8 opacity-30" />,
       ) : null}
@@ -319,7 +354,7 @@ function SettingsPanel({ s, set }: { s: Settings; set: (x: Partial<Settings>) =>
   const row = "flex flex-wrap items-center justify-between gap-3";
   const btn = (on: boolean) => cx("rounded-md px-2.5 py-1 text-sm ring-1", on ? "tone-accent solid ring-transparent" : "ring-gray-500/40");
   return (
-    <div className="sticky top-[7.25rem] z-10 mx-auto mt-2 w-[min(24rem,calc(100%-2rem))] space-y-3 rounded-xl bg-gray-900/95 p-4 text-sm text-gray-100 shadow-2xl ring-1 ring-gray-700">
+    <div className="sticky top-[calc(var(--reader-top)+3.25rem)] z-20 max-h-[calc(100dvh-var(--reader-top)-9rem)] overflow-y-auto mx-auto mt-2 w-[min(24rem,calc(100%-2rem))] space-y-3 rounded-xl bg-gray-900/95 p-4 text-sm text-gray-100 shadow-2xl ring-1 ring-gray-700">
       <div className={row}><span>Размер</span><span className="flex items-center gap-2">
         <button className={btn(false)} onClick={() => set({ size: Math.max(14, s.size - 1) })}>A−</button>
         <span className="w-8 text-center tabular-nums">{s.size}</span>
@@ -329,7 +364,7 @@ function SettingsPanel({ s, set }: { s: Settings; set: (x: Partial<Settings>) =>
       <div className={row}><span>Интервал</span><span className="flex gap-1">{[1.5, 1.75, 2].map((v) =>
         <button key={v} className={btn(s.leading === v)} onClick={() => set({ leading: v })}>{String(v).replace(".", ",")}</button>)}</span></div>
       <div className={row}><span>Шрифт</span><span className="flex gap-1">
-        <button className={btn(s.serif)} onClick={() => set({ serif: true })} style={{ fontFamily: "Georgia, serif" }}>С засечками</button>
+        <button className={btn(s.serif)} onClick={() => set({ serif: true })} style={{ fontFamily: "var(--font-reader-serif)" }}>С засечками</button>
         <button className={btn(!s.serif)} onClick={() => set({ serif: false })}>Без засечек</button></span></div>
       <div className={row}><span>Тема</span><span className="flex gap-1">{(["dark", "sepia", "light"] as Theme[]).map((t) =>
         <button key={t} className={btn(s.theme === t)} onClick={() => set({ theme: t })}>{t === "dark" ? "Тёмная" : t === "sepia" ? "Сепия" : "Светлая"}</button>)}</span></div>
@@ -337,4 +372,9 @@ function SettingsPanel({ s, set }: { s: Settings; set: (x: Partial<Settings>) =>
   );
 }
 
-export const ReaderLoading = () => <div className="grid place-items-center py-20"><Spinner className="h-8 w-8" /></div>;
+export const ReaderLoading = ({ prose = false }: { prose?: boolean }) => (
+  <div className="page-canvas -mt-4 md:-mt-6">
+    <div className="flex h-12 items-center justify-between border-b border-gray-800 px-3"><Skel className="h-4 w-4" /><Skel className="h-4 w-24" /><Skel className="h-4 w-14" /></div>
+    {prose ? <div className="mx-auto max-w-[44rem] px-4 pt-6 text-[19px]/[1.75]"><Skel className="mx-auto mb-6 h-[1.25lh] w-28" /><ProseLoading /></div> : <MangaLoading s={MANGA_DEFAULTS} />}
+  </div>
+);

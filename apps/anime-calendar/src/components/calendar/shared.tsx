@@ -55,8 +55,8 @@ export function CellRow({ item, onClick }: { item: DayItem; onClick: () => void 
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={imgSrc(item.media.coverImage.large ?? "", "card")} alt="" loading="lazy"
-        className="h-full w-4 shrink-0 object-cover" style={{ backgroundColor: item.media.coverImage.color ?? undefined }} />
-      <span className={cx("shrink-0 tabular-nums", finale ? "text-white/80" : "text-gray-500")}>{formatTime(item.airing.airingAt)}</span>
+        className="hidden h-full w-4 shrink-0 object-cover @min-[70rem]/month:block" style={{ backgroundColor: item.media.coverImage.color ?? undefined }} />
+      <span className={cx("shrink-0 pl-1 tabular-nums @min-[70rem]/month:pl-0", finale ? "text-white/80" : "text-gray-500")}>{formatTime(item.airing.airingAt)}</span>
       {finale && <FlagIcon className="h-3 w-3 shrink-0" />}
       <span className="truncate font-medium">{displayTitle(item.media.title)}</span>
       <span className="ml-auto pl-1"><ListDot mediaId={item.media.id} /></span>

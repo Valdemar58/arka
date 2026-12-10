@@ -91,6 +91,22 @@ class InstallerTests(unittest.TestCase):
                 installer.install(self.args(folder))
             self.assertEqual(existing.read_text(), "keep")
 
+    def test_desktop_relay_requires_opt_in_and_survives_render(self):
+        with tempfile.TemporaryDirectory() as folder:
+            instance = installer.Installation(folder)
+            state = {"image": PIN, "origin": "https://test.example.org", "httpPort": 5056,
+                     "project": "home-theater", "modules": []}
+            target = Path(folder) / "application.env"
+            installer.write_env(Path(folder) / "server.env", {"POSTGRES_PASSWORD": "fixture"})
+            installer.write_env(target, {"SESSION_SECRET": "fixture"})
+            instance.render(state)
+            application = installer.read_env(target)
+            self.assertEqual(application["DESKTOP_RELAY_ENABLED"], "0")
+            application["DESKTOP_RELAY_ENABLED"] = "1"
+            installer.write_env(target, application)
+            instance.render(state)
+            self.assertEqual(installer.read_env(target)["DESKTOP_RELAY_ENABLED"], "1")
+
     def test_degradation_clears_only_managed_endpoints(self):
         with tempfile.TemporaryDirectory() as folder:
             instance = installer.Installation(folder)
@@ -141,6 +157,7 @@ class InstallerTests(unittest.TestCase):
                 self.assertEqual((Path(folder) / name).stat().st_mode & 0o777, 0o600)
             self.assertEqual((Path(folder) / "profiles.toml").stat().st_mode & 0o777, 0o644)
             self.assertGreaterEqual(len(installer.read_env(Path(folder) / "application.env")["SESSION_SECRET"]), 32)
+            self.assertEqual(installer.read_env(Path(folder) / "application.env")["DESKTOP_RELAY_ENABLED"], "0")
 
 
 if __name__ == "__main__":

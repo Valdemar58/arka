@@ -49,6 +49,12 @@ function partNames(items: Item[], name: string): Map<number, string> {
 const reading = (s?: string) => s === "watching" || s === "rewatching";
 // Цвет полосы прогресса и подписи формы — по тону режима
 const BAR: Record<Form, string> = { anime: "bg-special-400", manga: "bg-warning-400", novel: "bg-positive-400" };
+const franchiseLayout = "page-wide @container/franchise space-y-8";
+const heroFrame = "relative page-canvas overflow-hidden page-gutters pb-6 pt-4 sm:mx-0 sm:rounded-2xl sm:px-6 sm:ring-1 sm:ring-gray-800";
+const heroLayout = "mt-4 flex flex-col gap-6 @min-[43rem]/franchise:flex-row @min-[43rem]/franchise:items-start";
+const heroCover = "aspect-2/3 w-28 rounded-xl @min-[36rem]/franchise:w-36 @min-[60rem]/franchise:w-40";
+const railLayout = "-mx-1 flex min-w-0 gap-3 px-1 pb-2";
+const railCard = "flex w-60 shrink-0 gap-3 rounded-xl bg-gray-800/50 p-2.5";
 
 export function FranchiseView({ id }: { id: number }) {
   const router = useRouter();
@@ -84,7 +90,7 @@ function Loaded({ data, form, setForm, branches, setBranches }: {
   const rootHref = data.castTitle !== null ? `/anime/${data.root}` : `/manga/${data.root}`;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-8">
+    <div className={franchiseLayout}>
       <Hero data={data} name={name} parts={parts} forms={forms} sourceForm={sourceForm} rootHref={rootHref} />
 
       <div className="flex flex-wrap items-center gap-2">
@@ -121,7 +127,7 @@ function Loaded({ data, form, setForm, branches, setBranches }: {
       {branches && branchList.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-xl font-bold">Ответвления <span className="text-base font-normal text-gray-500">спин-оффы, другие версии, пересказы</span></h2>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-3 @min-[40rem]/franchise:grid-cols-2 @min-[62rem]/franchise:grid-cols-3">
             {branchList.map((g) => <Branch key={g.ids[0]} kind={g.kind} ids={g.ids} anime={anime} books={books} />)}
           </div>
         </section>
@@ -130,7 +136,7 @@ function Loaded({ data, form, setForm, branches, setBranches }: {
       {branches && data.crossovers.length > 0 && show("anime") && (
         <section className="space-y-3">
           <h2 className="text-xl font-bold">Кроссоверы</h2>
-          <div className="grid gap-3 lg:grid-cols-2">{data.crossovers.map((c) => <Crossover key={c.media.id} c={c} />)}</div>
+          <div className="grid gap-3 @min-[52rem]/franchise:grid-cols-2">{data.crossovers.map((c) => <Crossover key={c.media.id} c={c} />)}</div>
         </section>
       )}
 
@@ -162,22 +168,22 @@ function Hero({ data, name, parts, forms, sourceForm, rootHref }: {
     data.crossovers.length ? plural(data.crossovers.length, "кроссовер", "кроссовера", "кроссоверов") : null,
   ].filter(Boolean);
   return (
-    <header className="relative -mx-4 overflow-hidden px-4 pb-6 pt-4 sm:mx-0 sm:rounded-2xl sm:px-6 sm:ring-1 sm:ring-gray-800">
+    <header className={heroFrame}>
       {data.banner && <Img src={data.banner} size="full" upscale={false} className="absolute inset-0 -z-10 h-full w-full object-cover opacity-25 blur-sm" />}
       <div className="absolute inset-0 -z-10 bg-linear-to-b from-gray-900/40 via-gray-900/80 to-gray-900" />
       <Breadcrumbs items={[{ label: name, href: rootHref }, { label: "Франшиза" }]} />
-      <div className="mt-4 flex flex-col gap-6 md:flex-row md:items-start">
+      <div className={heroLayout}>
         {covers.length > 0 && (
           <div className="flex shrink-0 justify-center">
             {covers.map((c, i) => (
-              <Img key={c} src={c} size="card" className={cx("aspect-2/3 w-28 rounded-xl object-cover shadow-2xl ring-2 ring-gray-900 sm:w-36 lg:w-40", i > 0 && "-ml-14 sm:-ml-18")} />
+              <Img key={c} src={c} size="card" className={cx(heroCover, "object-cover shadow-2xl ring-2 ring-gray-900", i > 0 && "-ml-14 sm:-ml-18")} />
             ))}
           </div>
         )}
         <div className="min-w-0 flex-1 space-y-3">
           <div>
             <p className="text-sm text-accent-300">Франшиза{years.length ? ` · с ${Math.min(...years)} года` : ""}</p>
-            <h1 className="text-2xl font-bold leading-tight sm:text-4xl">{name}</h1>
+            <h1 className="text-2xl font-bold leading-tight @min-[50rem]/franchise:text-4xl">{name}</h1>
             {facts.length > 0 && <p className="mt-1 text-sm text-gray-400">{facts.join(" · ")}</p>}
           </div>
           {data.about && <About about={data.about} />}
@@ -261,7 +267,7 @@ function Where({ data, parts, forms }: { data: View; parts: Map<number, string>;
   const spots = forms.map((f) => whereOf(data, parts, f)).filter((s): s is Spot => Boolean(s));
   if (!spots.length) return null;
   return (
-    <div className={cx("mt-6 grid gap-3", spots.length > 1 && "sm:grid-cols-2", spots.length > 2 && "lg:grid-cols-3")}>
+    <div className={cx("mt-6 grid gap-3", spots.length > 1 && "@min-[40rem]/franchise:grid-cols-2", spots.length > 2 && "@min-[62rem]/franchise:grid-cols-3")}>
       {spots.map((s) => (
         <div key={s.form} className={cx("flex flex-col gap-2 rounded-xl bg-gray-900/70 p-3.5 ring-1 ring-gray-700 backdrop-blur", MODE_TONE[s.form])}>
           <span className="text-xs font-semibold uppercase tracking-wide tone-text">{FORM_LABELS[s.form]}</span>
@@ -287,12 +293,12 @@ function Lane({ form, note, action, children }: { form: Form; note: string | nul
         {note && <span className="text-sm text-gray-500">{note}</span>}
         {action && <span className="ml-auto">{action}</span>}
       </div>
-      <div className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-2">{children}</div>
+      <div className={cx(railLayout, "overflow-x-auto")}>{children}</div>
     </div>
   );
 }
 
-const card = "flex w-60 shrink-0 gap-3 rounded-xl bg-gray-800/50 p-2.5 ring-1 transition hover:bg-gray-800";
+const card = cx(railCard, "ring-1 transition hover:bg-gray-800");
 
 /** Сколько я посмотрел: «просмотрено», «7 из 12», «запланировано». */
 function entryNote(it: Item): string | null {
@@ -447,9 +453,35 @@ function Cast({ id, title }: { id: number; title?: Item["media"]["title"] }) {
 
 function FranchiseSkeleton() {
   return (
-    <div className="mx-auto max-w-6xl space-y-6" aria-busy>
-      <div className="flex gap-6"><Skel className="h-56 w-40 rounded-xl" /><div className="flex-1 space-y-3"><Skel className="h-4 w-48" /><Skel className="h-10 w-96 max-w-full" /><Skel className="h-20 w-full" /></div></div>
-      <div className="flex gap-3">{Array.from({ length: 4 }, (_, i) => <Skel key={i} className="h-28 w-60 shrink-0 rounded-xl" />)}</div>
+    <div className={franchiseLayout} aria-busy="true">
+      <span className="sr-only" role="status">Загружаем франшизу…</span>
+      <div className={heroFrame}>
+        <Skel className="h-5 w-44"/>
+        <div className={heroLayout}>
+          <div className="flex shrink-0 justify-center"><Skel className={heroCover}/></div>
+          <div className="min-w-0 flex-1 space-y-3">
+            <Skel className="h-5 w-36"/>
+            <Skel className="h-8 w-96 sm:h-10"/>
+            <Skel className="h-5 w-3/5"/>
+            <div className="flex flex-wrap gap-2"><Skel className="h-8 w-24"/><Skel className="h-8 w-28"/></div>
+          </div>
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2"><Skel className="h-8 w-26 rounded-full"/><Skel className="h-8 w-18 rounded-full"/></div>
+      <section className="space-y-5">
+        <Skel className="h-7 w-48"/>
+        <div className="space-y-2">
+          <Skel className="h-6 w-20"/>
+          <div className={cx(railLayout, "overflow-hidden")}>
+            {[0, 1, 2, 3].map(key => (
+              <div key={key} className={cx(railCard, "ring-1 ring-gray-700")}>
+                <Skel className="h-24 w-16 shrink-0 rounded-lg"/>
+                <div className="min-w-0 flex-1 space-y-2 pt-1"><Skel className="h-3 w-16"/><Skel className="h-4 w-28"/><Skel className="h-3 w-3/5"/></div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
     </div>
   );
 }
@@ -492,7 +524,7 @@ function AdaptRow({ it, part, defForm, books }: { it: View["items"][number]; par
       setState("saved");
     } catch (e) { setState(e as Error); }
   };
-  const field = "h-8 rounded-md border border-gray-600 bg-gray-800 px-2 text-sm focus:border-accent-500 focus:outline-none";
+  const field = "form-field h-8 rounded-md px-2 text-sm";
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg bg-gray-800/40 p-2 ring-1 ring-gray-700">
       <span className="min-w-40 flex-1 text-sm">{part} <span className="text-xs text-gray-500">{it.media.startDate.year}{a ? ` · ${a.source === "fandom" ? "Fandom" : a.source === "plot" ? "по сюжету" : "вручную"}` : ""}</span></span>
@@ -542,7 +574,7 @@ function AlignByPlot({ it, book }: { it: View["items"][number]; book: BookLite |
       {it.align && (
         <details>
           <summary className="cursor-pointer text-gray-400">По сериям ({it.align.length})</summary>
-          <ul className="mt-1 grid gap-x-4 gap-y-0.5 sm:grid-cols-2">
+          <ul className="mt-1 grid gap-x-4 gap-y-0.5 @min-[40rem]/franchise:grid-cols-2">
             {it.align.map((a) => <li key={a.ep}><span className="text-gray-500">серия {a.ep}:</span> {a.label}</li>)}
           </ul>
         </details>

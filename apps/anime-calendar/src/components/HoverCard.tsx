@@ -3,7 +3,7 @@ import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
-import { useAnime, useList, useMatch } from "@/lib/client";
+import { useAnime, useListEntry, useMatch } from "@/lib/client";
 import { FORMAT_LABELS, GENRE_LABELS, SEASON_LABELS, STATUS_LABELS, label } from "@/lib/labels";
 import { displayTitle } from "@/lib/schedule";
 import { pluralEpisodes } from "@/lib/time";
@@ -244,8 +244,8 @@ const cleanText = (s: string) => s.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+
 
 function HoverBody({ id, media, extra, onNavigate }: { id: number; media?: MediaLite; extra?: HoverExtra; onNavigate: () => void }) {
   const { data: details } = useAnime(id);
-  const { byId } = useList();
-  const entry = byId.get(id);
+  const { data: personal } = useListEntry(id);
+  const entry = personal?.entry ?? null;
   const seen = entry && ["completed", "dropped", "rewatching"].includes(entry.status);
   const { data: match } = useMatch(id, !seen);
   const [full, setFull] = useState(false);
@@ -321,7 +321,7 @@ function HoverBody({ id, media, extra, onNavigate }: { id: number; media?: Media
       ) : null}
 
       <div className="flex flex-wrap items-center gap-2 border-t border-gray-700/60 pt-3">
-        <ListControl media={m} compact />
+        <ListControl media={m} compact currentEntry={entry} />
         <RequestButton media={m} size="sm" />
         <VoicesButton media={m} size="sm" />
       </div>

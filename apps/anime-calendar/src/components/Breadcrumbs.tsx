@@ -19,8 +19,8 @@ export function Breadcrumbs({ items }: { items: Crumb[] }) {
             {i > 0 && <ChevronRightIcon className="h-3.5 w-3.5 shrink-0 text-gray-600" />}
             {c.options && c.options.length > 1 ? <CrumbMenu c={c} />
               : c.href && i < items.length - 1
-              ? <Link href={c.href} className="truncate hover:text-gray-200">{c.label}</Link>
-              : <span aria-current={i === items.length - 1 ? "page" : undefined} className="truncate text-gray-300">{c.label}</span>}
+              ? <Link href={c.href} title={c.label} className="truncate hover:text-gray-200">{c.label}</Link>
+              : <span title={c.label} aria-current={i === items.length - 1 ? "page" : undefined} className="truncate text-gray-300">{c.label}</span>}
           </li>
         ))}
       </ol>

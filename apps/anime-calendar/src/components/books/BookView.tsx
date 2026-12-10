@@ -24,8 +24,8 @@ const PROVIDER_NAMES: Record<string, string> = { ranobelib: "RanobeLib", mangali
 export const providerName = (id: string) => PROVIDER_NAMES[id] ?? id;
 
 /** Ссылка на ридер главы. */
-export const readHref = (bookId: number, edition: Edition, c: Pick<ChapterSummary, "key">, t: { provider: string; cref: string }) =>
-  `/manga/${bookId}/read?e=${edition}&c=${encodeURIComponent(c.key)}&p=${t.provider}&r=${encodeURIComponent(t.cref)}`;
+export const readHref = (bookId: number, edition: Edition, c: Pick<ChapterSummary, "key">, t: { provider: string; cref: string }, kind?: string) =>
+  `/manga/${bookId}/read?e=${edition}&c=${encodeURIComponent(c.key)}&p=${t.provider}&r=${encodeURIComponent(t.cref)}${kind ? `&kind=${kind === "novel" ? "novel" : "manga"}` : ""}`;
 
 const stripHtml = (s: string) => s.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").replace(/\n{3,}/g, "\n\n").trim();
 
@@ -33,7 +33,19 @@ export function BookView({ id }: { id: number }) {
   const { data, error, isLoading } = useBook(id);
   const { data: progress } = useBookProgress(id);
   useDeclareMode(data ? (data.book.kind === "novel" ? "novel" : "manga") : null);
-  if (isLoading) return <div className="mx-auto max-w-6xl space-y-4"><Skel className="h-56 w-full" /><Skel className="h-40 w-full" /></div>;
+  if (isLoading) return <div aria-busy="true" className="page-wide @container/book space-y-6">
+    <div className="flex flex-col gap-5 @min-[38rem]/book:flex-row">
+      <Skel className="h-72 w-48 shrink-0 self-center rounded-xl @min-[38rem]/book:self-start" />
+      <div className="min-w-0 flex-1 space-y-3">
+        <div className="space-y-2"><Skel className="h-8 w-3/4" /><Skel className="h-4 w-2/5" /></div>
+        <Skel className="h-6 w-40" /><Skel className="h-5 w-44" />
+        <div className="space-y-2 rounded-xl bg-gray-800/50 p-3"><Skel className="h-4 w-1/2" /><Skel className="h-4 w-2/5" /></div>
+        <div className="flex gap-2"><Skel className="h-9 w-36" /><Skel className="h-9 w-24" /></div>
+      </div>
+    </div>
+    <div className="flex gap-3 border-b border-gray-800 pb-2"><Skel className="h-6 w-20" /><Skel className="h-6 w-16" /><Skel className="h-6 w-20" /></div>
+    <div className="space-y-2"><Skel className="h-4 w-full" /><Skel className="h-4 w-4/5" /></div>
+  </div>;
   if (error || !data) return <ErrorBox error={error ?? "Книга не найдена"} />;
   return <Loaded page={data} progress={progress ?? null} />;
 }
@@ -55,14 +67,16 @@ function Loaded({ page, progress }: { page: BookPage; progress: ReturnType<typeo
     if (i >= 0 && last?.done) i = Math.min(i + 1, e.chapters.length - 1);
     const c = e.chapters[Math.max(0, i)];
     const t = pickTranslation(c, pref);
-    return t ? { href: readHref(book.id, e.edition, c, t), label: i >= 0 ? `Продолжить: ${chapterName(c, e.edition)}` : "Читать с начала" } : null;
-  }, [progress, editions, pref, book.id]);
+    return t ? { href: readHref(book.id, e.edition, c, t, book.kind), label: i >= 0 ? `Продолжить: ${chapterName(c, e.edition)}` : "Читать с начала" } : null;
+  }, [progress, editions, pref, book.id, book.kind]);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="page-wide @container/book space-y-6">
       {/* Шапка */}
-      <div className="flex flex-col gap-5 sm:flex-row">
-        {book.coverImage.large && <Img src={book.coverImage.large} size="card" className="h-72 w-48 shrink-0 self-center rounded-xl object-cover shadow-xl ring-1 ring-gray-700 sm:self-start" />}
+      <div className="flex flex-col gap-5 @min-[38rem]/book:flex-row">
+        <div className="relative h-72 w-48 shrink-0 self-center overflow-hidden rounded-xl bg-gray-800 ring-1 ring-gray-700 @min-[38rem]/book:self-start">
+          {book.coverImage.large && <Img src={book.coverImage.large} size="card" lazy={false} priority className="absolute inset-0 h-full w-full object-cover" />}
+        </div>
         <div className="min-w-0 flex-1 space-y-3">
           <div>
             <h1 className="text-2xl font-bold sm:text-3xl">{name}</h1>
@@ -105,12 +119,12 @@ function Loaded({ page, progress }: { page: BookPage; progress: ReturnType<typeo
       </nav>
 
       {tab === "overview" && (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="grid gap-6 @min-[56rem]/book:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="min-w-0 space-y-6">
             {(book.descriptionRu || book.description) && (
               <section className="space-y-1">
                 <h2 className="text-lg font-bold">Описание</h2>
-                <p className="whitespace-pre-line text-sm leading-relaxed text-gray-300">{book.descriptionRu ?? stripHtml(book.description ?? "")}</p>
+                <p className="max-w-[75ch] whitespace-pre-line text-sm leading-relaxed text-gray-300">{book.descriptionRu ?? stripHtml(book.description ?? "")}</p>
               </section>
             )}
             {book.genres.length > 0 && <p className="flex flex-wrap gap-1.5">{book.genres.map((g) => <Badge key={g}>{label(GENRE_LABELS, g)}</Badge>)}</p>}
@@ -133,7 +147,7 @@ function Loaded({ page, progress }: { page: BookPage; progress: ReturnType<typeo
               ))}
             </div>
           )}
-          <ChapterList bookId={book.id} ed={ed} pref={pref} read={new Map((progress?.positions ?? []).filter((p) => p.edition === ed.edition).map((p) => [p.chapter, p.done]))} />
+          <ChapterList bookId={book.id} kind={book.kind} ed={ed} pref={pref} read={new Map((progress?.positions ?? []).filter((p) => p.edition === ed.edition).map((p) => [p.chapter, p.done]))} />
         </section>
       ) : <p className="text-sm text-gray-500">Глав пока нет — проверьте провайдеров на вкладке «Обзор».</p>)}
       {tab === "characters" && <BookCharacters id={book.id} />}
@@ -156,7 +170,7 @@ function BookCharacters({ id }: { id: number }) {
   if (isLoading) return <Skel className="h-60 w-full" />;
   if (!data?.characters.length) return <p className="text-sm text-gray-500">О персонажах этой книги данных нет.</p>;
   return (
-    <div className="grid grid-cols-3 gap-3 sm:grid-cols-5 lg:grid-cols-8">
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(min(8rem,30%),1fr))] gap-3">
       {data.characters.map((c) => (
         <div key={c.id} className="space-y-1 text-center">
           <div className="relative aspect-2/3 overflow-hidden rounded-xl bg-gray-800 ring-1 ring-gray-700">
@@ -206,7 +220,7 @@ function EditionLine({ e, multi }: { e: EditionSummary; multi: boolean }) {
 
 const PAGE = 100;
 
-function ChapterList({ bookId, ed, pref, read }: { bookId: number; ed: EditionSummary; pref: { provider?: string; team?: string | null }; read: Map<string, boolean> }) {
+function ChapterList({ bookId, kind, ed, pref, read }: { bookId: number; kind: BookPage["book"]["kind"]; ed: EditionSummary; pref: { provider?: string; team?: string | null }; read: Map<string, boolean> }) {
   const [desc, setDesc] = useState(false);
   const [shown, setShown] = useState(PAGE);
   const list = desc ? [...ed.chapters].reverse() : ed.chapters;
@@ -224,7 +238,7 @@ function ChapterList({ bookId, ed, pref, read }: { bookId: number; ed: EditionSu
             <div key={c.key} className="flex items-center gap-3 px-3 py-2 text-sm">
               <span className={cx("w-5 shrink-0", done ? "text-positive-300" : "text-transparent")}><CheckIcon className="h-4 w-4" /></span>
               {t ? (
-                <Link href={readHref(bookId, ed.edition, c, t)} className="min-w-0 flex-1 truncate hover:text-accent-200">
+                <Link href={readHref(bookId, ed.edition, c, t, kind)} className="min-w-0 flex-1 truncate hover:text-accent-200">
                   <span className="text-gray-100">{chapterName(c, ed.edition)}</span>
                   {c.title && <span className="text-gray-400"> · {c.title}</span>}
                 </Link>
@@ -256,7 +270,7 @@ function ReadControl({ bookId, entry }: { bookId: number; entry: { status: strin
   };
   return (
     <select value={entry?.status ?? ""} onChange={(e) => void set(e.target.value || null)}
-      className="h-9 rounded-lg border border-gray-600 bg-gray-800 px-2 text-sm focus:border-accent-500 focus:outline-none">
+      className="form-field h-9 px-2 text-sm">
       <option value="">{entry ? "Убрать из списка" : "Добавить в список"}</option>
       {Object.entries(READ_LABELS).map(([k, v]) => <option key={k} value={k}>{v}{entry?.status === k && entry.chapters ? ` · ${entry.chapters} гл.` : ""}</option>)}
     </select>
@@ -348,7 +362,7 @@ function ProviderSearch({ bookId, provider, sourceId, onClose, onLinked }: { boo
     <Modal open onClose={onClose} title={`Найти на ${providerName(provider)}`} wide>
       <form className="mb-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); void run(q); }}>
         <input value={q} onChange={(e) => setQ(e.target.value)} autoFocus placeholder="Название (пусто — по названиям книги)"
-          className="min-w-0 flex-1 rounded-md border border-gray-600 bg-gray-900 px-3 py-1.5 text-sm focus:border-accent-500 focus:outline-none" />
+          className="form-field min-w-0 flex-1 rounded-md px-3 py-1.5 text-sm" />
         <Button type="submit">Искать</Button>
       </form>
       {err ? <ErrorBox error={err} /> : null}

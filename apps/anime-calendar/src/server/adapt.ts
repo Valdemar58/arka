@@ -3,7 +3,7 @@ import { fandomChapter } from "@/lib/fandom-chapters";
 import { parseAdaptation, seasonRange, sourceForm, type AdaptForm, type AdaptRange, type AdaptUnit } from "@/lib/adapt";
 import type { BookLite } from "@/lib/books";
 import type { MediaLite } from "@/lib/types";
-import { cached, getCached } from "./cache";
+import { cached, getCached, getCachedSnapshots } from "./cache";
 import { db, now } from "./db";
 import { fetchWithRetry, HttpError, RateLimiter } from "./http";
 import { guarded } from "./sources";
@@ -24,6 +24,19 @@ export type AlignRow = {
 /** Серии сезона ↔ главы книги, сопоставленные по сюжету (TASKS 5.11). */
 export const alignRows = (animeId: number) =>
   db.prepare<[number], AlignRow>("SELECT * FROM plot_align WHERE anime_id = ? ORDER BY ep").all(animeId);
+
+export function alignRowsByAnime(ids: number[]): Map<number, AlignRow[]> {
+  const grouped = new Map<number, AlignRow[]>();
+  if (!ids.length) return grouped;
+  const rows = db.prepare<number[], AlignRow & { anime_id: number }>(
+    `SELECT * FROM plot_align WHERE anime_id IN (${ids.map(() => "?").join(",")}) ORDER BY anime_id, ep`).all(...ids);
+  for (const row of rows) {
+    const list = grouped.get(row.anime_id);
+    if (list) list.push(row);
+    else grouped.set(row.anime_id, [row]);
+  }
+  return grouped;
+}
 
 type Manual = { anime_id: number; form: AdaptForm; unit: AdaptUnit; from_n: number; to_n: number };
 
@@ -113,26 +126,30 @@ function fetchLater(m: Pick<MediaLite, "id" | "source">) {
 }
 
 /** Диапазоны сезонов: ручная правка, иначе Fandom из хранилища (нет — догрузка в фоне, если есть корпус). */
-export function adaptRanges(anime: Pick<MediaLite, "id" | "source">[]): Map<number, AdaptRange> {
+export function adaptRanges(anime: Pick<MediaLite, "id" | "source">[], alignments = alignRowsByAnime(anime.map((a) => a.id))): Map<number, AdaptRange> {
   const out = new Map<number, AdaptRange>();
   if (!anime.length) return out;
   const manual = new Map(db.prepare<number[], Manual>(`SELECT * FROM adapt_manual WHERE anime_id IN (${anime.map(() => "?").join(",")})`)
     .all(...anime.map((a) => a.id)).map((m) => [m.anime_id, m]));
+  const fandom = getCachedSnapshots<Omit<AdaptRange, "source"> | null>(anime.filter((a) => !manual.has(a.id)).map((a) => fandomKey(a.id)));
+  const needsFandom = anime.filter((a) => !manual.has(a.id) && !fandom.has(fandomKey(a.id))).map((a) => a.id);
+  const withPages = new Set(needsFandom.length ? db.prepare<number[], { anilist_id: number }>(
+    `SELECT DISTINCT anilist_id FROM episode_text WHERE anilist_id IN (${needsFandom.map(() => "?").join(",")})
+      AND source = 'fandom' AND retracted_at IS NULL AND url IS NOT NULL`).all(...needsFandom).map((r) => r.anilist_id) : []);
   for (const a of anime) {
     const m = manual.get(a.id);
     if (m) { out.set(a.id, { form: m.form, unit: m.unit, from: m.from_n, to: m.to_n, source: "manual" }); continue; }
-    const f = getCached<Omit<AdaptRange, "source"> | null>(fandomKey(a.id), true);
+    const f = fandom.get(fandomKey(a.id));
     if (f) { out.set(a.id, { ...f, source: "fandom" }); continue; }
-    if (f === undefined && fandomPages(a.id)) fetchLater(a);
-    const p = plotRange(a.id);
+    if (f === undefined && withPages.has(a.id)) fetchLater(a);
+    const p = plotRange(alignments.get(a.id) ?? []);
     if (p) out.set(a.id, p);
   }
   return out;
 }
 
 /** Диапазон сезона по сопоставлению с сюжетом: тома, если у глав есть тома, иначе главы. */
-function plotRange(animeId: number): AdaptRange | null {
-  const rows = alignRows(animeId);
+function plotRange(rows: AlignRow[]): AdaptRange | null {
   if (!rows.length) return null;
   const book = getCached<BookLite>(`book:lite:${rows[0].book_id}`, true);
   const form: AdaptForm = book?.kind === "novel" ? "novel" : "manga";

@@ -1,4 +1,5 @@
 import { authed, ApiError } from "@/server/route";
+import { desktopRelayEnabled } from "@/server/desktop-relay";
 import { leaseFor, relayChunk, parseRange, CHUNK } from "@/server/desktop-stream";
 export const dynamic = "force-dynamic";
 const nativeWarnings = new Map<number, number>();
@@ -14,7 +15,7 @@ export const HEAD = authed<{ lease: string }>(async (req, user, { lease }) => {
 export const GET = authed<{ lease: string }>(async (req, user, { lease }) => {
   const l = leaseFor(lease, user.id), range = req.headers.get("range");
   const [start, end] = parseRange(range, l.bytes); let offset = start;
-  if (process.env.DESKTOP_RELAY_ENABLED === "0") {
+  if (!desktopRelayEnabled()) {
     const now = Date.now();
     if (now - (nativeWarnings.get(user.id) ?? 0) >= 60000) {
       if (nativeWarnings.size >= 128) nativeWarnings.delete(nativeWarnings.keys().next().value!);

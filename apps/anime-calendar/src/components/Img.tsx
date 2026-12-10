@@ -12,12 +12,13 @@ import { cx } from "./ui";
  * картинку без мигания. Родитель задаёт размер и overflow-hidden; className — для обеих
  * (обычно absolute inset-0 object-cover).
  */
-export function Img({ src, size, className, alt = "", lazy = true, upscale = size === "card" || size === "full" }: {
+export function Img({ src, size, className, alt = "", lazy = true, priority = false, upscale = size === "card" || size === "full" }: {
   src: string;
   size: ImgSize;
   className?: string;
   alt?: string;
   lazy?: boolean;
+  priority?: boolean;
   /** Просить ИИ-апскейл (по умолчанию — для card/full) */
   upscale?: boolean;
 }) {
@@ -44,10 +45,10 @@ export function Img({ src, size, className, alt = "", lazy = true, upscale = siz
     <>
       {blur && !loaded && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={imgSrc(src, "tiny")} alt="" aria-hidden className={cx(className, "scale-110 blur-lg")} />
+        <img src={imgSrc(src, "tiny")} alt="" aria-hidden loading={lazy ? "lazy" : undefined} fetchPriority="low" className={cx(className, "scale-110 blur-lg")} />
       )}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img ref={ref} src={shown} alt={alt} loading={lazy ? "lazy" : undefined} onLoad={() => setLoaded(true)}
+      <img ref={ref} src={shown} alt={alt} loading={lazy ? "lazy" : undefined} fetchPriority={priority ? "high" : undefined} onLoad={() => setLoaded(true)}
         className={cx(className, blur && "transition-opacity duration-500", blur && !loaded && "opacity-0")} />
     </>
   );

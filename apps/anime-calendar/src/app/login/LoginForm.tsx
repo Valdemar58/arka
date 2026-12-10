@@ -96,7 +96,7 @@ export function LoginForm({
   }
   return (
     <main className="min-h-dvh bg-gray-900 px-4 pb-10 pt-[clamp(2rem,10vh,6rem)]">
-      <div className="mx-auto w-full max-w-md">
+      <div className="page-compact">
         <Link
           href="/login"
           className="mx-auto mb-7 flex w-fit focus-visible:outline-2 focus-visible:outline-accent-300"

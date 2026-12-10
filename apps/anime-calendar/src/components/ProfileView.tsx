@@ -33,7 +33,7 @@ export function ProfileView({ id }: { id: number }) {
     if (d && window.location.hash) setTimeout(() => document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ behavior: "smooth" }), 300);
   }, [d]);
   // Профиль ещё не пришёл: чей он и открыт ли — неизвестно, рисуем каркас самого частого случая
-  if (isLoading) return <RpgProfileSkeleton />;
+  if (isLoading) return <div className="page-showcase"><RpgProfileSkeleton /></div>;
   if (error || !p) return <ErrorBox error={error} />;
 
   const setVisibility = async (visibility: Visibility) => {
@@ -44,7 +44,7 @@ export function ProfileView({ id }: { id: number }) {
   const friend = !p.self && <FriendButtons userId={p.user.id} state={p.state} name={p.user.name} />;
 
   if (!p.visible) return (
-    <div className="space-y-6">
+    <div className="page-settings space-y-6">
       <div className="flex flex-wrap items-center gap-5">
         <Avatar user={p.user} className="h-20 w-20 text-3xl" />
         <h1 className="min-w-0 flex-1 truncate text-2xl font-bold sm:text-3xl">{p.user.name}</h1>
@@ -95,7 +95,7 @@ export function ProfileView({ id }: { id: number }) {
   );
 
   return (
-    <div className="space-y-10">
+    <div className="page-showcase space-y-10">
       {/* Статистика считается дольше профиля: имя, кнопки и списки — уже сейчас, цифры — заглушкой */}
       {d ? (
         <RpgProfile user={p.user} d={d} self={p.self} actions={friend || undefined} extra={extra}

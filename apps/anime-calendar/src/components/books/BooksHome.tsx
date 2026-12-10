@@ -23,7 +23,7 @@ export function BooksHome() {
   const initial = useSearchParams().get("q") ?? "";
   const [q, setQ] = useState(initial);
   useEffect(() => setQ(initial), [initial]);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initial.trim());
   const kind: Kind = useBookKind();
   useEffect(() => {
     const t = setTimeout(() => setQuery(q.trim()), 400);
@@ -37,10 +37,10 @@ export function BooksHome() {
   const reading = (list?.items ?? []).filter((i) => (i.book.kind === "novel") === (kind === "novel") && (i.status === "watching" || i.status === "rewatching"));
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="page-fluid space-y-6">
       <div className="space-y-3">
         <h1 className="text-2xl font-bold">{kind === "novel" ? "Ранобэ" : "Манга"}</h1>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex max-w-3xl flex-wrap items-center gap-2">
           <label className="flex min-w-0 w-full flex-1 sm:min-w-64 items-center gap-2 rounded-lg bg-gray-800/70 px-3 ring-1 ring-gray-700 focus-within:ring-accent-500">
             <MagnifyingGlassIcon className="h-5 w-5 text-gray-500" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={kind === "novel" ? "Ранобэ — по-русски или в оригинале" : "Манга, манхва, маньхуа — по-русски или в оригинале"}
@@ -54,7 +54,7 @@ export function BooksHome() {
           <h2 className="flex items-center gap-2 font-semibold">Найдено {search.isFetching && <Spinner className="h-4 w-4" />}</h2>
           {search.error ? <ErrorBox error={search.error} /> : null}
           {search.data && !search.data.books.length && <p className="text-sm text-gray-500">Ничего не нашлось</p>}
-          <Grid books={search.data?.books ?? []} />
+          {search.isLoading ? <BookGridLoading /> : <Grid books={search.data?.books ?? []} />}
         </section>
       )}
 
@@ -74,12 +74,12 @@ export function BookList() {
   const { data: list, isLoading } = useReadList();
   const mine = (list?.items ?? []).filter((i) => (i.book.kind === "novel") === (kind === "novel"));
   return (
-    <div className="mx-auto max-w-6xl space-y-4">
+    <div className="page-fluid space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-bold">Мои списки <span className="text-lg font-normal text-gray-500">{kind === "novel" ? "ранобэ" : "манга"}</span></h1>
         <LibImport />
       </div>
-      {isLoading ? <Skel className="h-40 w-full" /> : !mine.length ? (
+      {isLoading ? <section className="space-y-2"><Skel className="h-5 w-28" /><BookGridLoading /></section> : !mine.length ? (
         <EmptyState title="Список чтения пуст">Найдите книгу в каталоге и добавьте её — или просто начните читать: прочитанная глава сама добавит книгу в «Читаю».</EmptyState>
       ) : Object.keys(READ_LABELS).map((status) => {
         const items = mine.filter((i) => i.status === status);
@@ -149,7 +149,7 @@ function Catalog({ kind }: { kind: Kind }) {
           </div>
         </div>
         {q.error ? <ErrorBox error={q.error} /> : null}
-        {q.isLoading ? <Skel className="h-80 w-full" /> : !books.length ? <p className="text-sm text-gray-500">Ничего не нашлось</p> : <Grid books={books} ru={ru} />}
+        {q.isLoading ? <BookGridLoading /> : !books.length && !q.error ? <p className="text-sm text-gray-500">Ничего не нашлось</p> : <Grid books={books} ru={ru} />}
         {q.hasNextPage && (
           <div className="flex justify-center">
             <Button onClick={() => void q.fetchNextPage()} disabled={q.isFetchingNextPage}>{q.isFetchingNextPage ? <Spinner className="h-4 w-4" /> : null}Показать ещё</Button>
@@ -160,23 +160,35 @@ function Catalog({ kind }: { kind: Kind }) {
   );
 }
 
+export function BookGridLoading() {
+  return (
+    <div aria-busy="true" className="poster-grid">
+      {Array.from({ length: 12 }, (_, i) => <div key={i} className="min-w-0 space-y-1.5">
+        <Skel className="aspect-[2/3] rounded-lg" />
+        <div className="flex h-10 flex-col justify-center gap-1"><Skel className="h-3 w-5/6" /><Skel className="h-3 w-3/5" /></div>
+        <div className="flex h-4 items-center"><Skel className="h-2.5 w-2/5" /></div>
+      </div>)}
+    </div>
+  );
+}
+
 export function Grid({ books, ru }: { books: BookLite[]; ru?: Set<number> }) {
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
-      {books.map((b) => <BookCard key={b.id} book={b} ru={ru?.has(b.id)} />)}
+    <div className="poster-grid">
+      {books.map((b, index) => <BookCard key={b.id} book={b} ru={ru?.has(b.id)} priority={index < 2} />)}
     </div>
   );
 }
 
 /** Карточка книги; ru — русский перевод уже известен (нашёлся у провайдеров). */
-export function BookCard({ book, extra, ru }: { book: BookLite; extra?: string; ru?: boolean }) {
+export function BookCard({ book, extra, ru, priority }: { book: BookLite; extra?: string; ru?: boolean; priority?: boolean }) {
   return (
-    <Link href={`/manga/${book.id}`} className="group space-y-1.5">
+    <Link href={`/manga/${book.id}`} className="group block min-w-0 space-y-1.5">
       <div className="relative aspect-[2/3] overflow-hidden rounded-lg bg-gray-800 ring-1 ring-gray-700">
-        {book.coverImage.large && <Img src={book.coverImage.large} size="card" className="h-full w-full object-cover transition group-hover:scale-105" />}
+        {book.coverImage.large && <Img src={book.coverImage.large} size="card" lazy={!priority} priority={priority} className="absolute inset-0 h-full w-full object-cover transition group-hover:scale-105" />}
         {ru && <span title="Есть главы на русском" className="absolute left-1.5 top-1.5 rounded px-1.5 text-[10px] font-semibold tone-positive solid">RU</span>}
       </div>
-      <p className="line-clamp-2 text-sm text-gray-100 group-hover:text-accent-200">{bookName(book)}</p>
+      <p className="h-10 line-clamp-2 break-words text-sm/5 text-gray-100 group-hover:text-accent-200">{bookName(book)}</p>
       <p className="text-xs text-gray-500">{[KIND_LABELS[book.kind], book.year, extra].filter(Boolean).join(" · ")}</p>
     </Link>
   );
@@ -186,7 +198,7 @@ function ListGroup({ label, items }: { label: string; items: ReadListItem[] }) {
   return (
     <div className="space-y-2">
       <h3 className="text-sm font-semibold text-gray-300">{label} <span className="text-gray-500">{items.length}</span></h3>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+      <div className="poster-grid">
         {items.map((i) => <BookCard key={i.bookId} book={i.book} extra={i.chapters ? `${i.chapters} гл.` : undefined} />)}
       </div>
     </div>

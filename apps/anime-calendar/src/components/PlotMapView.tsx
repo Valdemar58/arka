@@ -5,38 +5,41 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useAnime, usePlotMap } from "@/lib/client";
 import { imgSrc } from "@/lib/img";
 import { placeLabels } from "@/lib/plot-map";
+import { zoomAt } from "@/lib/map-zoom";
 import { displayTitle } from "@/lib/schedule";
 import type { PlotMap } from "@/lib/types";
 import { Breadcrumbs, useRememberTitle } from "./Breadcrumbs";
 import { EpisodePicker } from "./Characters";
 import { eventHref } from "./Events";
 import { Img } from "./Img";
-import { cx, ErrorBox, Skel } from "./ui";
+import { cx, Skel } from "./ui";
+import { PlotEmpty } from "./PlotEmpty";
+import { SectionLoadError } from "./SectionLoadError";
 
 // Карта мест тайтла: официальная карта мира с вики, места графа точками, туман над тем, чего зритель ещё не видел
 // (подписи будущих мест закрыты), пути персонажей по местам событий, ползунок серии (не дальше «Сюжета на серию»).
 
 export function PlotMapView({ id }: { id: number }) {
   const { data: anime } = useAnime(id);
-  const { data, error, isLoading } = usePlotMap(id);
+  const { data, error, isLoading, refetch, isFetching } = usePlotMap(id);
   useRememberTitle(id);
-  if (error) return <ErrorBox error={error} />;
   return (
-    <div className="mx-auto max-w-7xl space-y-4 p-4 sm:p-6">
+    <div className="page-showcase @container/plot space-y-4">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="mr-auto">
+        <div className="mr-auto min-w-0">
           <Breadcrumbs items={[{ label: anime ? displayTitle(anime.title) : "Тайтл", href: `/anime/${id}` }, { label: "Карта мест" }]} />
           <h1 className="mt-1 text-2xl font-bold">Карта мест {data && <span className="text-lg font-normal text-gray-500">{data.places.length}</span>}</h1>
         </div>
-        {data ? <EpisodePicker anilistId={id} cursor={data.cursor} /> : <Skel className="h-9 w-44 rounded-full" />}
+        {data ? <EpisodePicker anilistId={id} cursor={data.cursor} /> : isLoading && <Skel className="h-9 w-44 rounded-full" />}
       </div>
       {isLoading && (
-        <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
+        <div className="grid gap-4 @min-[58rem]/plot:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="space-y-2"><Skel className="h-8 w-56 rounded-full" /><Skel className="aspect-[4/3] w-full rounded-2xl" /></div>
           <Skel className="h-72 w-full rounded-2xl" />
         </div>
       )}
-      {data && !data.map && <p className="text-gray-400">Карты для этого тайтла пока нет: её строят после разбора серий, если на вики тайтла есть карта мира.</p>}
+      {error && <SectionLoadError title="Не удалось загрузить карту мест" error={error} retry={() => void refetch()} busy={isFetching} />}
+      {data && !data.map && <PlotEmpty title="Карты мест пока нет" disabled={data.analysisDisabled}>Карта появится после разбора серий, если на вики тайтла есть карта мира.</PlotEmpty>}
       {data?.map && <Scene id={id} data={data} />}
     </div>
   );
@@ -103,7 +106,7 @@ function Scene({ id, data }: { id: number; data: PlotMap }) {
       const mx = (e.clientX - r.left) / r.width, my = (e.clientY - r.top) / r.height;
       setView((v) => {
         const k = Math.min(maxK.current, Math.max(1, v.k * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
-        return { k, x: mx - ((mx - v.x) * k) / v.k, y: my - ((my - v.y) * k) / v.k };
+        return zoomAt(v, k, mx, my);
       });
     };
     el.addEventListener("wheel", onWheel, { passive: false });
@@ -139,7 +142,7 @@ function Scene({ id, data }: { id: number; data: PlotMap }) {
   const visitors = sel ? data.people.filter((p) => stops(p).some((s) => s.placeId === sel.id)) : [];
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
+    <div className="grid gap-4 @min-[58rem]/plot:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           {([["paths", "Пути"], ["events", "События"], ["fog", "Туман"], ...(vector ? [["picture", "Рисунок"] as const] : [])] as const).map(([k, label]) => (
@@ -147,8 +150,8 @@ function Scene({ id, data }: { id: number; data: PlotMap }) {
               className={cx("rounded-full px-3 py-1 text-sm ring-1 ring-inset", layers[k] ? "tone-accent soft" : "bg-gray-800 text-gray-400 ring-gray-700")}>{label}</button>
           ))}
           <div className="ml-auto flex gap-1">
-            <button aria-label="Крупнее" onClick={() => setView((v) => ({ ...v, k: Math.min(6, v.k * 1.25) }))} className="rounded-lg bg-gray-800 p-2 ring-1 ring-gray-700 hover:bg-gray-700"><PlusIcon className="h-4 w-4" /></button>
-            <button aria-label="Мельче" onClick={() => setView((v) => ({ ...v, k: Math.max(1, v.k / 1.25) }))} className="rounded-lg bg-gray-800 p-2 ring-1 ring-gray-700 hover:bg-gray-700"><MinusIcon className="h-4 w-4" /></button>
+            <button aria-label="Крупнее" onClick={() => setView((v) => zoomAt(v, Math.min(maxK.current, v.k * 1.25)))} className="rounded-lg bg-gray-800 p-2 ring-1 ring-gray-700 hover:bg-gray-700"><PlusIcon className="h-4 w-4" /></button>
+            <button aria-label="Мельче" onClick={() => setView((v) => zoomAt(v, Math.max(1, v.k / 1.25)))} className="rounded-lg bg-gray-800 p-2 ring-1 ring-gray-700 hover:bg-gray-700"><MinusIcon className="h-4 w-4" /></button>
             <button aria-label="Вся карта" onClick={() => setView(() => ({ k: 1, x: 0, y: 0 }))} className="rounded-lg bg-gray-800 p-2 ring-1 ring-gray-700 hover:bg-gray-700"><ArrowsPointingInIcon className="h-4 w-4" /></button>
           </div>
         </div>

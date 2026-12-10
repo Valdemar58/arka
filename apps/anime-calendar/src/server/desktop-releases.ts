@@ -154,7 +154,14 @@ export async function desktopTorrent(device: string, id: string) {
   if (/^magnet:/i.test(source)) return magnetResult(source);
   const url = new URL(source);
   if (url.origin !== new URL(env.prowlarrUrl).origin) throw new ApiError(400, "Индексатор не предоставил серверную ссылку на torrent-файл");
-  const res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(60000) });
+  const unavailable = () => {
+    if (entry.release.magnetUrl) return magnetResult(entry.release.magnetUrl);
+    throw new ApiError(502, "Не удалось получить torrent-файл. Повторите выбор раздачи или добавьте magnet-ссылку.");
+  };
+  let res: Response;
+  try {
+    res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(60000) });
+  } catch { return unavailable(); }
   if (res.status >= 300 && res.status < 400) {
     const location = res.headers.get("location") || "";
     await res.body?.cancel();
@@ -162,14 +169,22 @@ export async function desktopTorrent(device: string, id: string) {
     if (entry.release.magnetUrl) return magnetResult(entry.release.magnetUrl);
     throw new ApiError(502, "Индексатор перенаправил запрос без torrent-файла или magnet-ссылки");
   }
-  if (!res.ok) throw new ApiError(502, "Не удалось получить torrent-файл. Повторите выбор раздачи.");
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => {});
+    return unavailable();
+  }
   const reader = res.body?.getReader();
-  if (!reader) throw new ApiError(502, "Пустой ответ индексатора");
+  if (!reader) return unavailable();
   const parts: Uint8Array[] = []; let size = 0;
   try {
     while (true) { const { value, done } = await reader.read(); if (done) break; size += value.length; if (size > 8 * 1024 * 1024) throw new ApiError(413, "Torrent-файл слишком большой"); parts.push(value); }
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    return unavailable();
   } finally { await reader.cancel().catch(() => {}); }
   const bytes = Buffer.concat(parts);
   if (bytes.subarray(0, 8).toString().toLowerCase() === "magnet:?") return magnetResult(bytes.toString().trim());
+  // A .torrent must be a bencoded dictionary. Some trackers return an HTML login page with HTTP 200.
+  if (bytes[0] !== 0x64 || bytes[bytes.length - 1] !== 0x65) return unavailable();
   return { torrent: bytes.toString("base64"), title: entry.release.title, release: metadata };
 }

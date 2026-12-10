@@ -3,6 +3,7 @@ import type { PlaceDetails, TitlePlaces } from "@/lib/types";
 import { db } from "./db";
 import { currentImage, hrefOf, nameAt, titleCursor, viewerCursor } from "./plot-graph";
 import { ApiError } from "./route";
+import { taskDisabled } from "./llm";
 
 // Места тайтла (сущности kind = 'place' графа) на курсор зрителя: список и страница места. Место, которого зритель
 // ещё не видел, не показывается; его название, детали и события — тоже.
@@ -44,7 +45,7 @@ export async function titlePlaces(userId: number, anilistId: number): Promise<Ti
   });
   const map = Boolean(db.prepare<[number], { n: number }>(`
     SELECT 1 AS n FROM plot_place_pos pos JOIN plot_place p ON p.entity_id = pos.entity_id WHERE p.anilist_id = ? LIMIT 1`).get(anilistId));
-  return { cursor: info, places, hidden: rows.length - visible.length, map };
+  return { cursor: info, places, hidden: rows.length - visible.length, map, ...(!rows.length && { analysisDisabled: taskDisabled("plot_graph") }) };
 }
 
 /** Страница места на курсор. Место после курсора — только серия, когда оно появится. */

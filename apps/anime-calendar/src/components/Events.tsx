@@ -10,7 +10,8 @@ import { Breadcrumbs, useRememberTitle } from "./Breadcrumbs";
 import { EpisodePicker } from "./Characters";
 import { Img } from "./Img";
 import { NamedText, useNames } from "./NamedText";
-import { Badge, cx, ErrorBox, Skel, SkelText, type Tone } from "./ui";
+import { Badge, cx, Skel, SkelText, type Tone } from "./ui";
+import { SectionLoadError } from "./SectionLoadError";
 
 // События сюжета: карточка (причина, повод, последствие, участники), список тайтла по аркам и страница события.
 // Всё — на «Сюжет на серию N»: последствия после этой серии не показываются, только их число.
@@ -129,14 +130,17 @@ function ChainItem({ l, label }: { l: EventLinkInfo; label: string }) {
 /** Страница события: что к нему привело и к чему привело, ход, участники, мотивы, источник. */
 export function EventView({ id, eventKey }: { id: number; eventKey: string }) {
   const { data: anime } = useAnime(id);
-  const { data: e, error, isLoading } = useEvent(id, eventKey);
+  const { data: e, error, isLoading, refetch, isFetching } = useEvent(id, eventKey);
   const names = useNames(e?.hiddenUntil === null ? id : 0, e?.epTo ?? e?.epFrom ?? null);
   useRememberTitle(id);
-  if (error) return <ErrorBox error={error} />;
+  if (error && !e) return <div className="page-reading space-y-4">
+    <Breadcrumbs items={[{ label: anime ? displayTitle(anime.title) : "Тайтл", href: `/anime/${id}` }, { label: "Карта событий", href: `/anime/${id}/events` }, { label: "Событие" }]} />
+    <SectionLoadError title="Не удалось загрузить событие" error={error} retry={() => void refetch()} busy={isFetching} />
+  </div>;
   if (isLoading || !e) return (
-    <div className="mx-auto max-w-4xl space-y-8 p-4 sm:p-6" aria-busy>
+    <div className="page-reading space-y-8" aria-busy>
       <div className="flex flex-wrap items-center gap-3">
-        <div className="mr-auto"><Breadcrumbs items={[{ label: anime ? displayTitle(anime.title) : "Тайтл", href: `/anime/${id}` }, { label: "Карта событий", href: `/anime/${id}/events` }, { label: "Событие" }]} /></div>
+        <div className="mr-auto min-w-0"><Breadcrumbs items={[{ label: anime ? displayTitle(anime.title) : "Тайтл", href: `/anime/${id}` }, { label: "Карта событий", href: `/anime/${id}/events` }, { label: "Событие" }]} /></div>
         <Skel className="h-9 w-44 rounded-full" />
       </div>
       <div className="space-y-3"><Skel className="h-5 w-32 rounded-full" /><Skel className="h-9 w-3/4" /><SkelText lines={2} /></div>
@@ -160,7 +164,7 @@ export function EventView({ id, eventKey }: { id: number; eventKey: string }) {
   }
   const text = (t: string) => <NamedText text={t} anilistId={id} upTo={e.epTo ?? e.epFrom} names={names} />;
   return (
-    <div className="mx-auto max-w-4xl space-y-8 p-4 sm:p-6">
+    <div className="page-reading space-y-8">
       <div className="flex flex-wrap items-center gap-3">
         <div className="mr-auto min-w-0">{back}</div>
         <EpisodePicker anilistId={id} cursor={e.cursor} />
@@ -202,7 +206,7 @@ export function EventView({ id, eventKey }: { id: number; eventKey: string }) {
       {e.participants.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-xl font-bold">Участники <span className="text-base font-normal text-gray-500">{e.participants.length}</span></h2>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))] gap-2">
             {e.participants.map((p) => (
               <Link key={p.id} href={p.href} className="flex items-center gap-3 rounded-xl bg-gray-800/50 p-2.5 ring-1 ring-gray-700 hover:ring-gray-500">
                 <CharacterAvatar src={p.image} name={p.name} className="h-10 w-10 ring-0" />

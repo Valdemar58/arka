@@ -191,7 +191,7 @@ function Field({ label, value, onChange, narrow }: { label: string; value: strin
     <label className="space-y-1">
       <span className="block text-xs text-gray-400">{label}</span>
       <input value={value} onChange={(e) => onChange(e.target.value)}
-        className={cx("rounded-md border border-gray-600 bg-gray-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none", narrow ? "w-28" : "w-44")} />
+        className={cx("form-field rounded-md px-3 py-2 text-sm", narrow ? "w-28" : "w-44")} />
     </label>
   );
 }

@@ -30,6 +30,7 @@ import { PersonIdentity, PersonProfileLink } from "./PersonPreview";
 import { ModeProvider, ModeSwitch, sectionHref, sectionOf, useMode, type Section } from "./Mode";
 import { Notifications } from "./Notifications";
 import { DeviceSelectionProvider, DeviceSelector } from "./DeviceSelector";
+import { NavigationPrefetch } from "./NavigationPrefetch";
 import { SearchBox } from "./SearchBox";
 import { Drawer } from "./Drawer";
 import { useGroupInvites } from "./SharedListsView";
@@ -149,11 +150,12 @@ function Shell({ userName, sidebar = "collapsed", children }: ShellProps) {
   };
 
   return <DeviceSelectionProvider userId={me?.id}>
+    <NavigationPrefetch />
     <HoverCardHost>
     <div className="min-h-screen">
       {/* Боковая панель (десктоп) */}
       <aside onMouseEnter={bar.enter} onMouseLeave={bar.leave}
-        className={cx("fixed inset-y-0 left-0 z-50 hidden flex-col border-r border-gray-800 backdrop-blur transition-[width] duration-200 md:flex",
+        className={cx("fixed inset-y-0 left-0 z-50 hidden flex-col border-r border-gray-800 backdrop-blur transition-[width] duration-200 motion-reduce:transition-none md:flex",
           bar.width, bar.overlay ? "bg-gray-800/95 shadow-2xl" : "bg-gray-800/60")}>
         <div className="flex h-16 shrink-0 items-center overflow-hidden pl-4">
           <Logo width={bar.logoWidth} />
@@ -188,9 +190,9 @@ function Shell({ userName, sidebar = "collapsed", children }: ShellProps) {
         </div>
       </aside>
 
-      <div className={cx("transition-[padding] duration-200", bar.pad)}>
+      <div className={cx("app-workspace transition-[padding] duration-200 motion-reduce:transition-none", bar.pad)}>
         {/* Верхняя панель с поиском */}
-        <header className="app-header sticky top-0 z-40 flex flex-wrap items-center gap-1.5 border-b md:h-16 md:flex-nowrap md:gap-3 border-gray-800 bg-gray-900 px-4 py-2 md:py-0 lg:px-8">
+        <header className="app-header sticky top-0 z-40 flex flex-wrap items-center gap-1.5 border-b md:h-16 md:flex-nowrap md:gap-3 border-gray-800 bg-gray-900 page-gutters py-2 md:py-0">
           <div className="md:hidden">
             <Logo />
           </div>
@@ -204,8 +206,8 @@ function Shell({ userName, sidebar = "collapsed", children }: ShellProps) {
         </header>
 
         {/* На телефоне режимы — отдельной строкой под шапкой */}
-        <div className="relative z-10 bg-gray-900 px-4 pt-3 md:hidden"><ModeSwitch wide /></div>
-        <main className="app-main min-w-0 px-4 pb-24 pt-4 md:pb-10 md:pt-6 lg:px-8"><MaintenanceNotice /><StaleBanner />{children}</main>
+        <div className="relative z-10 bg-gray-900 page-gutters pt-3 md:hidden"><ModeSwitch wide /></div>
+        <main className="app-main page-gutters min-w-0 pb-24 pt-4 md:pb-10 md:pt-6"><MaintenanceNotice /><StaleBanner />{children}</main>
       </div>
 
       <Drawer open={mobileMenu} onClose={() => setMobileMenu(false)} title="Меню">
@@ -227,7 +229,7 @@ function Shell({ userName, sidebar = "collapsed", children }: ShellProps) {
       <nav aria-label="Основная навигация" className="mobile-nav fixed inset-x-0 bottom-0 z-30 flex border-t border-gray-800 bg-gray-900/95 backdrop-blur md:hidden">
         {nav(MOBILE_NAV).map(({ href, label, icon: Icon, active }) => (
           <Link key={href} href={href}
-            className={cx("flex min-w-0 flex-1 flex-col items-center gap-0.5 py-2 text-[10px] sm:text-[11px]", active ? "text-indigo-400" : "text-gray-400")}>
+            className={cx("flex min-w-min flex-1 flex-col items-center gap-0.5 px-0.5 py-2 text-[10px] sm:text-[11px]", active ? "text-indigo-400" : "text-gray-400")}>
             <Icon className="h-6 w-6" />
             {label}
           </Link>

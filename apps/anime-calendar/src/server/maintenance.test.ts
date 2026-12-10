@@ -12,7 +12,7 @@ process.env.DATABASE_DRIVER = process.env.POSTGRES_TEST === "1" ? "postgres" : "
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), "maintenance-test-"));
 const { db } = await import("./db");
 const { maintenance, maintenanceActive, maintenancePath, beginMaintenanceWork } = await import("./maintenance");
-const { createRoom, roomView, roomCommand } = await import("./rooms");
+const { createRoom, roomView, roomCommand, roomForTitle } = await import("./rooms");
 const { maintenanceTick } = await import("./maintenance-loop");
 const { startMaintenanceHttpTracking } = await import("./maintenance-http");
 const { proxy } = await import("../proxy");
@@ -31,6 +31,33 @@ it("does not enter maintenance before its server deadline and fails closed on a 
   expect(maintenanceActive()).toBe(false);
   writeFileSync(maintenancePath(), "broken");
   expect(maintenanceActive()).toBe(true);
+});
+it("pauses only live rooms without reviving idle rooms at or beyond the six-hour cutoff", () => {
+  const timestamp = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(timestamp);
+  try {
+    const cutoff = Math.floor(timestamp / 1000) - 6 * 3600;
+    const stale = createRoom(owner, 10, 1, [], 30, true);
+    const held = createRoom(owner, 11, 1, []);
+    const live = createRoom(owner, 12, 1, [], 20, true);
+    db.prepare("UPDATE watch_rooms SET last_activity = ? WHERE id = ?").run(cutoff, stale.id);
+    db.prepare("UPDATE watch_rooms SET last_activity = ?, state = ? WHERE id = ?")
+      .run(cutoff - 1, JSON.stringify({ ...held.state, hold: [owner.id] }), held.id);
+    db.prepare("UPDATE watch_rooms SET last_activity = ? WHERE id = ?").run(cutoff + 1, live.id);
+    const idleRows = () => db.prepare("SELECT id, state, last_activity FROM watch_rooms WHERE id IN (?, ?) ORDER BY id").all(stale.id, held.id);
+    const before = idleRows();
+    expect(roomForTitle(owner.id, 10)).toBeNull();
+    writeFileSync(maintenancePath(), JSON.stringify(plan()));
+    maintenanceTick();
+    clock.mockReturnValue(timestamp + 2000);
+    maintenanceTick();
+    expect(idleRows()).toEqual(before);
+    for (const room of [stale, held]) {
+      expect(roomForTitle(owner.id, room.anilistId)).toBeNull();
+      expect(() => roomView(owner.id, room.id)).toThrow(/Комната закончилась/);
+    }
+    expect(roomView(owner.id, live.id).state).toMatchObject({ playing: false, pos: 20, at: timestamp });
+  } finally { clock.mockRestore(); }
 });
 it("pauses and persists rooms once, and does not acknowledge readiness while work is running", () => {
   const room = createRoom(owner, 10, 1, [], 30, true);

@@ -6,6 +6,10 @@ on:
     branches: [main]
   workflow_dispatch:
   workflow_call:
+    inputs:
+      full_layout:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -57,7 +61,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.server == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: apps/anime-calendar
@@ -82,7 +86,27 @@ jobs:
       - run: npm audit --audit-level=low
       - run: npm run typecheck
       - run: npm test -- --reporter=default --reporter=junit --outputFile=test-results.xml
-      - run: npm run build
+      # The application Dockerfile runs the production Next.js build. Test that
+      # image directly, including its startup and migrations, without publishing it.
+      - name: Build server for layout checks
+        run: docker build --tag ht-layout:test .
+      - name: Install layout runner and Chromium
+        working-directory: scripts/ci/layout
+        run: |
+          npm ci --ignore-scripts
+          ./node_modules/.bin/playwright-core install --with-deps --only-shell chromium
+      - name: Check responsive layout
+        working-directory: scripts/ci/layout
+        env:
+          LAYOUT_MODE: ${{ inputs.full_layout && 'full' || 'quick' }}
+        run: npm test -- "$LAYOUT_MODE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: responsive-layout
+          path: scripts/ci/layout/report/
+          retention-days: 14
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

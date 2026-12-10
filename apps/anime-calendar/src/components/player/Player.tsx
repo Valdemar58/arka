@@ -17,7 +17,7 @@ import { DesktopRecovery } from "@/lib/desktop-recovery";
 import { mediaReady } from "@/lib/media-readiness";
 import { cx, ErrorBox, Spinner } from "../ui";
 import { StreamStatus, type Stage } from "./StreamStatus";
-import { connectDesktop, type DesktopDiagnostics } from "@/lib/desktop-transport";
+import { connectDesktop, mobileMediaSource, type DesktopDiagnostics } from "@/lib/desktop-transport";
 
 // Плеер серии: поток Jellyfin через календарь (HLS — hls.js, Safari — сам), ASS — JASSUB (libass в браузере,
 // шрифты из вложений файла), остальные субтитры — <track> (Jellyfin отдаёт их как WebVTT). Смена озвучки — новая
@@ -325,12 +325,33 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
     remap.current = null;
     let alive = true;
     let disconnectDesktop: (() => void) | undefined;
+    let detachMedia: (() => void) | undefined;
     const at = info.start;
     startAt.current = at;
     const attach = async () => {
       if (info.desktop) {
-        disconnectDesktop = await connectDesktop(info.desktop.lease, value => { if (alive) { setDesktopNet(value); connectionReport.current?.(value); } }, new URLSearchParams(location.search).get("relay") === "1");
+        let unavailable = false;
+        const Source = info.desktop.bytes ? mobileMediaSource(window) : undefined;
+        const transport = await connectDesktop(info.desktop.lease, value => {
+          if (value.progress) value.progress.loader = !Source ? "native" : Source === window.MediaSource ? "mse" : "managed";
+          unavailable = value.mode === "closed" && !value.directBytes && !value.relayBytes;
+          if (alive) { setDesktopNet(value); connectionReport.current?.(value); }
+        }, new URLSearchParams(location.search).get("relay") === "1", Boolean(Source));
+        disconnectDesktop = transport;
         if (!alive) { disconnectDesktop(); return; }
+        // An unsupported direct-only browser must not start a native HTTP media request.
+        if (unavailable) { setLoading(false); return; }
+        if (Source && info.desktop.bytes) {
+          const { attachDesktopMedia } = await import("@/lib/desktop-media-source");
+          if (!alive) return;
+          hls.current?.destroy(); hls.current = null;
+          setStage({ step: "fragment", since: Date.now() });
+          detachMedia = attachDesktopMedia(v, Source, transport.readRange, info.desktop.bytes, at, info.duration,
+            reason => { if (alive) { setError(reason); setLoading(false); } });
+          v.volume = volume;
+          if (!roomRef.current || roomRef.current.state.playing) await playback.current!.setPlaying(true);
+          return;
+        }
       }
       hls.current?.destroy();
       hls.current = null;
@@ -436,7 +457,7 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
       if (!roomRef.current || roomRef.current.state.playing) await playback.current!.setPlaying(true);
     };
     void attach().catch(e => { if (alive) { setError(e); setLoading(false); } });
-    return () => { alive = false; disconnectDesktop?.(); };
+    return () => { alive = false; detachMedia?.(); disconnectDesktop?.(); };
     // volume — только начальное значение
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [info, started]);
@@ -708,7 +729,7 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
       was = buffering;
       const bw = hls.current?.bandwidthEstimate;
       const net = desktopNetRef.current;
-      rm.report({ telemetry: { client: /Safari/.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|Edg|FxiOS/.test(navigator.userAgent) ? "safari" : "other", element: controls?.current?.diagnostics?.(), transport: { mode: net?.mode, ice: net?.progress?.ice, channel: net?.progress?.channel, packets: net?.progress?.packets, directBytes: net?.directBytes, relayBytes: net?.relayBytes, rangeRequests: net?.progress?.rangeRequests, rangeCompleted: net?.progress?.rangeCompleted, rangeCancelled: net?.progress?.rangeCancelled, queuedRanges: net?.progress?.queuedRanges, activeOffset: net?.progress?.activeOffset, activeLength: net?.progress?.activeLength } }, playbackError: Boolean(error) || desktopUnavailable, buffering, bw: bw && Number.isFinite(bw) ? Math.round(bw) : null, drift: drift.current, position: v.currentTime, buffered: Array.from({ length: Math.min(b.length, 16) }, (_, i) => [b.start(i), b.end(i)] as [number, number]) });
+      rm.report({ telemetry: { client: /Safari/.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|Edg|FxiOS/.test(navigator.userAgent) ? "safari" : "other", element: controls?.current?.diagnostics?.(), transport: { loader: net?.progress?.loader, mode: net?.mode, ice: net?.progress?.ice, channel: net?.progress?.channel, packets: net?.progress?.packets, directBytes: net?.directBytes, relayBytes: net?.relayBytes, rangeRequests: net?.progress?.rangeRequests, rangeCompleted: net?.progress?.rangeCompleted, rangeCancelled: net?.progress?.rangeCancelled, queuedRanges: net?.progress?.queuedRanges, activeOffset: net?.progress?.activeOffset, activeLength: net?.progress?.activeLength } }, playbackError: Boolean(error) || desktopUnavailable, buffering, bw: bw && Number.isFinite(bw) ? Math.round(bw) : null, drift: drift.current, position: v.currentTime, buffered: Array.from({ length: Math.min(b.length, 16) }, (_, i) => [b.start(i), b.end(i)] as [number, number]) });
     };
     tick(true);
     const fast = setInterval(() => tick(false), 500);
@@ -729,7 +750,9 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
       const eligible = !rm.state.playing && rm.state.hold.length > 0 && !mediaReady({ readyState: v.readyState, seeking: v.seeking, ahead, position: v.currentTime, duration: v.duration }) && !v.ended && ahead <= 0.5 && !autoplayBlocked;
       if (!recovery.observe(Date.now(), eligible, `${net?.progress?.packets ?? 0}:${net?.directBytes ?? 0}:${net?.relayBytes ?? 0}`)) return;
       const target = positionAt(rm.state, rm.serverNow());
-      v.load(); v.currentTime = Math.max(0, Math.min(target, (info.duration || Infinity) - 0.1));
+      // Reloading a MediaSource URL detaches its buffers. Its reader retries in place.
+      if (!v.src.startsWith("blob:")) v.load();
+      playback.current!.setPosition(Math.max(0, Math.min(target, (info.duration || Infinity) - 0.1)));
     }, 1000);
     return () => clearInterval(timer);
   }, [desktopRoom, started, info, desktopNet?.mode, autoplayBlocked]);
@@ -774,8 +797,11 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
     // Следующая серия открылась уже во весь экран (обёртка развёрнута) — сразу в этом виде
     const v = video.current;
     const onFs = () => setFull(Boolean(document.fullscreenElement));
-    const onNativeBegin = () => { nativeFullscreen.current = true; setFull(true); };
     let exitTimer: ReturnType<typeof setTimeout> | undefined;
+    const onNativeBegin = () => {
+      clearTimeout(exitTimer); playback.current!.cancelTransition();
+      nativeFullscreen.current = true; setFull(true);
+    };
     const isPiP = () => document.pictureInPictureElement === v || (v as (HTMLVideoElement & { webkitPresentationMode?: string }) | null)?.webkitPresentationMode === "picture-in-picture" || pictureInPicture.current;
     const onNativeEnd = () => {
       nativeFullscreen.current = false; setFull(false); playback.current!.transition();
@@ -797,6 +823,7 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
       v?.removeEventListener("webkitbeginfullscreen", onNativeBegin);
       v?.removeEventListener("webkitendfullscreen", onNativeEnd);
       clearTimeout(exitTimer);
+      playback.current?.cancelTransition();
       v?.removeEventListener("webkitpresentationmodechanged", onPiP);
       v?.removeEventListener("enterpictureinpicture", onEnterPiP);
       v?.removeEventListener("leavepictureinpicture", onLeavePiP);
@@ -806,8 +833,20 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
   useEffect(() => {
     if (!started || !info || !("mediaSession" in navigator)) return;
     return bindMediaSession(navigator.mediaSession, {
-      play: () => { const r = roomRef.current; if (r?.state.playing && video.current?.paused) { void playback.current!.setPlaying(true, true); return; } if (r && !r.canControl) return; if (r) playback.current!.request("play", video.current?.currentTime || 0); void playback.current!.setPlaying(true, true); },
-      pause: () => { const r = roomRef.current; if (r && !r.canControl) return; if (r) playback.current!.request("pause", video.current?.currentTime || 0); void playback.current!.setPlaying(false); },
+      play: () => {
+        const r = roomRef.current;
+        if (r?.state.session && r.state.session.phase !== "watching") return;
+        if (r?.state.playing && video.current?.paused) { void playback.current!.setPlaying(true, true); return; }
+        if (r && !r.canControl) return;
+        if (r) playback.current!.request("play", video.current?.currentTime || 0);
+        void playback.current!.setPlaying(true, true);
+      },
+      pause: () => {
+        const r = roomRef.current;
+        if (r && (!r.canControl || (r.state.session && r.state.session.phase !== "watching"))) return;
+        if (r) playback.current!.request("pause", video.current?.currentTime || 0);
+        void playback.current!.setPlaying(false);
+      },
       seek, position: () => video.current?.currentTime || 0, duration: () => info.duration || video.current?.duration || 0, rate: () => video.current?.playbackRate || 1, paused: () => video.current?.paused ?? true,
     });
   }, [started, info, seek]);
@@ -844,6 +883,12 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
+      if (e.key === "Escape" && menu && !e.defaultPrevented && box.current?.contains(el)) {
+        e.preventDefault();
+        setMenu(false);
+        box.current.querySelector<HTMLButtonElement>(".player-settings > button")?.focus({ preventScroll: true });
+        return;
+      }
       if (e.defaultPrevented || el.closest("input, textarea, select, button, a, [role='button'], [role='checkbox'], [contenteditable]") || e.ctrlKey || e.metaKey || e.altKey) return;
       const v = video.current;
       if (!v) return;
@@ -901,7 +946,7 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
 
   return (
     <div ref={box} onPointerMove={wake} onPointerDown={wake} onMouseLeave={() => setIdle(true)}
-      className={cx("player group relative w-full overflow-hidden bg-black", full ? "h-dvh" : "aspect-video rounded-xl ring-1 ring-gray-700", desktopUnavailable && "min-h-72", hidden && "cursor-none")}>
+      className={cx("player group relative w-full overflow-hidden bg-black", full ? "h-dvh" : "h-full rounded-xl ring-1 ring-gray-700", hidden && "cursor-none")}>
       {/* Размер текстовых субтитров (реплики <track>) */}
       <style>{`.ac-video::cue { font-size: ${subSize}%; }`}</style>
       <video ref={video} className="ac-video h-full w-full" playsInline preload="auto"
@@ -926,7 +971,7 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
       {!started && <Preview preview={preview} start={info?.start ?? 0} ready={Boolean(info)} onPlay={() => setStarted(true)} />}
       {started && autoplayBlocked && !error && <div className="absolute inset-0 z-30 grid place-content-center gap-3 bg-black/75 p-5 text-center"><p className="text-sm text-gray-200">Браузер ожидает нажатия для запуска видео со звуком</p><button className="min-h-11 rounded-lg bg-gray-800 px-4 py-2 text-sm text-white hover:bg-gray-700 focus-visible:outline-2 focus-visible:outline-accent-400" onClick={() => { void playback.current!.setPlaying(true, true).then(() => { if (roomRef.current && !roomRef.current.state.playing) void playback.current!.setPlaying(false); }); }}>Включить видео и звук</button></div>}
       {started && loading && !error && !desktopUnavailable && <div className="pointer-events-none absolute inset-0 grid place-items-center"><Spinner className="h-10 w-10 text-white/80" /></div>}
-      {desktopUnavailable && !error && <div role="alert" className="absolute inset-0 z-30 grid place-content-center overflow-y-auto bg-black/95 p-4"><div className="mx-auto max-w-lg space-y-3"><p className="font-medium text-gray-100">Не удалось подключить видеопоток</p><p className="text-sm leading-relaxed text-gray-300">{desktopNet.reason}</p><button className="min-h-11 rounded-lg bg-gray-800 px-4 py-2 text-sm text-gray-100 hover:bg-gray-700 focus-visible:outline-2 focus-visible:outline-accent-400" onClick={() => void open({ start: video.current?.currentTime || 0 })}>Повторить подключение</button></div></div>}
+      {desktopUnavailable && !error && <div role="alert" className="absolute inset-0 z-30 grid content-center-safe justify-center overflow-y-auto bg-black/95 p-4"><div className="mx-auto max-w-lg space-y-3"><p className="font-medium text-gray-100">Не удалось подключить видеопоток</p><p className="text-sm leading-relaxed text-gray-300">{desktopNet.reason}</p><button className="min-h-11 rounded-lg bg-gray-800 px-4 py-2 text-sm text-gray-100 hover:bg-gray-700 focus-visible:outline-2 focus-visible:outline-accent-400" onClick={() => void open({ start: video.current?.currentTime || 0 })}>Повторить подключение</button></div></div>}
       {/* Состояние потока: пока грузится (или по кнопке «i») — что делает Jellyfin и раздача */}
       {desktopRoom && !desktopUnavailable && !error && started && (loading || showStatus || stalled || (desktopNet?.mode === "closed" && !playing)) && <div className="absolute inset-x-4 bottom-20 rounded-lg bg-black/85 p-3 text-sm text-gray-200">
         <p>{desktopNet?.mode === "closed" ? desktopNet.reason : stalled ? "Хост не доставляет видео. Проверьте подключение или выберите другой источник комнаты." : loading ? "Получаем видео с desktop-хоста…" : "Подготовленная копия H.264/AAC · перемотка по файлу"}</p>
@@ -938,7 +983,7 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
           onRestart={() => restart(false)} onCompat={() => restart(true)} onClose={showStatus ? () => setShowStatus(false) : undefined} />
       )}
       {/* Ошибка — только когда картинка встала: пока идёт запас, плеер восстанавливается молча */}
-      {Boolean(error) && (!playing || loading) && <div className="absolute inset-x-6 top-1/3"><ErrorBox error={error} />{desktopRoom && <button className="mt-3 rounded-lg bg-gray-800 px-3 py-2 text-sm text-gray-200 hover:bg-gray-700" onClick={() => void open({ start: video.current?.currentTime || 0 })}>Повторить подключение</button>}</div>}
+      {Boolean(error) && (!playing || loading) && <div className="absolute inset-x-4 top-3 bottom-20 overflow-y-auto content-center-safe"><ErrorBox error={error} />{desktopRoom && <button className="mt-3 rounded-lg bg-gray-800 px-3 py-2 text-sm text-gray-200 hover:bg-gray-700" onClick={() => void open({ start: video.current?.currentTime || 0 })}>Повторить подключение</button>}</div>}
       {frame && <FrameLayer frame={frame} video={video.current} />}
       {seg && !autoSkip && (
         <button onClick={() => { skipped.current.add(`${seg.kind}:${seg.start}`); seek(seg.end); }}
@@ -947,7 +992,7 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
         </button>
       )}
       {countdown !== null && next && (
-        <div className="absolute bottom-24 right-4 z-30 w-72 space-y-2 rounded-xl bg-black/85 p-4 text-sm text-white shadow-2xl ring-1 ring-white/10">
+        <div className="absolute bottom-20 right-2 z-30 max-h-[calc(100%-5.5rem)] w-72 max-w-[calc(100%-1rem)] space-y-2 overflow-y-auto rounded-xl bg-black/85 p-4 text-sm text-white shadow-2xl ring-1 ring-white/10">
           <p className="text-gray-300">Следующая — <b className="text-white">{next.label}</b> через {countdown} с</p>
           <div className="h-1 overflow-hidden rounded-full bg-white/15"><div className="h-full bg-accent-400 transition-all duration-1000 ease-linear" style={{ width: `${(1 - countdown / 10) * 100}%` }} /></div>
           <div className="flex gap-2">
@@ -964,7 +1009,7 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
 
 
       {/* Панель управления */}
-      <div className={cx("absolute inset-x-0 bottom-0 z-10 bg-linear-to-t from-black/85 to-transparent px-3 pb-2 pt-10 transition-opacity", hidden && "pointer-events-none opacity-0")}>
+      <div className={cx("absolute inset-x-0 bottom-0 bg-linear-to-t from-black/85 to-transparent px-3 pb-2 pt-10 transition-opacity", menu ? "z-40" : "z-10", hidden && "pointer-events-none opacity-0")}>
         <SeekBar duration={duration} time={time} buffered={buffered} chapters={info?.chapters ?? []} onSeek={seek} pct={pct}
           cached={status?.stream?.cached ?? []} trick={info?.trickplay ?? null} segments={info?.segments ?? []} video={video} />
         <div className="player-controls mt-1 flex items-center gap-1 text-white">
@@ -973,15 +1018,15 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
           </Ctl>
           <Ctl onClick={() => seek(time - 10)} label="Назад 10 с (←)"><BackwardIcon className="h-5 w-5" /></Ctl>
           <Ctl onClick={() => seek(time + 10)} label="Вперёд 10 с (→)"><ForwardIcon className="h-5 w-5" /></Ctl>
-          <div className="hidden lg:contents"><Ctl onClick={() => setVol(muted || volume === 0 ? 1 : 0)} label="Звук (M)">
+          <div className="player-wide contents"><Ctl onClick={() => setVol(muted || volume === 0 ? 1 : 0)} label="Звук (M)">
             {muted || volume === 0 ? <SpeakerXMarkIcon className="h-5 w-5" /> : <SpeakerWaveIcon className="h-5 w-5" />}
           </Ctl></div>
           <input type="range" min={0} max={1} step={0.05} value={muted ? 0 : volume} onChange={(e) => setVol(Number(e.target.value))}
-            aria-label="Громкость" className="hidden w-20 accent-white lg:block" />
+            aria-label="Громкость" className="player-wide w-20 accent-white" />
           <span className="player-time ml-1 shrink-0 whitespace-nowrap text-[10px] tabular-nums text-white/80 lg:ml-2 lg:text-xs">{clock(time)} / {clock(duration)}</span>
           <span className="flex-1" />
           {next && (
-            <button onClick={next.go} className="hidden rounded-md px-2 py-1 text-xs font-medium text-white/90 hover:bg-white/15 lg:block" title="Следующая серия (N)">
+            <button onClick={next.go} className="player-wide max-w-36 truncate rounded-md px-2 py-1 text-xs font-medium text-white/90 hover:bg-white/15" title="Следующая серия (N)">
               {next.label} ›
             </button>
           )}
@@ -1000,8 +1045,8 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
             onAutoSkip={() => { store.set(AUTOSKIP_KEY, autoSkip ? "0" : "1"); setAutoSkip(!autoSkip); }}
             onAudio={(i) => { if (info && i !== info.audioIndex) void open({ audio: i, start: video.current?.currentTime ?? 0 }); }}
             onSub={chooseSub} onDelay={changeDelay} />
-          <div className="hidden lg:contents">{started && !desktopRoom && <Ctl onClick={() => void translateFrame()} label="Перевести надписи в кадре (T)"><ViewfinderCircleIcon className="h-5 w-5" /></Ctl>}</div>
-          <div className="hidden lg:contents"><Ctl onClick={() => setShowStatus((x) => !x)} label="Состояние потока"><InformationCircleIcon className="h-5 w-5" /></Ctl></div>
+          <div className="player-wide contents">{started && !desktopRoom && <Ctl onClick={() => void translateFrame()} label="Перевести надписи в кадре (T)"><ViewfinderCircleIcon className="h-5 w-5" /></Ctl>}</div>
+          <div className="player-wide contents"><Ctl onClick={() => setShowStatus((x) => !x)} label="Состояние потока"><InformationCircleIcon className="h-5 w-5" /></Ctl></div>
           <Ctl onClick={fullscreen} label="Во весь экран (F)">
             {full ? <ArrowsPointingInIcon className="h-5 w-5" /> : <ArrowsPointingOutIcon className="h-5 w-5" />}
           </Ctl>
@@ -1024,9 +1069,9 @@ function Preview({ preview, start, ready, onPlay }: {
           <PlayIcon className="ml-1 h-10 w-10" />
         </button>
       </div>
-      <div className="absolute inset-x-0 bottom-0 space-y-1.5 p-3 sm:p-8">
+      <div className="player-preview-caption absolute inset-x-0 bottom-0 space-y-1.5 p-3 sm:p-8">
         {preview && <p className="truncate text-sm font-semibold text-white sm:text-2xl">{preview.heading}</p>}
-        {preview?.text && <p className="hidden line-clamp-3 max-w-3xl text-sm text-gray-200 sm:block sm:text-base">{preview.text}</p>}
+        {preview?.text && <p className="player-preview-text line-clamp-3 max-w-3xl text-base text-gray-200">{preview.text}</p>}
         <p className="text-sm text-gray-300">
           {start > 5 ? `Продолжить с ${clock(start)}` : ready ? "С начала" : "Готовлю поток…"}
         </p>
@@ -1078,10 +1123,10 @@ function Settings({ open, onToggle, onClose, info, sub, speed, speedLocked, onSp
     <div ref={root} className="player-settings relative shrink-0">
       <Ctl onClick={onToggle} label="Настройки"><Cog6ToothIcon className={cx("h-5 w-5 transition-transform", open && "rotate-45")} /></Ctl>
       {open && (
-        <div className="player-settings-menu absolute bottom-11 right-0 z-10 max-h-[min(24rem,70dvh)] w-72 overflow-y-auto overscroll-contain rounded-lg bg-gray-900/95 p-1 text-sm text-gray-100 shadow-xl ring-1 ring-gray-700">
+        <div className="player-settings-menu absolute bottom-11 right-0 z-10 w-72 overflow-y-auto overscroll-contain rounded-lg bg-gray-900/95 p-1 text-sm text-gray-100 shadow-xl ring-1 ring-gray-700">
           {page === "main" && (
             <>
-              <div className="lg:hidden">{mobileActions}</div>
+              <div className="player-compact hidden">{mobileActions}</div>
               <Row label="Скорость" value={speedLocked ? "1× · в комнате" : speedLabel(speed)} onClick={speedLocked ? undefined : () => setPage("speed")} />
               <Row label="Качество" value={`${QUALITIES.find((q) => q.value === quality)?.label ?? "Авто"}${compat ? " · H.264" : ""}`} onClick={() => setPage("quality")} />
               {info && info.audio.length > 1 && <Row label="Озвучка" value={audio?.label ?? "—"} onClick={() => setPage("audio")} />}

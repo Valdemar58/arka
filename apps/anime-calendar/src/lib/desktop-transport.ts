@@ -1,14 +1,27 @@
 import { api } from "./client";
 import { candidateKinds, type DirectProgress } from "./connection-diagnostics";
 export type DesktopDiagnostics = { mode: "connecting" | "direct" | "relay" | "recovering" | "closed"; reason: string; notice?: string; directBytes: number; relayBytes: number; progress?: DirectProgress };
-export async function connectDesktop(lease: string, report: (d: DesktopDiagnostics) => void, forceRelay = false) {
+export type DesktopRangeReader = (offset: number, length: number, signal: AbortSignal) => Promise<ArrayBuffer>;
+
+// iPadOS may report a desktop user agent. Keep native Range playback on other platforms.
+export function mobileMediaSource(browser: {
+  navigator: Pick<Navigator, "userAgent" | "maxTouchPoints">;
+  ManagedMediaSource?: typeof MediaSource; MediaSource?: typeof MediaSource;
+}) {
+  const { userAgent, maxTouchPoints } = browser.navigator;
+  if (!/iPhone|iPad|iPod/.test(userAgent) && !(/Macintosh/.test(userAgent) && maxTouchPoints > 1)) return;
+  return [browser.ManagedMediaSource, browser.MediaSource].find(source =>
+    source?.isTypeSupported('video/mp4; codecs="avc1.42E01E"') && source.isTypeSupported('audio/mp4; codecs="mp4a.40.2"'));
+}
+
+export async function connectDesktop(lease: string, report: (d: DesktopDiagnostics) => void, forceRelay = false, inPage = false) {
   let stopped = false, serial = 0, channel: RTCDataChannel | null = null, pc: RTCPeerConnection | null = null;
   let pending: { id: number; bytes: Uint8Array; offset: number; resolve: (b: ArrayBuffer) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> } | null = null;
   let queue = Promise.resolve();
   let generation = 1, lastNegotiation = 0;
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   let initialTimer: ReturnType<typeof setTimeout> | undefined;
-  let initialFailure = "", relayEnabled = true;
+  let initialFailure = "", relayEnabled = false;
   const lifetime = new AbortController();
   function closePeer() { const old = pc; pc = null; channel = null; old?.close(); if (pending) { clearTimeout(pending.timer); pending.reject(new Error("Соединение заменено")); pending = null; } }
   const diagnostic: DesktopDiagnostics = { mode: "connecting", reason: "Проверяем прямой канал", directBytes: 0, relayBytes: 0 };
@@ -58,21 +71,41 @@ export async function connectDesktop(lease: string, report: (d: DesktopDiagnosti
     throw new Error("Подключение закрыто");
   }
 
+  // Both media loaders share the same ordered channel. A host accepts one request at a time.
+  const readRange: DesktopRangeReader = (offset, length, signal) => {
+    if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length < 1 || length > 1024 * 1024)
+      return Promise.reject(new Error("Некорректный диапазон"));
+    progress.rangeRequests = (progress.rangeRequests ?? 0) + 1;
+    progress.queuedRanges = (progress.queuedRanges ?? 0) + 1;
+    const result = queue.then(async () => {
+      progress.activeOffset = offset; progress.activeLength = length; snapshot();
+      try {
+        const bytes = await read(offset, length, signal);
+        signal.throwIfAborted();
+        progress.rangeCompleted = (progress.rangeCompleted ?? 0) + 1;
+        return bytes;
+      } catch (e) {
+        if (signal.aborted) progress.rangeCancelled = (progress.rangeCancelled ?? 0) + 1;
+        else if (!stopped) publish("closed", (e as Error).message);
+        throw e;
+      } finally {
+        progress.queuedRanges = Math.max(0, (progress.queuedRanges ?? 1) - 1);
+        delete progress.activeOffset; delete progress.activeLength; snapshot();
+      }
+    });
+    queue = result.then(() => {}, () => {});
+    return result;
+  };
   const message = (e: MessageEvent) => {
     if (e.data?.type !== "desktop-range" || e.data.lease !== lease || !e.ports[0]) return;
     const { offset, length } = e.data, port = e.ports[0];
-    if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length < 1 || length > 1024 * 1024) { port.postMessage({ error: "Некорректный диапазон" }); return; }
     const request = new AbortController();
-    progress.rangeRequests = (progress.rangeRequests ?? 0) + 1;
-    progress.queuedRanges = (progress.queuedRanges ?? 0) + 1;
-    port.onmessage = e => { if (e.data?.cancel && !request.signal.aborted) { progress.rangeCancelled = (progress.rangeCancelled ?? 0) + 1; request.abort(); snapshot(); } };
+    port.onmessage = e => { if (e.data?.cancel) request.abort(); };
     const heartbeat = setInterval(() => port.postMessage({ waiting: true }), 5000);
-    queue = queue.catch(() => {}).then(async () => {
-      progress.activeOffset = offset; progress.activeLength = length; snapshot();
-      try { const bytes = await read(offset, length, request.signal); progress.rangeCompleted = (progress.rangeCompleted ?? 0) + 1; port.postMessage({ bytes }, [bytes]); }
-      catch (e) { if (!stopped && !request.signal.aborted) publish("closed", (e as Error).message); port.postMessage({ error: (e as Error).message }); }
-      finally { progress.queuedRanges = Math.max(0, (progress.queuedRanges ?? 1) - 1); delete progress.activeOffset; delete progress.activeLength; snapshot(); clearInterval(heartbeat); port.close(); }
-    });
+    void readRange(offset, length, request.signal).then(
+      bytes => port.postMessage({ bytes }, [bytes]),
+      e => port.postMessage({ error: (e as Error).message }),
+    ).finally(() => { clearInterval(heartbeat); port.close(); });
   };
   const signal = async () => {
     try {
@@ -85,23 +118,30 @@ export async function connectDesktop(lease: string, report: (d: DesktopDiagnosti
   };
   const initial = await signal();
   generation = initial.generation;
-  relayEnabled = initial.relayEnabled !== false;
-  let canBridge = false;
-  if ("serviceWorker" in navigator && window.isSecureContext) {
+  relayEnabled = initial.relayEnabled === true;
+  let canBridge = inPage;
+  if (!inPage && "serviceWorker" in navigator && window.isSecureContext) {
     navigator.serviceWorker.addEventListener("message", message);
     try {
       await navigator.serviceWorker.register("/desktop-stream-sw.js", { scope: "/" });
       await Promise.race([navigator.serviceWorker.ready, new Promise((_, reject) => setTimeout(() => reject(new Error("Service worker timeout")), 5000))]);
       if (!navigator.serviceWorker.controller) await new Promise<void>(resolve => { const t = setTimeout(done, 2000); function done() { clearTimeout(t); navigator.serviceWorker.removeEventListener("controllerchange", done); resolve(); } navigator.serviceWorker.addEventListener("controllerchange", done, { once: true }); });
       canBridge = Boolean(navigator.serviceWorker.controller);
-    } catch { /* Native HTTP Range relay remains available without a service worker. */ }
+    } catch { /* Native HTTP Range is only available with explicit server permission. */ }
   }
   if (!relayEnabled && (forceRelay || !canBridge || typeof RTCPeerConnection === "undefined")) {
     progress.browser = "unsupported";
     failInitial(forceRelay ? "Передача через сервер отключена. Откройте просмотр без параметра relay." : "Браузер не подключил прямой видеоканал. Перезагрузите страницу; серверная ретрансляция отключена.");
-  } else initialTimer = setTimeout(() => {
-    if (!diagnostic.directBytes && !diagnostic.relayBytes) failInitial(relayEnabled ? "Хост не начал передачу за 30 секунд. Проверьте устройство и повторите подключение." : "Прямое соединение не установлено за 30 секунд. Возможна блокировка UDP, NAT или VPN. Серверная ретрансляция отключена; попробуйте другую сеть и повторите подключение.");
-  }, 30000);
+  } else watchFirstRange();
+  // A single packet is progress, but the browser cannot play an incomplete range.
+  // Keep the timeout until the first range completes, then allow buffered failover.
+  function watchFirstRange() {
+    if (diagnostic.directBytes || diagnostic.relayBytes || stopped || initialFailure) return;
+    clearTimeout(initialTimer);
+    initialTimer = setTimeout(() => {
+      failInitial(relayEnabled ? "Хост не передал данные за 30 секунд. Проверьте устройство и повторите подключение." : "Не удалось получить видео напрямую за 30 секунд. Сеть или VPN могут блокировать соединение. Серверная ретрансляция отключена. Попробуйте другую сеть.");
+    }, 30000);
+  }
   async function negotiate(iceServers: RTCIceServer[]) {
     closePeer();
     if (initialFailure || !(canBridge && !forceRelay && typeof RTCPeerConnection !== "undefined")) return;
@@ -136,7 +176,7 @@ export async function connectDesktop(lease: string, report: (d: DesktopDiagnosti
       p.bytes.set(new Uint8Array(data, 8), p.offset); p.offset += data.byteLength - 8;
       if (data.byteLength > 8) {
         progress.packets++; if (progress.packets === 1) snapshot();
-        clearTimeout(initialTimer); clearTimeout(p.timer);
+        watchFirstRange(); clearTimeout(p.timer);
         p.timer = setTimeout(() => { if (pending !== p) return; pending = null; closePeer(); p.reject(new Error("Прямой канал перестал передавать данные")); }, 8000);
       }
       if (p.offset === p.bytes.length) { clearTimeout(p.timer); pending = null; p.resolve(p.bytes.buffer as ArrayBuffer); }
@@ -156,7 +196,7 @@ export async function connectDesktop(lease: string, report: (d: DesktopDiagnosti
     if (polling || stopped || initialFailure) return; polling = true;
     try {
       const s = await signal(); if (stopped || initialFailure) return;
-      relayEnabled = s.relayEnabled !== false;
+      relayEnabled = s.relayEnabled === true;
       if (s.generation !== generation) { generation = s.generation; publish("recovering", "Переключаемся на хост с той же версией файла"); await negotiate(s.iceServers); return; }
       if (!pc && canBridge && !forceRelay && !s.recovering && Date.now() - lastNegotiation > 10000) { await negotiate(s.iceServers); return; }
       if (s.recovering) publish("recovering", "Связь с хостом потеряна · ищем доступную копию");
@@ -175,5 +215,6 @@ export async function connectDesktop(lease: string, report: (d: DesktopDiagnosti
   }, 1000);
   const openingChannel = channel as RTCDataChannel | null;
   if (openingChannel && openingChannel.readyState !== "open") await new Promise<void>(resolve => { const t = setTimeout(done, 4000); function done() { clearTimeout(t); openingChannel?.removeEventListener("open", done); resolve(); } openingChannel!.addEventListener("open", done, { once: true }); });
-  return () => { stopped = true; clearTimeout(initialTimer); clearTimeout(noticeTimer); lifetime.abort(); clearInterval(timer); closePeer(); navigator.serviceWorker?.removeEventListener("message", message); if (pending) { clearTimeout(pending.timer); pending.reject(new Error("Поток закрыт")); pending = null; } void fetch("/api/desktop/stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "close", lease }), keepalive: true }); };
+  const disconnect = () => { stopped = true; clearTimeout(initialTimer); clearTimeout(noticeTimer); lifetime.abort(); clearInterval(timer); closePeer(); navigator.serviceWorker?.removeEventListener("message", message); void fetch("/api/desktop/stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "close", lease }), keepalive: true }); };
+  return Object.assign(disconnect, { readRange });
 }

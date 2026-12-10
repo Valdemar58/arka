@@ -284,6 +284,7 @@ class Installation:
         flags_prepare(config, values, application)
         write_env(self.root / "server.env", values)
         application["HOME_THEATER_MODULES"] = ",".join(config["modules"])
+        application.setdefault("DESKTOP_RELAY_ENABLED", "0")
         application["OLLAMA_URL"] = "http://ollama:11434" if "llm" in config["modules"] else ""
         if "search" not in config["modules"]:
             application.update(PROWLARR_URL="", PROWLARR_API_KEY="")
@@ -444,7 +445,7 @@ def install(args):
         if name == "prowlarr":
             os.chown(root / "modules" / name, 1000, 1000)
     write_env(root / "server.env", {"POSTGRES_PASSWORD": secrets.token_hex(32)})
-    write_env(root / "application.env", {**INTEGRATIONS, "SESSION_SECRET": secrets.token_hex(32),
+    write_env(root / "application.env", {**INTEGRATIONS, "DESKTOP_RELAY_ENABLED": "0", "SESSION_SECRET": secrets.token_hex(32),
                                          "TORZNAB_API_KEY": secrets.token_hex(32)})
     config = {"schemaVersion": 1, "image": image, "origin": origin,
               "httpPort": args.http_port, "project": args.project, "modules": modules}

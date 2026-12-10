@@ -13,7 +13,7 @@ export function DesktopSource({ room, ep, data, canControl, refresh }: { room: s
   return <section className="space-y-3 rounded-xl bg-gray-800/40 p-4">
     <h3 className="font-semibold">Источник комнаты</h3>
     <label className="block space-y-1 text-sm"><span className="text-gray-400">Хост серии</span>
-      <select aria-label="Хост серии" className="w-full min-w-0 rounded-lg border border-gray-600 bg-gray-900 p-2 text-sm focus-visible:outline-accent-400" disabled={!canControl || busy || !data} value={data?.selected || ""} onChange={e => void select(e.target.value || null)}>
+      <select aria-label="Хост серии" className="form-field w-full min-w-0 p-2 text-sm" disabled={!canControl || busy || !data} value={data?.selected || ""} onChange={e => void select(e.target.value || null)}>
         <option value="">Серверная библиотека / раздача</option>
         {data?.hosts.map(h => <option key={h.id} value={h.id} disabled={!h.online || !h.files.some(f => f.ep === ep)}>{h.name} · {h.label}{!h.online ? " · офлайн" : !h.files.some(f => f.ep === ep) ? " · серия не готова" : ""}</option>)}
         {data?.selected && !data.hosts.some(h => h.id === data.selected) && <option value={data.selected}>Хост недоступен</option>}
@@ -21,7 +21,7 @@ export function DesktopSource({ room, ep, data, canControl, refresh }: { room: s
     </label>
     {data?.active && data.active !== data.selected && <p className="text-xs text-gray-300">Передаёт {data.hosts.find(h => h.id === data.active)?.label || "запасной хост"} · та же версия файла</p>}
     {!canControl && <p className="text-xs text-gray-400">Источник выбирает участник с правом управления.</p>}
-    {data?.selected && <p className="text-xs text-gray-400">Приложение на компьютере хоста должно оставаться открытым; зрителю устанавливать его не нужно. {data.relayEnabled === false ? "Доступно только прямое соединение; некоторые мобильные сети и VPN могут его блокировать." : "При недоступности прямого канала используется серверная ретрансляция."}</p>}
+    {data?.selected && <p className="text-xs text-gray-400">Хосту нужно держать приложение открытым. Зрителю достаточно браузера. {data.relayEnabled === true ? "Если прямое соединение не удастся, видео пойдёт через сервер." : "Видео передаётся только напрямую. Некоторые мобильные сети и VPN могут блокировать соединение."}</p>}
     {error ? <ErrorBox error={error} /> : null}
     {data?.selected && canControl && <Button size="sm" disabled={busy} onClick={() => void select(null)}>Вернуться к серверному источнику</Button>}
   </section>;

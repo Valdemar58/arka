@@ -8,7 +8,9 @@ import type { EventBrief, TitleEvents } from "@/lib/types";
 import { Breadcrumbs, useRememberTitle } from "./Breadcrumbs";
 import { EpisodePicker } from "./Characters";
 import { EVENT_TONE, EventCard, eventHref } from "./Events";
-import { Badge, cx, ErrorBox, Segmented, Skel, TONE_CLASS } from "./ui";
+import { Badge, cx, Segmented, Skel, TONE_CLASS } from "./ui";
+import { PlotEmpty } from "./PlotEmpty";
+import { SectionLoadError } from "./SectionLoadError";
 
 // Карта событий тайтла: «Дорожки» (сюжетные линии по сериям, стрелки причин), «Цепочка» (что привело к событию
 // и к чему оно привело), «Арки» (по аркам карточками). Всё — на «Сюжет на серию N»: дальше — только число скрытого.
@@ -18,7 +20,7 @@ const MODE_KEY = "event-map-mode";
 
 export function EventMapView({ id }: { id: number }) {
   const { data: anime } = useAnime(id);
-  const { data, error, isLoading } = useTitleEvents(id);
+  const { data, error, isLoading, refetch, isFetching } = useTitleEvents(id);
   useRememberTitle(id);
   const [mode, setModeState] = useState<Mode>("lanes");
   useEffect(() => {
@@ -27,23 +29,23 @@ export function EventMapView({ id }: { id: number }) {
   const setMode = (m: Mode) => { setModeState(m); try { localStorage.setItem(MODE_KEY, m); } catch { /* без хранилища — по умолчанию */ } };
   const [selected, setSelected] = useState<string | null>(null);
   const events = useMemo(() => data?.arcs.flatMap((a) => a.events) ?? [], [data]);
-  if (error) return <ErrorBox error={error} />;
   const sel = events.find((e) => e.key === selected) ?? null;
   return (
-    <div className="mx-auto max-w-7xl space-y-4 p-4 sm:p-6">
+    <div className="page-fluid @container/events space-y-4">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="mr-auto">
+        <div className="mr-auto min-w-0">
           <Breadcrumbs items={[{ label: anime ? displayTitle(anime.title) : "Тайтл", href: `/anime/${id}` }, { label: "Карта событий" }]} />
           <h1 className="mt-1 text-2xl font-bold">Карта событий {data && <span className="text-lg font-normal text-gray-500">{events.length}</span>}</h1>
         </div>
         <Segmented value={mode} onChange={setMode} options={[["lanes", "Дорожки"], ["chain", "Цепочка"], ["arcs", "Арки"]]} />
-        {data ? <EpisodePicker anilistId={id} cursor={data.cursor} /> : <Skel className="h-9 w-44 rounded-full" />}
+        {data ? <EpisodePicker anilistId={id} cursor={data.cursor} /> : isLoading && <Skel className="h-9 w-44 rounded-full" />}
       </div>
       {isLoading && <Skel className="h-[520px] w-full rounded-2xl" />}
-      {data && !events.length && <p className="text-gray-400">На эту серию событий пока нет.</p>}
+      {error && <SectionLoadError title="Не удалось загрузить события" error={error} retry={() => void refetch()} busy={isFetching} />}
+      {data && !events.length && <PlotEmpty title="На эту серию событий пока нет" disabled={data.analysisDisabled} />}
       {data && events.length > 0 && mode === "lanes" && <Lanes data={data} events={events} selected={selected} onSelect={setSelected} />}
       {data && events.length > 0 && mode === "chain" && <Chain events={events} center={selected ?? [...events].reverse().find((e) => e.major)?.key ?? events.at(-1)!.key} onSelect={setSelected} />}
-      {data && events.length > 0 && mode === "arcs" && <Arcs data={data} />}
+      {data && events.length > 0 && mode === "arcs" && <div className="page-showcase"><Arcs data={data} /></div>}
       {sel && mode === "lanes" && <div className="max-w-2xl"><EventCard e={sel} /></div>}
     </div>
   );
@@ -73,7 +75,7 @@ function Lanes({ data, events, selected, onSelect }: { data: TitleEvents; events
   const lit = hover ?? selected;
   const links = events.flatMap((e) => e.causes.filter((c) => byKey.has(c.key)).map((c) => ({ from: c.key, to: e.key, kind: c.kind })));
   return (
-    <div className="overflow-x-auto rounded-2xl bg-gray-950 ring-1 ring-gray-800">
+    <div role="region" aria-label="Дорожки событий" tabIndex={0} className="overflow-x-auto rounded-2xl bg-gray-950 ring-1 ring-gray-800">
       <div className="relative" style={{ width: LABEL + total * W + 24, height: height + 28 }}>
         {/* Подписи дорожек */}
         <div className="absolute left-0 top-0 z-10 h-full bg-gray-950/95" style={{ width: LABEL }}>
@@ -154,7 +156,7 @@ function Chain({ events, center, onSelect }: { events: EventBrief[]; center: str
   return (
     <div className="space-y-3">
       <p className="text-sm text-gray-400">Почему случилось «{cen.title}» — причины слева, последствия справа. Нажмите на событие, чтобы поставить его в центр.</p>
-      <div ref={scroller} className="overflow-x-auto rounded-2xl bg-gray-950 p-4 ring-1 ring-gray-800">
+      <div ref={scroller} role="region" aria-label="Цепочка событий" tabIndex={0} className="overflow-x-auto rounded-2xl bg-gray-950 p-4 ring-1 ring-gray-800">
         <div className="relative" style={{ width, height }}>
           <svg className="pointer-events-none absolute inset-0" width={width} height={height} aria-hidden>
             {cells.flatMap((c) => (ev.get(c.key)?.causes ?? []).filter((x) => pos.has(x.key)).map((x) => {
@@ -203,7 +205,7 @@ function Arcs({ data }: { data: TitleEvents }) {
               <span className="min-w-0 flex-1 font-semibold">{a.name ?? "Без арки"}</span>
               <span className="text-xs text-gray-500">{a.events.length} событий</span>
             </button>
-            {i === open && <div className="grid gap-3 px-4 pb-4 md:grid-cols-2">{a.events.map((e) => <EventCard key={e.key} e={e} />)}</div>}
+            {i === open && <div className="grid gap-3 px-4 pb-4 @min-[48rem]/events:grid-cols-2">{a.events.map((e) => <EventCard key={e.key} e={e} />)}</div>}
           </div>
         );
       })}

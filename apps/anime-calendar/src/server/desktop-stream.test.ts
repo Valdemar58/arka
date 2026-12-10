@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("./rooms", () => ({ roomView: (user: number) => ({ id: "room", groupId: 1, anilistId: 42, ended: false, preset: "host", state: { ep: 1 }, members: [{ id: 1, host: true, control: true, status: "joined" }, { id: 2, host: false, control: false, status: user === 3 ? "left" : "joined" }] }) }));
+process.env.DATABASE_DRIVER = process.env.POSTGRES_TEST === "1" ? "postgres" : "sqlite";
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), "desktop-stream-"));
 const { db } = await import("./db");
 const h = await import("./desktop");
@@ -54,17 +55,22 @@ beforeEach(() => {
   h.heartbeat(device, [file]); device = h.deviceByToken(p.token); h.setGrant(device, 1, 42, true); s.hostState(device.id); s.selectSource(1, "room", device.id);
 });
 function open(user = 2) { const l = s.openLease(user, "room", 42, 1); leases.push(l); return l; }
-it("advertises the real relay policy independently from healthy room signaling", () => {
-  const l = open(), previous = process.env.DESKTOP_RELAY_ENABLED;
-  try {
-    process.env.DESKTOP_RELAY_ENABLED = "0"; expect(s.viewerSignal(l.id, 2).relayEnabled).toBe(false);
-    process.env.DESKTOP_RELAY_ENABLED = "1"; expect(s.viewerSignal(l.id, 2).relayEnabled).toBe(true);
-  } finally { if (previous === undefined) delete process.env.DESKTOP_RELAY_ENABLED; else process.env.DESKTOP_RELAY_ENABLED = previous; }
+it.each([undefined, "", "0", "true", "invalid", "1"])("enforces the advertised relay policy for %s", value => {
+  vi.stubEnv("DESKTOP_RELAY_ENABLED", value);
+  const l = open();
+  expect(s.sourceState(2, "room").relayEnabled).toBe(value === "1");
+  expect(s.viewerSignal(l.id, 2).relayEnabled).toBe(value === "1");
+  if (value !== "1") {
+    expect(() => s.relayChunk(l, 0, 2)).toThrow(/Ретрансляция отключена/);
+    expect(s.hostState(device.id).jobs).toEqual([]);
+    expect(l.relayBytes).toBe(0);
+  }
 });
 it("only joined room members may open and only controllers may change source", () => {
   expect(() => open(3)).toThrow(); expect(() => s.selectSource(2, "room", null)).toThrow(); expect(open().bytes).toBe(8);
 });
 it("relay delivers only the requested range to its viewer", async () => {
+  vi.stubEnv("DESKTOP_RELAY_ENABLED", "1");
   const l = open(), p = s.relayChunk(l, 2, 3);
   const work = s.hostState(device.id); expect(work.jobs).toHaveLength(1);
   expect(() => s.fulfill("other-device", work.jobs[0].id, new Uint8Array([2,3,4]))).toThrow();
@@ -72,6 +78,7 @@ it("relay delivers only the requested range to its viewer", async () => {
   expect([...await p]).toEqual([2,3,4]); expect(l.relayBytes).toBe(3); expect(() => s.leaseFor(l.id, 1)).toThrow();
 });
 it("revocation invalidates direct authorization and outstanding relay work", async () => {
+  vi.stubEnv("DESKTOP_RELAY_ENABLED", "1");
   const l = open(), p = s.relayChunk(l, 0, 2); const assertion = expect(p).rejects.toThrow();
   h.setGrant(device, 1, 42, false); expect(s.hostState(device.id).streams).toEqual([]); await assertion;
   expect(() => s.leaseFor(l.id, 2)).toThrow();
@@ -84,6 +91,7 @@ it("range parser handles suffix, open ranges and rejects invalid or multi-range"
   for (const value of ["bytes=8-", "bytes=4-1", "bytes=0-1,3-4", "bytes=-0"]) expect(() => s.parseRange(value, 8)).toThrow();
 });
 it("aborted requests release relay capacity", async () => {
+  vi.stubEnv("DESKTOP_RELAY_ENABLED", "1");
   const l = open(), controller = new AbortController(), p = s.relayChunk(l, 0, 2, controller.signal); const assertion = expect(p).rejects.toThrow(); controller.abort(); await assertion; expect(s.hostState(device.id).jobs).toEqual([]);
 });
 it("changing source closes active media leases", () => { const l = open(); s.selectSource(1, "room", null); expect(() => s.leaseFor(l.id, 2)).toThrow(); });
@@ -98,13 +106,14 @@ it("inventory heartbeat alone cannot advertise a compatible live transport", () 
   expect(open().bytes).toBe(8);
 });
 
-afterEach(() => { vi.useRealTimers(); delete process.env.DESKTOP_HANDOVER_ENABLED; });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); delete process.env.DESKTOP_HANDOVER_ENABLED; });
 function backup(copy = file) {
   const p = h.beginPairing("Backup", "linux"); h.approveDevice(p.id, 1);
   const d = h.deviceByToken(p.token); h.heartbeat(d, [{ ...copy, id: "fedcba0987654321" }]); h.setGrant(h.deviceByToken(p.token), 1, 42, true);
   s.hostState(d.id); return d;
 }
 it("retargets all viewers, preserving leases and pending byte ranges; rejects old host responses", async () => {
+  vi.stubEnv("DESKTOP_RELAY_ENABLED", "1");
   vi.useFakeTimers(); const a = open(), b = open(1); s.hostState(device.id); const d = backup();
   const pending = s.relayChunk(a, 2, 3); const old = s.hostState(device.id).jobs[0];
   vi.setSystemTime(Date.now() + 6000); s.hostState(d.id);

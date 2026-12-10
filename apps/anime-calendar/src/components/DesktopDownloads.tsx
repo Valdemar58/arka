@@ -1,26 +1,42 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { ComputerDesktopIcon } from "@heroicons/react/24/outline";
-import { api, useAnime } from "@/lib/client";
+import { api, desktopDownloadOptions, useAnime } from "@/lib/client";
 import { TorrentSeriesSelection } from "./TorrentSeriesSelection";
 import { ReleaseSource, type DownloadAction, type Release } from "./ReleaseSource";
 import { StorageConnectDialog, StorageNameField } from "./StorageConnectDialog";
 import { DeviceSelector, useDeviceSelection } from "./DeviceSelector";
 import { StorageMoveDialog } from "./StorageMoveDialog";
-import { Button, ErrorBox, MENU_ITEM_CLASS, Modal } from "./ui";
-import { bytes, type DownloadFile, type DownloadJob, type LibraryFile, type Storage, type StorageVolume, type DownloadContext } from "./DownloadInventory";
-import { DownloadDisks, ReleaseDownloadLibrary, releaseBusy, releaseRemoval, type Removal } from "./ReleaseDownloadLibrary";
+import { Button, ErrorBox, MENU_ITEM_CLASS, Modal, Skel } from "./ui";
+import { bytes, type DownloadFile, type DownloadJob, type StorageVolume } from "./DownloadInventory";
+import { DownloadDisks, DownloadLibraryLoading, ReleaseDownloadLibrary, releaseBusy, releaseRemoval, type Removal } from "./ReleaseDownloadLibrary";
 
 type Job = DownloadJob;
-type Data = { library:LibraryFile[]; storage:Storage|null; capabilities:string[]; context:Record<number,DownloadContext>; jobs: Job[]; updatedAt: number | null; rooms: {id:number;name:string}[]; grants:{list_id:number;anilist_id:number}[]; commands: { id: string; kind: string; state: string; result: { job?: string; error?: string } }[] };
+const EMPTY_JOBS: Job[] = [];
+
+export function DownloadSourceLoading() {
+  return <div className="space-y-3" aria-busy="true">
+    <span className="sr-only" role="status">Загружаем источники…</span>
+    <Skel className="h-5 w-28"/>
+    <div className="@container">
+      <div className="grid gap-2 @min-[23rem]:grid-cols-2">
+        {[0, 1].map(key => <div key={key} className="min-h-14 space-y-1 rounded-lg bg-gray-800 px-2.5 py-2">
+          <div className="flex items-center justify-between"><Skel className="h-3 w-24"/><Skel className="size-3.5"/></div>
+          <Skel className="h-4 w-13"/>
+        </div>)}
+      </div>
+    </div>
+    <Skel className="h-4 w-28"/><div className="h-0.5"/>
+  </div>;
+}
 
 export function DesktopDownloadLink({ id, name, menu = false }: { id: number; name: string; menu?: boolean }) {
   return <Link href={`/downloads?title=${id}&name=${encodeURIComponent(name)}`} role={menu ? "menuitem" : undefined} className={menu ? MENU_ITEM_CLASS : "inline-flex min-h-9 items-center gap-2 rounded-lg bg-gray-800 px-3 text-sm text-gray-200 hover:bg-gray-700"}><ComputerDesktopIcon className="h-4 w-4" />Скачать на устройство</Link>;
 }
 
-export function DesktopDownloads({ title, titleName = "", episodeCount, watchEpisode, onReady, compact=false, onWatchStage, activeRelease, playbackDevice, onRelease }: { title?: number; titleName?: string; episodeCount?: number; compact?:boolean; onWatchStage?:(s:{phase:"source"|"download"|"prepare"|"watch";progress?:number})=>void; watchEpisode?:number; onReady?:(device:string,release:string)=>void; activeRelease?:string; playbackDevice?:string|null; onRelease?:(device:string,release:string)=>void }) {
+export function DesktopDownloads({ title, titleName = "", episodeCount, watchEpisode, onReady, compact=false, onWatchStage, activeRelease, playbackDevice, requestedDevice, onRelease }: { title?: number; titleName?: string; episodeCount?: number; compact?:boolean; onWatchStage?:(s:{phase:"source"|"download"|"prepare"|"watch";progress?:number})=>void; watchEpisode?:number; onReady?:(device:string,release:string)=>void; activeRelease?:string; playbackDevice?:string|null; requestedDevice?:string; onRelease?:(device:string,release:string)=>void }) {
   const anime = useAnime(title || 0);
   const knownEpisodes = episodeCount ?? anime.data?.episodes ?? 0;
   const shared=useDeviceSelection();
@@ -31,21 +47,25 @@ export function DesktopDownloads({ title, titleName = "", episodeCount, watchEpi
   const [newName,setNewName]=useState("");
   const [removals,setRemovals]=useState<Removal[]>([]);
   const [connectOpen,setConnectOpen]=useState(false);
-  const queryDevice=useRef(false);
+  const queryDevice=useRef<string | undefined>(undefined);
   useEffect(()=>{
-    if(compact||queryDevice.current)return;
-    const requested=new URLSearchParams(location.search).get("device");
-    if(requested&&shared?.available.some(item=>item.id===requested)){shared.choose(requested);queryDevice.current=true;}
-  },[compact,shared]);
-  const device=shared?.selected;
-  const data = useQuery({ queryKey: ["desktop-downloads", device?.id], enabled: !!device, queryFn: () => api<Data>(`/api/desktop/downloads?device=${device!.id}`), refetchInterval: 2500 });
+    if (!requestedDevice) queryDevice.current = undefined;
+    else if (queryDevice.current !== requestedDevice && shared?.available.some(item => item.id === requestedDevice)) {
+      shared.choose(requestedDevice);
+      queryDevice.current = requestedDevice;
+    }
+  },[requestedDevice,shared]);
+  const initialDevice = queryDevice.current === requestedDevice ? undefined : shared?.available.find(item => item.id === requestedDevice);
+  const device=initialDevice ?? shared?.selected;
+  const data = useQuery({ ...desktopDownloadOptions(device?.id, false, compact ? title : undefined), refetchInterval: 2500 });
+  const pendingDownloads = Boolean(devices?.isPending || (device && data.isPending));
   const storage=data.data?.storage;
   const selectedVolume=storage?.volumes.find(v=>v.default)??storage?.volumes[0];
   const hasVolumes=data.data?.capabilities?.includes("storage-volumes-v1")??false;
   useEffect(()=>{setMove(null);setMapping(null);setRename(null);setRemovals([]);setConnectOpen(false);},[device?.id]);
   const [localRelease,setLocalRelease]=useState("");
-  const allJobs=data.data?.jobs??[];
-  const jobs=allJobs.filter(j=>(!title||j.title===title));
+  const allJobs=data.data?.jobs??EMPTY_JOBS;
+  const jobs=useMemo(() => title ? allJobs.filter(job => job.title === title) : allJobs, [allJobs,title]);
   const releaseKey=device&&title?`home-theater:active-release:${device.id}:${title}`:"";
   useEffect(()=>{
     setLocalRelease("");
@@ -137,13 +157,13 @@ export function DesktopDownloads({ title, titleName = "", episodeCount, watchEpi
   };
   return <section className="space-y-5" aria-label="Загрузки на устройства">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      {!compact&&<h1 className="text-2xl font-bold">{title?titleName:"Загрузки"}</h1>}<DeviceSelector busy={busy}/>
+      {!compact&&<h1 className="text-2xl font-bold">{title?titleName:"Загрузки"}</h1>}<DeviceSelector busy={busy} loading={devices?.isPending}/>
     </div>
-    {devices?.isPending&&<p role="status" className="text-sm text-gray-400">Загружаем устройства…</p>}
+    {pendingDownloads && (compact ? <DownloadSourceLoading/> : <DownloadLibraryLoading linux={linux}/>)}
     {(devices?.error||data.error||error)&&<ErrorBox error={error||devices?.error||data.error}/>}
-    {!devices?.isPending&&!device&&<div className="rounded-xl bg-gray-800/50 p-5"><h2 className="font-medium">{shared?.available.length?"Выберите устройство":"Подключите компьютер"}</h2><p className="mt-2 text-sm text-gray-400">{shared?.available.length?"Диски и раздачи относятся к выбранному устройству.":"Откройте desktop-приложение и привяжите его через список устройств."}</p><Link href="/settings#devices" className="mt-3 inline-block text-sm text-accent-300">Мои устройства</Link></div>}
-    {device&&<>
-      {!device.online&&<p className="rounded-lg bg-gray-800/50 p-3 text-sm text-gray-300">Компьютер не в сети. Можно оставить задание; для загрузки приложение должно быть запущено.</p>}
+    {!pendingDownloads&&!device&&!devices?.isError&&<div className="min-h-31 rounded-xl bg-gray-800/50 p-4"><h2 className="font-medium">{shared?.available.length?"Выберите устройство":"Подключите компьютер"}</h2><p className="mt-2 text-sm text-gray-400">{shared?.available.length?"Диски и раздачи относятся к выбранному устройству.":"Откройте desktop-приложение и привяжите его через список устройств."}</p><Link href="/settings#devices" className="mt-3 inline-block text-sm text-accent-300">Мои устройства</Link></div>}
+    {device&&data.data&&<>
+      {compact&&!device.online&&<p className="rounded-lg bg-gray-800/50 p-3 text-sm text-gray-300">Компьютер не в сети. Можно оставить задание; для загрузки приложение должно быть запущено.</p>}
       {!compact&&<DownloadDisks volumes={volumes} linux={linux} enabled={managed&&device.online&&!working} canAdd={hasVolumes&&device.online&&!busy} onAdd={()=>setConnectOpen(true)} activeTitle={activeTitle} removals={staged.flatMap(item=>item.action==="storage-remove"?allJobs.filter(job=>job.storageId===item.target).map(releaseRemoval):[item])}
         onAction={(action,volume)=>{
           if(action==="rename"){setNewName(volume.label);setRename(volume);}
@@ -165,12 +185,13 @@ export function DesktopDownloads({ title, titleName = "", episodeCount, watchEpi
       {message && <p role="status" className="text-sm text-indigo-300">{message}</p>}
       {!!pending.length && <p role="status" className="text-sm text-gray-400">{device.online ? "Устройство обрабатывает задания" : "Ожидают подключения"}: {pending.length}</p>}
       {!!data.data?.commands.some(c => c.state === "error") && !compact && <details className="text-sm text-gray-400"><summary className="cursor-pointer py-2 focus-visible:outline-accent-400">Ошибки прошлых заданий</summary><div className="mt-2 space-y-2">{data.data.commands.filter(c => c.state === "error").slice(0, 3).map(c => <ErrorBox key={c.id} error={c.result.error || "Действие не выполнено"} />)}</div></details>}
-      {!title && !jobs.length && !library.length && !pending.length && <p className="text-sm text-gray-400">На этом диске пока нет загрузок. Откройте тайтл и выберите «Скачать на устройство».</p>}
       {!compact&&<ReleaseDownloadLibrary key={device.id} jobs={jobs} library={library} context={data.data?.context??{}} volumes={volumes} device={device.id} online={device.online} busy={working} managed={managed}
         canDelete={supported} canPrepare={data.data?.capabilities.includes("episode-prepare-v1")??false} focusTitle={title} removals={staged.flatMap(item=>item.action==="storage-remove"?allJobs.filter(job=>job.storageId===item.target).map(releaseRemoval):[item])}
         onMark={mark} onHover={setActiveTitle} onMap={setMapping} onMove={setMove} onAction={(action,body)=>void call(action,body)} onQueue={queue}
         renderAccess={id=>!!data.data?.rooms?.length&&<details className="py-2"><summary className="cursor-pointer text-sm text-gray-300">Доступ для совместного просмотра</summary><div className="mt-2 space-y-2">{data.data.rooms.map(room=><label key={room.id} className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={busy} checked={data.data!.grants.some(g=>g.list_id===room.id&&g.anilist_id===id)} onChange={e=>void call("grant",{title:id,room:room.id,enabled:e.target.checked})}/>{room.name}<Link href={"/groups/"+room.id} className="ml-auto text-accent-300">В комнату</Link></label>)}</div></details>}/>}
-      {!!staged.length&&!compact&&<div aria-live="polite" className="sticky bottom-20 z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gray-800 p-3 shadow-xl ring-1 ring-gray-700 sm:bottom-4">
+      {!title && !jobs.length && !library.length && !pending.length && <p className="text-sm text-gray-400">На этом диске пока нет загрузок. Откройте тайтл и выберите «Скачать на устройство».</p>}
+      {!compact&&!device.online&&<p className="rounded-lg bg-gray-800/50 p-3 text-sm text-gray-300">Компьютер не в сети. Можно оставить задание; для загрузки приложение должно быть запущено.</p>}
+      {!!staged.length&&!compact&&<div aria-live="polite" className="sticky bottom-[calc(5rem+env(safe-area-inset-bottom))] z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gray-800 p-3 shadow-xl ring-1 ring-gray-700 md:bottom-4">
         <div><p className="text-sm font-medium">{staged.reduce((sum,item)=>sum+item.count,0)>0?"Файлов к удалению · ≈ "+staged.reduce((sum,item)=>sum+item.count,0):"Удалить выбранное?"}</p><p className="text-xs text-gray-400">Освободится около {bytes(staged.reduce((sum,item)=>sum+item.bytes,0))}{staged.some(item=>item.action==="storage-remove")?" · Хранилище будет отключено":""}</p></div>
         <div className="flex gap-2"><Button size="sm" variant="ghost" disabled={busy} onClick={()=>setRemovals([])}>Отменить</Button><Button size="sm" variant="danger" disabled={working||!device.online} onClick={()=>void submitRemovals()}>Удалить</Button></div>
       </div>}

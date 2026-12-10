@@ -1,7 +1,21 @@
-import { deleteList, inviteToList, listDetail, memberAction, renameList } from "@/server/together";
+import { deleteList, inviteToList, listDetail, memberAction, renameList, roomListIds, roomListPage } from "@/server/together";
+import type { SharedItem } from "@/lib/types";
 import { ApiError, authed, intParam, json } from "@/server/route";
 
-export const GET = authed<{ id: string }>(async (_req, user, { id }) => json(listDetail(user.id, intParam(id, "id"))));
+export const GET = authed<{ id: string }>(async (req, user, { id }) => {
+  const list = intParam(id, "id");
+  const params = new URL(req.url).searchParams;
+  const scope = params.get("scope");
+  if (scope === "ids") return json(roomListIds(user.id, list));
+  if (scope === "items") {
+    const tab = (params.get("tab") ?? "all") as SharedItem["state"] | "all";
+    const offset = Number(params.get("offset") ?? 0);
+    if (!["all", "proposed", "planned", "watching", "done", "dropped"].includes(tab) || !Number.isSafeInteger(offset) || offset < 0)
+      throw new ApiError(400, "Некорректный фильтр списка комнаты");
+    return json(roomListPage(user.id, list, tab, (params.get("q") ?? "").trim().slice(0, 120), offset));
+  }
+  return json(listDetail(user.id, list, scope === "summary" || scope === "header" ? scope : scope !== "overview"));
+});
 
 export const PATCH = authed<{ id: string }>(async (req, user, { id }) => {
   const { name } = (await req.json()) as { name: string };

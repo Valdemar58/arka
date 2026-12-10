@@ -5,7 +5,8 @@ import { LinkIcon, PlusIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { INVITE_STATE_LABEL, type InviteView } from "@/lib/accounts";
 import { api, useSharedLists } from "@/lib/client";
 import { formatDateTime } from "@/lib/time";
-import { Badge, Button, ErrorBox } from "./ui";
+import { Badge, Button, ErrorBox, Skel } from "./ui";
+import { SectionLoadError } from "./SectionLoadError";
 import { PrivateLink } from "./PrivateLink";
 import { PersonPreview } from "./PersonPreview";
 import { RoomInvitePreview } from "./RoomInvitePreview";
@@ -36,13 +37,22 @@ export function InviteRow({ inv, onRevoke, from, busy = false }: { inv: InviteVi
 
 export function InvitePanel({ search = "" }: { search?: string }) {
   const qc = useQueryClient();
-  const { data, error } = useQuery({ queryKey: ["invites"], queryFn: () => api<{enabled:boolean;invites:InviteView[]}>("/api/invites"), refetchInterval: 5000 });
+  const { data, error, refetch, isFetching } = useQuery({ queryKey: ["invites"], queryFn: () => api<{enabled:boolean;invites:InviteView[]}>("/api/invites"), refetchInterval: 5000 });
   const { data: groups } = useSharedLists();
   const [note, setNote] = useState(""), [created, setCreated] = useState<InviteView|null>(null), [hours, setHours] = useState(168), [groupId, setGroupId] = useState<number|"">("");
   const [composer, setComposer] = useState(false);
   const [busy, setBusy] = useState(false), [err, setErr] = useState<unknown>(null);
-  if (error) return <ErrorBox error={error} />;
-  if (!data) return <p role="status" className="text-sm text-gray-400">Загружаем приглашения…</p>;
+  if (!data) return <section className="space-y-4" aria-label="Приглашения">
+    <h2 className="text-lg font-semibold">Приглашения</h2>
+    {error ? <SectionLoadError title="Не удалось загрузить приглашения" error={error} retry={() => void refetch()} busy={isFetching} /> : (
+      <ul aria-busy="true" aria-label="Загружаем приглашения" className="space-y-3">
+        {[0, 1, 2].map((i) => <li key={i} className="space-y-3 rounded-xl bg-gray-800/50 p-4">
+          <div className="flex gap-2"><Skel className="h-5 w-20 rounded-full" /><Skel className="h-5 w-32" /></div>
+          <Skel className="h-3 w-40" />
+        </li>)}
+      </ul>
+    )}
+  </section>;
   if (!data.enabled) return <p className="text-sm text-gray-400">Ссылки на регистрацию создаёт администратор сервера.</p>;
   const mine = (groups ?? []).filter(g => g.role !== "invited");
   const selectedRoom = mine.find(room => room.id === groupId);
@@ -50,7 +60,7 @@ export function InvitePanel({ search = "" }: { search?: string }) {
   if (created && !invites.some(inv => inv.id === created.id)) invites.unshift(created);
   const visible = invites.filter(inv => inv.id === created?.id || [inv.note, inv.group, inv.inviter.name, inv.usedBy?.name, INVITE_STATE_LABEL[inv.state]]
     .some(value => value?.toLocaleLowerCase().includes(search)));
-  const input = "h-10 w-full min-w-0 rounded-lg bg-gray-900 px-3 text-sm text-gray-100 ring-1 ring-gray-700 focus:outline-none focus:ring-2 focus:ring-accent-300";
+  const input = "form-field h-10 w-full min-w-0 px-3 text-sm text-gray-100";
   const revoke = async (id:string) => {
     setBusy(true); setErr(null);
     try { await api(`/api/invites/${id}`, {method:"DELETE"}); await qc.invalidateQueries({queryKey:["invites"]}); if (created?.id === id) setCreated(null); }

@@ -290,8 +290,8 @@ export async function syncSignups() {
         body: inviter
           ? `по приглашению ${userName(inviter) ?? "?"}`
           : undefined,
-        href: "/accounts",
-        actions: [{ type: "link", label: "Рассмотреть", href: "/accounts" }],
+        href: "/friends?tab=search",
+        actions: [{ type: "link", label: "Рассмотреть", href: "/friends?tab=search" }],
       });
     }
   }

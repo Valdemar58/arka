@@ -1,12 +1,15 @@
 "use client";
-import { RoomHosts } from "./RoomHosts";
+import { RoomHosts, sessionHostStatus, useRoomHosts } from "./RoomHosts";
 import { RoomSyncSettings } from "./RoomSyncSettings";
-import { MeetingHistory } from "./MeetingHistory";
-import { AdjustmentsHorizontalIcon, ArrowDownIcon, ArrowUpIcon, CalendarDaysIcon, CheckIcon, ChartBarIcon, QueueListIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { MeetingHistory, meetingOutcome } from "./MeetingHistory";
+import { AdjustmentsHorizontalIcon, ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, CalendarDaysIcon, CheckIcon, ChartBarIcon, XMarkIcon, ChevronRightIcon, FolderPlusIcon } from "@heroicons/react/24/outline";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
-import { api, useMe } from "@/lib/client";
+import { useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { RoomEmptySession, RoomFooterLink, RoomSessionCard, SessionCarousel, roomHref, sessionBlocks } from "./RoomSessionCard";
+import { PollArchive, RoomPoll } from "./RoomPoll";
+import { api, groupPlanOptions, groupPlanPath, useMe } from "@/lib/client";
 import { GROUP_CAPABILITIES, type GroupPermissions } from "@/lib/group-policy";
 import { sessionEps, type GroupPlan as Plan, type GroupSession, type Rsvp } from "@/lib/groups";
 import { displayTitle } from "@/lib/schedule";
@@ -19,60 +22,184 @@ import { PersonIdentity } from "./PersonPreview";
 import { useConfirm } from "./Dialogs";
 import { Img } from "./Img";
 import { Badge, Button, cx, ErrorBox } from "./ui";
+import { RoomPoster } from "./RoomPoster";
+import { RoomTitlePicker } from "./RoomTitlePicker";
+import { isRoomSection, RoomPlanLoading, roomSectionTitle } from "./RoomLoading";
+import styles from "./RoomLayout.module.css";
 
 // Группа просмотра (TASKS 9.4в) на странице общего списка: сеансы по расписанию («приду / не приду»), очередь с
 // прогрессом и озвучкой группы, голосование, что смотреть, и кто управляет комнатой (пресет и пульт).
 
 const RSVP: [Rsvp, string][] = [["yes", "Приду"], ["maybe", "Может быть"], ["no", "Не приду"]];
-const field = "h-9 rounded-lg border border-gray-600 bg-gray-900 px-2 text-sm focus:border-accent-500 focus:outline-none";
+const field = "form-field h-9 px-2 text-sm";
 
-export function GroupPlan({ list, children, legacy = false }: { list: SharedListDetail; children?: React.ReactNode; legacy?: boolean }) {
-  const qc = useQueryClient();
+const statusNames = { proposed:"Предложено", planned:"Запланировано", watching:"Смотрим", done:"Просмотрено", dropped:"Брошено" } as const;
+
+export function GroupPlan({ list, children, legacy = false, settings, onAdd }: {
+  list: SharedListDetail; children?: React.ReactNode; legacy?: boolean; settings?: React.ReactNode; onAdd?: () => void;
+}) {
+  const qc = useQueryClient(), router = useRouter(), params = useSearchParams();
   const { data: me } = useMe();
-  const key = ["group", list.id];
-  const { data: plan, error } = useQuery({ queryKey: key, queryFn: () => api<Plan>(`/api/shared-lists/${list.id}/group`), refetchInterval: 30_000 });
-  const [err, setErr] = useState<unknown>(null);
+  const raw=params.get("view");
+  const view=!legacy&&isRoomSection(raw)?raw:null;
+  const archive = view === "votes" || view === "sessions";
+  const overview = !legacy;
+  const planOptions = groupPlanOptions(list.id, overview);
+  const key = planOptions.queryKey;
+  const endpoint = groupPlanPath(list.id, overview);
+  const { data: plan, error } = useQuery({ ...planOptions, enabled: view !== "lists" && !archive, refetchInterval: 30_000 });
+  const [err,setErr]=useState<unknown>(null);
+  const [selectedId,setSelectedId]=useState<number|null>(null);
+  const [addingToQueue,setAddingToQueue]=useState(false);
+  const confirm=useConfirm();
+  const selectedRoute=Number(params.get("session"))||null;
+  const upcoming=(plan?.sessions??[]).filter(s=>s.status==="live"||s.status==="planned")
+    .sort((a,b)=>Number(b.status==="live")-Number(a.status==="live")||a.startsAt-b.startsAt);
+  const selected=upcoming.find(s=>s.id===selectedId)??upcoming[0];
+  const routed=selectedRoute ? upcoming.find(s=>s.id===selectedRoute) : undefined;
+  const hosts = useRoomHosts(list.id,view==="hosts"?routed:selected,view==="hosts"||legacy,!view||(view==="hosts"&&Boolean(routed)));
+  const ready=view==="lists"||archive||Boolean(plan&&me);
+  const returnPoint=useRef<{scroll:number;link:string}|null>(null);
+  useEffect(()=>{
+    const capture=(event:MouseEvent)=>{
+      if(view||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+      const link=(event.target as Element).closest<HTMLAnchorElement>("[data-room-nav]");
+      if(link)returnPoint.current={scroll:window.scrollY,link:link.getAttribute("href")??""};
+    };
+    document.addEventListener("click",capture);
+    return ()=>document.removeEventListener("click",capture);
+  },[view]);
+  useEffect(()=>{
+    if(!ready||(!view&&!returnPoint.current))return;
+    const frame=requestAnimationFrame(()=>{
+      if(view){window.scrollTo(0,0);document.getElementById("room-section-title")?.focus({preventScroll:true});}
+      else if(returnPoint.current){
+        const {scroll,link}=returnPoint.current;
+        window.scrollTo(0,scroll);
+        [...document.querySelectorAll<HTMLAnchorElement>("[data-room-nav]")].find(a=>a.getAttribute("href")===link)?.focus({preventScroll:true});
+        returnPoint.current=null;
+      }
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[view,ready]);
   const act = async (body: Record<string, unknown>) => {
     setErr(null);
     try {
-      qc.setQueryData(key, await api<Plan>(`/api/shared-lists/${list.id}/group`, { method: "POST", json: body }));
+      const updated=await api<Plan>(endpoint, { method: "POST", json: body });
+      qc.setQueryData(key,updated);
+      void qc.invalidateQueries({ queryKey: ["group", list.id], predicate: query => query.queryKey[2] !== overview });
+      void qc.invalidateQueries({ queryKey: ["shared-lists", "directory"] });
       await qc.invalidateQueries({ queryKey: ["shared-list", list.id] });
-    } catch (e) {
-      setErr(e);
-      return false;
-    }
+      if(body.action==="session-save"){
+        const saved=body.sessionId??updated.sessions.filter(s=>s.startsAt===body.startsAt&&s.createdBy===me?.id).at(-1)?.id;
+        if(typeof saved==="number")setSelectedId(saved);
+      }
+    } catch (e) {setErr(e);return false;}
     return true;
   };
-  if (error) return <div className="space-y-4"><ErrorBox error={error} />{children}</div>;
-  if (!plan || !me) return <div className="space-y-4"><p role="status" className="text-sm text-gray-400">Загружаем план комнаты…</p>{children}</div>;
-  const media = new Map(list.items.map((i) => [i.media.id, i.media]));
-  const hostSession = plan.sessions.find(s=>s.status==="live") || plan.sessions.filter(s=>s.status==="planned").sort((a,b)=>a.startsAt-b.startsAt)[0];
-  const hostTitles = hostSession ? (hostSession.plan?.blocks || legacyBlocks(hostSession)).map(b=>b.anilistId) : [];
-  const name = (id: number) => (id === me.id ? "Вы" : list.members.find((m) => m.id === id)?.name ?? "?");
-  return (
-    <div className="space-y-3">
-      {Boolean(err) && <ErrorBox error={err} />}
-      <details className="rounded-xl bg-gray-800/40 p-4">
-        <summary className="cursor-pointer text-sm font-medium text-gray-300 hover:text-white">Настройки комнаты</summary>
-        <div className="mt-4"><Control plan={plan} list={list} me={me.id} act={act} /></div>
-        <div className="mt-5"><RoomSyncSettings policy={plan.syncPolicy} owner={list.ownerId === me.id} save={act} /></div>
-      </details>
-      {legacy ? <div className="grid items-start gap-4 xl:grid-cols-2">
-        <Sessions plan={plan} list={list} media={media} me={me.id} name={name} act={act} />
-        <Queue plan={plan} list={list} media={media} act={act} />
-        <Poll plan={plan} list={list} media={media} me={me.id} name={name} act={act} />
-      </div> : <div className="space-y-6">
-        <Sessions plan={plan} list={list} media={media} me={me.id} name={name} act={act} />
-        <div className="grid items-start gap-6 xl:grid-cols-2">
-          <Queue plan={plan} list={list} media={media} act={act} />
-          <Poll plan={plan} list={list} media={media} me={me.id} name={name} act={act} />
-        </div>
-      </div>}
-      {children}
-      <RoomHosts room={list.id} plannedTitles={hostTitles} watched={Object.fromEntries(plan.queue.map(q=>[q.anilistId,q.watchedEpisodes||[]]))} titles={Object.fromEntries(list.items.map(i=>[i.media.id,displayTitle(i.media.title)]))} />
-      <MeetingHistory plan={plan} list={list} />
+  const roomBack = <nav aria-label="Навигация по комнате" className={styles.crumb}>
+    <Link href={roomHref(list.id)} scroll={false} className={styles.back}><ArrowLeftIcon className="size-4"/>Назад в комнату</Link><span className="min-w-0 truncate" title={list.name}>{list.name}</span>
+  </nav>;
+  if(view==="lists"||archive)return <section className={styles.subpage}>
+    {roomBack}
+    <header className={styles.subpageHeader}><h1 tabIndex={-1} id="room-section-title" className="font-bold tracking-tight outline-none">{roomSectionTitle(view,false)}</h1></header>
+    {view==="lists"?children:view==="sessions"?<MeetingHistory list={list}/>:<PollArchive list={list}/>}
+  </section>;
+  if (error) return <ErrorBox error={error}/>;
+  if (!plan || !me) return <RoomPlanLoading view={view??undefined} roomName={list.name} editing={Boolean(selectedRoute)}/>;
+  const media = new Map([...(plan.media ?? []), ...list.items.map(item => item.media)].map(title=>[title.id,title]));
+  const titles=Object.fromEntries([...media].map(([id,title])=>[id,displayTitle(title.title)]));
+  const pollList = plan.media ? { ...list, planMedia: plan.media } : list;
+  const past=plan.sessions.filter(s=>!["live","planned"].includes(s.status)).sort((a,b)=>b.startsAt-a.startsAt);
+  const latest = past[0];
+  const back=()=>router.push(roomHref(list.id),{scroll:false});
+  const owner=me.id===list.ownerId;
+  const cancel=async (session:GroupSession)=>{
+    if(await confirm({title:"Отменить сеанс?",text:"Участники получат уведомление.",confirm:"Отменить сеанс",danger:true})
+      && await act({action:"session-cancel",sessionId:session.id})) back();
+  };
+  const errorBox=Boolean(err)&&<ErrorBox error={err}/>;
+  const queueAdd=plan.capabilities.queue&&<button type="button" className={styles.iconAction} aria-label="В очередь" title="В очередь" onClick={()=>setAddingToQueue(true)}>
+    <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" className="size-[17px]"><path d="M3 6h12M3 12h10M3 18h8m7-8v8m-4-4h8"/></svg>
+  </button>;
+  const queuePicker=addingToQueue&&plan.capabilities.queue&&<RoomTitlePicker title="Добавить в очередь" action="Добавить в очередь" excluded={new Set(plan.queue.map(item=>item.anilistId))} onClose={()=>setAddingToQueue(false)}
+    submit={async ids=>{
+      qc.setQueryData(key,await api<Plan>(endpoint,{method:"POST",json:{action:"queue-add-selected",options:ids}}));
+      void qc.invalidateQueries({ queryKey: ["group", list.id, !overview] });
+      await qc.invalidateQueries({queryKey:["shared-list",list.id]});
+    }}/>;
+  if(legacy)return <div className="space-y-4">{errorBox}
+    <details className="rounded-xl bg-gray-800/40 p-4"><summary>Настройки комнаты</summary>{owner&&settings}<Control plan={plan} list={list} me={me.id} act={act}/><RoomSyncSettings policy={plan.syncPolicy} owner={owner} save={act}/></details>
+    <div className="grid items-start gap-4 xl:grid-cols-2"><Sessions plan={plan} list={list} media={media} me={me.id} name={id=>list.members.find(m=>m.id===id)?.name??"?"} act={act}/><div><div className="mb-2 flex items-center justify-between"><h2 className={styles.sectionTitle}>Очередь</h2>{queueAdd}</div><Queue plan={plan} media={media} act={act}/>{queuePicker}</div><Poll plan={plan} list={list} media={media} me={me.id} name={id=>list.members.find(m=>m.id===id)?.name??"?"} act={act}/></div>
+    {children}<RoomHosts query={hosts} blocks={selected?sessionBlocks(selected):[]} titles={titles} detail/><MeetingHistory plan={plan} list={list}/>
+  </div>;
+  if(view){
+    const heading=roomSectionTitle(view,Boolean(selectedRoute));
+    return <section className={styles.subpage}>
+      {roomBack}
+      <header className={styles.subpageHeader}>
+        <h1 tabIndex={-1} id="room-section-title" className="font-bold tracking-tight outline-none">{heading}</h1>
+        {view==="queue"&&queueAdd}
+        {view==="session"&&routed?.status==="planned"&&plan.canPlan&&<Button size="sm" variant="ghost" className="text-negative-200" onClick={()=>void cancel(routed)}>Отменить сеанс</Button>}
+      </header>
+      {errorBox}
+      {view==="settings"&&(owner?<div className={styles.settingsGrid}>
+        <nav className="text-sm text-gray-300">{[["general","Общие"],["members","Участники"],["rights","Права"],["sync","Синхронизация"]].map(([id,label])=><a key={id} href={`#room-${id}`} className="rounded-lg px-2 py-1.5 hover:bg-gray-800">{label}</a>)}</nav>
+        <div className="min-w-0 space-y-4">{settings}<section id="room-rights" className="scroll-mt-20 rounded-xl bg-gray-800/45 p-4"><h3 className="mb-3 font-semibold">Права участников</h3><Control plan={plan} list={list} me={me.id} act={act}/></section><section id="room-sync" className="scroll-mt-20 rounded-xl bg-gray-800/45 p-4"><RoomSyncSettings policy={plan.syncPolicy} owner={owner} save={act}/></section></div>
+      </div>:<p className="text-sm text-gray-400">Настройки комнаты доступны организатору.</p>)}
+      {view==="queue"&&<><Queue plan={plan} media={media} act={act}/>{queuePicker}</>}
+      {view==="session"&&(plan.canPlan&&(!selectedRoute||routed?.status==="planned")?<SessionEditor key={routed?.id??"new"} plan={plan} list={list} session={routed} act={act} onDone={back}/>:<p className="text-sm text-gray-400">Этот сеанс недоступен для редактирования.</p>)}
+      {view==="hosts"&&(routed?<div className="space-y-3"><RoomSessionCard compact session={routed} list={list} media={media} me={me.id} canPlan={plan.canPlan} act={act} upcoming={upcoming[0]?.id===routed.id}/>
+        <RoomHosts query={hosts} blocks={sessionBlocks(routed)} titles={titles} media={media} detail/></div>:<p className="text-sm text-gray-400">Этот сеанс уже недоступен. Выберите другой сеанс в комнате.</p>)}
+    </section>;
+  }
+  return <div className="min-w-0 space-y-5">{errorBox}
+    {selected ? <SessionCarousel list={list} sessions={upcoming} index={upcoming.indexOf(selected)} canPlan={plan.canPlan} select={index=>setSelectedId(upcoming[index].id)}>
+      <RoomSessionCard key={selected.id} session={selected} list={list} media={media} me={me.id} canPlan={plan.canPlan} act={act} hosts={sessionHostStatus(hosts.data??[],sessionBlocks(selected))} upcoming={upcoming[0]?.id===selected.id}/>
+    </SessionCarousel> : <RoomEmptySession roomId={list.id} canPlan={plan.canPlan} queued={plan.queue.length}/>}
+    <div className={styles.columns}>
+      <div className={styles.column}>
+        <section><div className="mb-2 flex min-h-9 items-center justify-between gap-2"><h2 className={styles.sectionTitle}>План комнаты</h2>{queueAdd}</div><h3 className="mb-1 text-[13px] font-semibold">Очередь</h3>
+          <Queue plan={plan} media={media} act={act} preview/><RoomFooterLink href={roomHref(list.id,"queue")}>Вся очередь</RoomFooterLink>{queuePicker}
+        </section>
+        <section className={cx(styles.ruled, "space-y-3")}>
+          <div className="flex items-center justify-between gap-2"><h2 className={styles.sectionTitle}>Списки комнаты</h2>{onAdd&&<Button size="sm" variant="ghost" title="Добавить тайтлы" aria-label="Добавить тайтлы" onClick={onAdd}><FolderPlusIcon className="size-4"/></Button>}</div>
+          <div className={cx(styles.listPreviews, "grid gap-3 pt-1.5")}>
+          {Object.entries(statusNames).map(([state,label])=>{
+            const items=list.items.filter(i=>i.state===state);
+            const count = list.itemCounts?.[state as keyof typeof statusNames] ?? items.length;
+            return items.length>0&&<div key={state} className={styles.listPreview}>
+              <h3 className="pt-1.5 text-xs font-semibold text-gray-400">{label}</h3>
+              <ul className="min-w-0 space-y-1">{items.slice(0,2).map((i,n)=><li className="flex min-h-[30px] min-w-0 items-center gap-1.5" key={i.media.id}>
+                <RoomPoster media={i.media} className="h-7 w-5 text-[9px]"/><Link className="min-w-0 flex-1 truncate text-sm font-semibold hover:text-accent-200" href={`/anime/${i.media.id}`} title={displayTitle(i.media.title)}>{displayTitle(i.media.title)}</Link>
+                {state==="proposed"&&plan.capabilities.queue&&<Button variant="ghost" size="sm" aria-label={`Принять в планы · ${displayTitle(i.media.title)}`} onClick={()=>void act({action:"title-accept",anilistId:i.media.id})}><CheckIcon className="size-4"/></Button>}
+                {n===1&&count>2&&<Link data-room-nav scroll={false} href={roomHref(list.id,"lists",undefined,state)} className="shrink-0 text-xs text-accent-200 hover:underline">Ещё {count-2}</Link>}
+              </li>)}</ul>
+            </div>;
+          })}
+          </div>
+          <RoomFooterLink href={roomHref(list.id,"lists")}>Все списки</RoomFooterLink>
+        </section>
+        <section className={styles.ruled}><h2 className={cx(styles.sectionTitle, "mb-3")}>Последний сеанс</h2>
+          {latest ? <div className="flex min-w-0 flex-wrap items-center gap-2 py-2 text-sm">
+            <RoomPoster media={media.get(latest.anilistId)} className="h-11 w-8"/>
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-semibold">{titles[latest.anilistId]??`Тайтл #${latest.anilistId}`}{latest.result?.results[0]?.episodes.length?` · серии ${episodeLabel(latest.result.results[0].episodes)}`:""}</p>
+              <p className="text-xs text-gray-400"><time dateTime={new Date(latest.startsAt*1000).toISOString()}>{new Date(latest.startsAt*1000).toLocaleDateString("ru-RU")}</time> · {meetingOutcome[latest.status]}</p>
+            </div>
+            <RoomMemberStack members={list.members.filter(m=>latest.result?.attendees.includes(m.id))} label="Участники последнего сеанса" compact limit={3}/>
+            <Link data-room-nav scroll={false} href={roomHref(list.id,"sessions")} aria-label="Подробности последнего сеанса" title="Подробности последнего сеанса" className="grid size-8 shrink-0 place-items-center rounded text-gray-300 hover:bg-gray-700 focus-visible:outline-2 focus-visible:outline-accent-300"><ChevronRightIcon className="size-4"/></Link>
+          </div>:<p className="text-sm text-gray-400">Завершённых сеансов пока нет.</p>}
+          <RoomFooterLink href={roomHref(list.id,"sessions")}>Вся история</RoomFooterLink>
+        </section>
+      </div>
+      <div className={styles.column}><RoomPoll plan={plan} list={pollList} me={me.id} act={act}/>
+        <section className={cx(styles.ruled, "space-y-2")}><h2 className={styles.sectionTitle}>Хосты</h2><RoomHosts query={hosts} blocks={selected?sessionBlocks(selected):[]} titles={titles} media={media}/>
+          {selected&&<RoomFooterLink href={roomHref(list.id,"hosts",selected.id)}>Все хосты</RoomFooterLink>}
+        </section>
+      </div>
     </div>
-  );
+  </div>;
 }
 
 type Act = (body: Record<string, unknown>) => Promise<boolean>;
@@ -170,43 +297,43 @@ function SessionRow({ s, m, me, name, members, canCancel, onRsvp, onCancel, onEd
 
 // ---------------------------------------------------------------- очередь
 
-function Queue({ plan, list, media, act }: { plan: Plan; list: SharedListDetail; media: Map<number, MediaLite>; act: Act }) {
-  const rest = list.items.filter((i) => i.state !== "done" && !plan.queue.some((q) => q.anilistId === i.media.id));
+function Queue({ plan, media, act, preview = false }: { plan: Plan; media: Map<number, MediaLite>; act: Act; preview?: boolean }) {
   return (
-    <Card icon={<QueueListIcon className="h-4 w-4 text-gray-400" />} title="Очередь" aside="порядок просмотра">
+    <><section aria-label="Очередь" className={cx("min-w-0",!preview&&styles.pagePanel)}>
       {plan.queue.length ? (
-        <ol className="space-y-1.5">
-          {plan.queue.map((q, k) => {
+        <ol className="divide-y divide-gray-700/80">
+          {(preview ? plan.queue.slice(0,3) : plan.queue).map((q, k) => {
             const m = media.get(q.anilistId);
             const total = m?.episodes ?? null;
+            const title = m ? displayTitle(m.title) : `Тайтл #${q.anilistId}`;
             return (
-              <li key={q.anilistId} className={cx("flex items-center gap-2.5 rounded-lg p-1.5", k === 0 && "bg-accent-500/10 ring-1 ring-accent-500/30")}>
-                <span className="w-4 text-center text-xs tabular-nums text-gray-500">{k + 1}</span>
-                <Cover m={m} className="h-12 w-8" />
+              <li key={q.anilistId} className="flex items-center gap-2.5 py-2">
+                <RoomPoster media={m} className="h-11 w-8" />
                 <div className="min-w-0 flex-1">
-                  <Link href={`/anime/${q.anilistId}`} className="block truncate text-sm hover:text-accent-200">{m ? displayTitle(m.title) : "?"}</Link>
-                  <p className="flex items-center gap-2 text-xs text-gray-400">
-                    <span>{q.progress ? `просмотрено ${q.progress}${total ? `/${total}` : ""} серий` : "группа ещё не начала"}</span>
-                    <VoiceField disabled={!plan.capabilities.queue} value={q.voice} onSave={(voice) => act({ action: "voice", anilistId: q.anilistId, voice })} />
-                  </p>
+                  <Link href={`/anime/${q.anilistId}`} className="block truncate text-sm font-semibold hover:text-accent-200" title={title}>{title}</Link>
+                  <p className="mt-1 text-xs text-gray-400">{k+1} в очереди · {q.progress ? `Просмотрено ${q.progress}${total ? ` из ${total}` : " серий"}` : "Группа ещё не начала"}</p>
                 </div>
-                <span className="flex shrink-0">
-                  <IconBtn label="Выше" disabled={!plan.capabilities.reorder || k === 0} onClick={() => act({ action: "queue-move", anilistId: q.anilistId, dir: -1 })}><ArrowUpIcon className="h-3.5 w-3.5" /></IconBtn>
-                  <IconBtn label="Ниже" disabled={!plan.capabilities.reorder || k === plan.queue.length - 1} onClick={() => act({ action: "queue-move", anilistId: q.anilistId, dir: 1 })}><ArrowDownIcon className="h-3.5 w-3.5" /></IconBtn>
-                  <IconBtn disabled={!plan.capabilities.queue} label="Убрать из очереди" onClick={() => act({ action: "queue-remove", anilistId: q.anilistId })}><XMarkIcon className="h-3.5 w-3.5" /></IconBtn>
-                </span>
+                <div className="flex shrink-0 gap-0.5">
+                  {plan.capabilities.reorder&&<><IconBtn label="Выше" disabled={k === 0} onClick={() => act({ action: "queue-move", anilistId: q.anilistId, dir: -1 })}><ArrowUpIcon className="size-3.5" /></IconBtn>
+                    <IconBtn label="Ниже" disabled={k === plan.queue.length - 1} onClick={() => act({ action: "queue-move", anilistId: q.anilistId, dir: 1 })}><ArrowDownIcon className="size-3.5" /></IconBtn></>}
+                  {plan.capabilities.queue&&<IconBtn label="Убрать из очереди" onClick={() => act({ action: "queue-remove", anilistId: q.anilistId })}><XMarkIcon className="size-3.5" /></IconBtn>}
+                </div>
               </li>
             );
           })}
         </ol>
       ) : <p className="text-sm text-gray-500">Очередь пуста: добавьте тайтл или запустите голосование.</p>}
-      {rest.length > 0 && plan.capabilities.queue && (
-        <select value="" onChange={(e) => e.target.value && void act({ action: "queue-add", anilistId: Number(e.target.value) })} className={cx(field, "w-full text-gray-400")}>
-          <option value="">+ В очередь…</option>
-          {rest.map((i) => <option key={i.media.id} value={i.media.id}>{displayTitle(i.media.title)}</option>)}
-        </select>
-      )}
-    </Card>
+    </section>
+    {!preview&&plan.queue.length>0&&(plan.capabilities.queue||plan.queue.some(item=>item.voice))&&<details className="mt-4 text-sm text-gray-300">
+      <summary className="w-fit cursor-pointer rounded px-2 py-1.5 hover:text-white">Озвучка группы</summary>
+      <div className={cx(styles.pagePanel,"mt-2 grid gap-2")}>{plan.queue.map(item=>{
+        const title=media.get(item.anilistId)?.title;
+        return <label className="grid min-w-0 items-center gap-1 sm:grid-cols-2 sm:gap-3" key={item.anilistId}>
+          <span className="truncate" title={title?displayTitle(title):undefined}>{title?displayTitle(title):`Тайтл #${item.anilistId}`}</span>
+          <VoiceField disabled={!plan.capabilities.queue} value={item.voice} onSave={voice=>act({action:"voice",anilistId:item.anilistId,voice})}/>
+        </label>;
+      })}</div>
+    </details>}</>
   );
 }
 
@@ -216,14 +343,14 @@ function VoiceField({ value, onSave, disabled }: { disabled?: boolean; value: st
   return (
     <input disabled={disabled} value={v} onChange={(e) => setV(e.target.value)} onBlur={() => { if ((v.trim() || null) !== value) onSave(v.trim() || null); }}
       placeholder="озвучка: у каждого своя" title="Озвучка группы: её звук готовится к сеансу вместе с серией"
-      className="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 py-0.5 text-xs text-gray-300 placeholder:text-gray-600 hover:border-gray-600 focus:border-accent-500 focus:outline-none" />
+      className="form-field min-h-[34px] min-w-0 flex-1 px-2 text-xs" />
   );
 }
 
 function IconBtn({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
   return (
     <button onClick={onClick} disabled={disabled} title={label} aria-label={label}
-      className="rounded p-1 text-gray-500 hover:bg-gray-700 hover:text-white disabled:pointer-events-none disabled:opacity-30">{children}</button>
+      className="grid size-7 place-items-center rounded text-gray-400 hover:bg-gray-700 hover:text-white focus-visible:outline-2 focus-visible:outline-accent-300 disabled:pointer-events-none disabled:opacity-30">{children}</button>
   );
 }
 
@@ -307,7 +434,7 @@ function Control({ plan, list, me, act }: { plan: Plan; list: SharedListDetail; 
   const owner = list.ownerId === me;
   return <div className="space-y-4">
     {plan.legacyPermissions && <p className="text-sm text-gray-400">Сейчас действуют прежние права комнаты. Сохраните настройки, чтобы перейти к отдельным разрешениям.</p>}
-    <div className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,21rem),1fr))] gap-x-8 gap-y-3">
       {GROUP_CAPABILITIES.map(key => <label key={key} className="flex items-center justify-between gap-3 text-sm">
         <span>{PERMISSION_LABELS[key]}{key === "host" && <span className="block text-xs text-gray-400">Раздача только с разрешения владельца устройства</span>}</span>
         <select aria-label={PERMISSION_LABELS[key]} className={field} disabled={!owner || saving} value={(draft ?? plan.permissions)[key]} onChange={e => setDraft({ ...(draft ?? plan.permissions), [key]: e.target.value as "all" | "owner" })}>

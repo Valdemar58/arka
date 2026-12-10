@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, useCalendar, useList, useMe } from "@/lib/client";
 import { matchesAiring } from "@/lib/filters";
 import {
-  addDays, fetchRange, groupByDay, monthGrid, todayKey, weekDays, type DayItem, type GridDay,
+  addDays, dayKey, fetchRange, groupByDay, monthGrid, weekDays, type DayItem, type GridDay,
 } from "@/lib/schedule";
 import { browserTimeZone, monthName, tzLabel } from "@/lib/time";
 import { useUrlState } from "@/lib/useUrlState";
@@ -29,18 +29,25 @@ function agendaDays(start: string): GridDay[] {
   });
 }
 
-export function CalendarView() {
-  const tz = useMemo(browserTimeZone, []);
-  const today = todayKey(tz);
+export function CalendarView({ initialUnix }: { initialUnix: number }) {
+  const [clock, setClock] = useState<{ tz: string; unix: number } | null>(null);
+  const tz = clock?.tz ?? "UTC";
+  const today = dayKey(clock?.unix ?? initialUnix, tz);
   const { params, filters, setFilters, setParams } = useUrlState();
 
   // На телефоне по умолчанию лента, на компьютере — месяц
-  const [fallbackView, setFallbackView] = useState<View>("month");
+  const [fallbackView, setFallbackView] = useState<View | null>(null);
   useEffect(() => {
-    if (window.matchMedia("(max-width: 640px)").matches) setFallbackView("agenda");
+    const readClock = () => setClock({ tz: browserTimeZone(), unix: Math.floor(Date.now() / 1000) });
+    readClock();
+    setFallbackView(window.matchMedia("(max-width: 640px)").matches ? "agenda" : "month");
+    const timer = window.setInterval(readClock, 60_000);
+    return () => window.clearInterval(timer);
   }, []);
   const param = params.get("view");
-  const view: View = param === "week" || param === "agenda" || param === "month" ? param : fallbackView;
+  const explicitView = param === "week" || param === "agenda" || param === "month" ? param : null;
+  const view = explicitView ?? fallbackView ?? "month";
+  const viewReady = Boolean(clock && (explicitView || fallbackView));
 
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(params.get("d") ?? "") ? params.get("d")! : today;
   const [year, month] = anchor.split("-").map(Number);
@@ -49,7 +56,8 @@ export function CalendarView() {
     () => (view === "month" ? monthGrid(year, month - 1) : view === "week" ? weekDays(anchor) : agendaDays(anchor)),
     [view, year, month, anchor]);
   const range = fetchRange(days[0].key, days.at(-1)!.key);
-  const { data, error, isFetching, isLoading } = useCalendar(range.from, range.to);
+  const { data, error, isFetching, isLoading: queryLoading } = useCalendar(range.from, range.to, viewReady);
+  const isLoading = !viewReady || queryLoading;
   const { data: me } = useMe();
   const save = useMutation({ mutationKey: ["archive", range.from, range.to], mutationFn: () => api("/api/archive", { method: "POST", json: { from: range.from, to: range.to } }) });
   // Другой период — кнопка снова доступна
@@ -83,7 +91,7 @@ export function CalendarView() {
       : `${days[0].day} ${monthName(Number(days[0].key.slice(5, 7)) - 1).slice(0, 3)} – ${days.at(-1)!.day} ${lastMonth.slice(0, 3)}`;
 
   return (
-    <div>
+    <div className={view === "agenda" ? "page-showcase" : "page-fluid @container/calendar"}>
       {/* Шапка */}
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold first-letter:uppercase sm:text-3xl">{title}</h1>
@@ -119,7 +127,7 @@ export function CalendarView() {
           ? `${finales} ${plural(finales, "финал", "финала", "финалов")} сезонов`
           : `${total} ${plural(total, "серия", "серии", "серий")}, из них ${finales} ${plural(finales, "финал", "финала", "финалов")}`}
         <span className="text-gray-600">·</span>
-        <span title={tz}>время {tzLabel(Date.now() / 1000, tz)}</span>
+        {clock ? <span title={tz}>время {tzLabel(clock.unix, tz)}</span> : <Skel className="h-4 w-20" />}
       </p>
 
       {error ? <ErrorBox error={error} /> : null}

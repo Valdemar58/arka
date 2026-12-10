@@ -1,9 +1,10 @@
 "use client";
 import { ChevronLeftIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isStrip, spreadsOf, type BookKind } from "@/lib/books";
 import { fitFont, type MangaAiPage } from "@/lib/manga-ocr";
-import { cx } from "../ui";
+import { cx, Skel } from "../ui";
+import { allowsPrefetch } from "@/lib/prefetch-network";
 import { MANGA_DEFAULTS, mangaSettings, mangaKey, tapAction, type MangaSettings } from "@/lib/manga-reader";
 export type { MangaSettings, MangaMode, MangaDir } from "@/lib/manga-reader";
 
@@ -93,17 +94,37 @@ function useWide() {
   return wide;
 }
 
-function Paged({ pages, ai, s, restore, onPos, onEnd, prev, next, dim, onToggleControls }: Props) {
+const frameClass = "flex h-[calc(100dvh-13rem)] min-h-80 flex-col";
+
+function usePageFrame() {
   const viewport = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState<number>();
-  useEffect(() => {
+  useLayoutEffect(() => {
     const measure = () => { if (viewport.current) setHeight(Math.max(320, window.innerHeight - Math.max(0, viewport.current.getBoundingClientRect().top) - 12)); };
     measure(); window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
   });
+  return { ref: viewport, style: { height }, className: frameClass };
+}
+
+export function MangaLoading({ s }: { s: MangaSettings }) {
+  const frame = usePageFrame();
+  if (s.mode === "strip") return <div aria-busy="true" className="mx-auto" style={{ maxWidth: `${s.stripWidth}rem` }}>
+    <Skel className="aspect-[2/3] w-full rounded-none" />
+  </div>;
+  return <div {...frame} aria-busy="true">
+    <div className="flex min-h-0 flex-1 justify-center overflow-hidden">
+      <Skel className={s.fit === "height" ? "h-full max-w-full aspect-[2/3] rounded-none" : "w-full max-w-5xl aspect-[2/3] self-start rounded-none"} />
+    </div>
+    <div className="flex h-14 shrink-0 items-center gap-2 px-5"><Skel className="h-4 w-4" /><Skel className="h-1 flex-1" /><Skel className="h-4 w-12" /><Skel className="h-4 w-4" /></div>
+  </div>;
+}
+
+function Paged({ pages, ai, s, restore, onPos, onEnd, prev, next, dim, onToggleControls }: Props) {
+  const frame = usePageFrame();
   const wide = useWide();
   const spreads = useMemo(() => spreadsOf(pages, s.double && wide), [pages, s.double, wide]);
-  const [at, setAt] = useState(0);
+  const [at, setAt] = useState(() => Math.max(0, spreads.findIndex((spread) => spread.includes(Math.floor(restore)))));
   const box = useRef<HTMLDivElement>(null);
   const visiblePage = useRef(restore);
   // Восстановить место (разворот, где лежит сохранённая страница)
@@ -120,8 +141,12 @@ function Paged({ pages, ai, s, restore, onPos, onEnd, prev, next, dim, onToggleC
     if (at >= spreads.length - 1) onEnd();
     box.current?.scrollTo({ top: 0 });
     // Предзагрузка следующих страниц
-    const last = cur[cur.length - 1];
-    for (const p of pages.slice(last + 1, last + 5)) { const img = new Image(); img.src = p.url; }
+    const adjacent = pages[cur[cur.length - 1] + 1];
+    if (adjacent && allowsPrefetch()) {
+      const img = new Image();
+      img.fetchPriority = "low";
+      img.src = adjacent.url;
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [at, spreads]);
 
@@ -174,7 +199,7 @@ function Paged({ pages, ai, s, restore, onPos, onEnd, prev, next, dim, onToggleC
   const shown = rtl ? [...cur].reverse() : cur;
 
   return (
-    <div ref={viewport} style={{ height }} className="flex h-[calc(100dvh-13rem)] flex-col">
+    <div {...frame}>
       <div ref={box} onClick={onClick} onWheel={onWheel}
         onTouchStart={(e) => {
           if (e.touches.length !== 1) { touch.current = null; suppressClick.current = Date.now() + 700; return; }
@@ -195,7 +220,7 @@ function Paged({ pages, ai, s, restore, onPos, onEnd, prev, next, dim, onToggleC
           {shown.map((i) => (
             <div key={pages[i].url} className={cx("relative min-w-0", fitH ? "h-full" : "h-auto", cur.length > 1 && (fitH ? "max-w-[50%]" : "w-1/2"), cur.length === 1 && !fitH && "w-full")}
               style={fitH && pages[i].w && pages[i].h ? { aspectRatio: `${pages[i].w} / ${pages[i].h}` } : undefined}>
-              <img src={pages[i].url} alt={`Страница ${i + 1}`} draggable={false}
+              <img src={pages[i].url} width={pages[i].w ?? undefined} height={pages[i].h ?? undefined} alt={`Страница ${i + 1}`} draggable={false}
                 className={cx("block", fitH ? "h-full w-auto max-w-full object-contain" : "h-auto w-full")} />
               {ai?.[i] && <AiLayer page={ai[i]} />}
             </div>
@@ -259,8 +284,8 @@ function Strip({ pages, ai, s, restore, onPos, onEnd, next, prev, onToggleContro
       {pages.map((p, i) => (
         // Ширина и высота заранее — лента не прыгает при загрузке
         <div key={p.url} data-i={i} className="relative" style={{ marginBottom: s.gap }}>
-          <img src={p.url} alt={`Страница ${i + 1}`} loading={i < 4 ? "eager" : "lazy"} className="block w-full"
-            style={p.w && p.h ? { aspectRatio: `${p.w} / ${p.h}` } : { minHeight: "50vh" }} />
+          <img src={p.url} alt={`Страница ${i + 1}`} width={p.w ?? undefined} height={p.h ?? undefined} loading={i === 0 || i === Math.floor(restore) ? "eager" : "lazy"} className="block h-auto w-full"
+            style={p.w && p.h ? { aspectRatio: `${p.w} / ${p.h}` } : { aspectRatio: "auto 2 / 3" }} />
           {ai?.[i] && <AiLayer page={ai[i]} />}
         </div>
       ))}
@@ -313,7 +338,7 @@ export function MangaSettingsPanel({ s, set, scope }: { s: MangaSettings; set: (
   const row = "flex flex-wrap items-center justify-between gap-3";
   const btn = (on: boolean) => cx("rounded-md px-2.5 py-1 text-sm ring-1", on ? "tone-accent solid ring-transparent" : "ring-gray-500/40");
   return (
-    <div className="fixed right-4 top-[10rem] md:top-[7.25rem] z-30 max-h-[calc(100dvh-15rem)] md:max-h-[75dvh] w-[min(28rem,calc(100%-2rem))] space-y-3 overflow-y-auto rounded-xl bg-gray-900/95 p-4 text-sm text-gray-100 shadow-2xl ring-1 ring-gray-700">
+    <div className="absolute right-4 top-full z-30 mt-1 max-h-[max(6rem,calc(100dvh-var(--reader-top)-12rem))] w-[min(28rem,calc(100%-2rem))] space-y-3 overflow-y-auto overscroll-contain rounded-xl bg-gray-900/95 p-4 text-sm text-gray-100 shadow-2xl ring-1 ring-gray-700 md:max-h-[calc(100dvh-var(--reader-top)-4rem)]">
       {scope && <label className={row}><span>Настройки только для этой книги</span><input type="checkbox" checked={scope.bookOnly} onChange={(e) => scope.setBookOnly(e.target.checked)} /></label>}
       <div className={row}><span>Режим</span><span className="flex gap-1">
         <button className={btn(s.mode === "paged")} onClick={() => set({ mode: "paged" })}>Страницы</button>

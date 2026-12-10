@@ -29,7 +29,7 @@ const LIST_OPTIONS: { value: ListFilter; label: string }[] = [
 ];
 
 const select =
-  "rounded-md border border-gray-600 bg-gray-800 px-2 py-1.5 text-sm text-gray-200 focus:border-indigo-500 focus:outline-none";
+  "form-field rounded-md px-2 py-1.5 text-sm text-gray-200";
 
 export function FilterPanel({ filters, onChange, showMode, showList = true, showPeriod }: {
   filters: Filters;

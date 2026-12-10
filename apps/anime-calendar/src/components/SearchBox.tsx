@@ -30,7 +30,6 @@ function useDebounced<T>(value: T, ms: number): T {
 
 export function SearchBox() {
   const router = useRouter();
-  const { byId } = useList();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
@@ -59,6 +58,7 @@ export function SearchBox() {
     placeholderData: keepPreviousData,
   });
   const items = dq.length >= 2 ? (data ?? []) : [];
+  const { byId } = useList(mode === "anime" && open && q.trim().length >= 2 && items.length > 0);
 
   // Клик мимо — закрыть
   useEffect(() => {

@@ -114,7 +114,7 @@ export function PlotHub({ media }: { media: AnimeDetails }) {
           <button onClick={() => setFull(!full)} className="mt-1 text-sm text-accent-300 hover:text-accent-200">{full ? "Свернуть" : "Читать дальше"}</button>
         </div>
       )}
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="title-story-grid grid gap-3">
         <Tile href={`/anime/${media.id}/characters`} title="Персонажи" count={count((c) => String(c.members.length))}
           text="Кто есть кто на вашу серию: облики, группы, связи, в каких тайтлах ещё появляются."
           preview={

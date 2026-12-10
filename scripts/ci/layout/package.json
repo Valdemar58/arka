@@ -1,0 +1,11 @@
+{
+  "name": "home-theater-layout-checks",
+  "dependencies": {
+    "playwright-core": "1.65.1"
+  },
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node run.mjs"
+  }
+}

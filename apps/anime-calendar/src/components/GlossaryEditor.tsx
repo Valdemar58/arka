@@ -6,6 +6,7 @@ import { TERM_KINDS, TERM_SOURCES, termNames, type Term, type TermKind } from "@
 import { api, useMe } from "@/lib/client";
 import { relative } from "@/lib/time";
 import { Badge, Button, Chip, cx, EmptyState, ErrorBox, Skel, Spinner } from "./ui";
+import { SectionLoadError } from "./SectionLoadError";
 
 // Единый глоссарий франшизы (TASKS 5.6): имена, места и термины по-русски — для перевода серий, надписей, кадров и
 // глав. Собирается из источников; ручная правка закрепляет термин (сборка его больше не меняет). Править — админу.
@@ -16,14 +17,14 @@ const emptyDraft: Draft = { kind: "name", ru: "", en: "", ja: "", alts: "", note
 const draftOf = (t: Term): Draft => ({ kind: t.kind, ru: t.ru, en: t.en ?? "", ja: t.ja ?? "", alts: t.alts.join(", "), note: t.note ?? "" });
 const fromDraft = (d: Draft) => ({ kind: d.kind, ru: d.ru, en: d.en, ja: d.ja, note: d.note, alts: d.alts.split(",").map((x) => x.trim()).filter(Boolean) });
 
-export function GlossaryEditor({ anime, book }: { anime?: number; book?: number }) {
+export function GlossaryEditor({ anime, book, header }: { anime?: number; book?: number; header?: (title: string | null) => React.ReactNode }) {
   const qs = anime ? `anime=${anime}` : `book=${book}`;
   const key = ["glossary", qs];
   const qc = useQueryClient();
   const { data: me } = useMe();
   const admin = Boolean(me?.isAdmin);
-  const { data, error } = useQuery({
-    queryKey: key, queryFn: () => api<Data>(`/api/glossary?${qs}`),
+  const { data, error, refetch, isFetching } = useQuery({
+    queryKey: key, queryFn: ({ signal }) => api<Data>(`/api/glossary?${qs}`, { signal }),
     refetchInterval: (q) => (q.state.data?.collecting ? 2000 : false),
   });
   const [q, setQ] = useState("");
@@ -47,13 +48,27 @@ export function GlossaryEditor({ anime, book }: { anime?: number; book?: number 
     } catch (e) { setErr(e); return false; }
   };
 
-  if (error) return <ErrorBox error={error} />;
-  if (!data) return <Skel className="h-60 w-full" />;
+  if (!data) return <>
+    {header?.(null)}
+    {error ? <SectionLoadError title="Не удалось загрузить глоссарий" error={error} retry={() => void refetch()} busy={isFetching} /> : (
+      <div aria-busy="true" aria-label="Загружаем глоссарий" className="space-y-4">
+        <div className="flex h-8 items-center justify-between gap-2"><Skel className="h-4 w-40" />{admin && <Skel className="h-8 w-28" />}</div>
+        <div className="flex flex-wrap items-center gap-2"><Skel className="h-9 min-w-48 flex-1" /><Skel className="h-7 w-14 rounded-full" /><Skel className="h-7 w-20 rounded-full" /></div>
+        <ul className="divide-y divide-gray-800 rounded-xl ring-1 ring-gray-700">
+          {Array.from({ length: 5 }, (_, i) => <li key={i} className="flex min-h-9 items-center gap-3 px-3 py-2">
+            <Skel className="h-5 w-14 shrink-0 rounded-full" /><Skel className="h-4 w-28" /><Skel className="h-3 w-1/4" />
+          </li>)}
+        </ul>
+      </div>
+    )}
+  </>;
   const counts = Object.fromEntries((Object.keys(TERM_KINDS) as TermKind[]).map((k) => [k, data.terms.filter((t) => t.kind === k && !t.hidden).length]));
   const hiddenCount = data.terms.filter((t) => t.hidden).length;
 
   return (
     <div className="space-y-4">
+      {header?.(data.title)}
+      {error && <SectionLoadError title="Не удалось обновить глоссарий" error={error} retry={() => void refetch()} busy={isFetching} />}
       <div className="flex flex-wrap items-center gap-2 text-sm text-gray-400">
         <span>{data.terms.length - hiddenCount} терминов{data.collectedAt ? ` · собрано ${relative(data.collectedAt)}` : " · ещё не собирался"}</span>
         {admin && (
@@ -66,7 +81,7 @@ export function GlossaryEditor({ anime, book }: { anime?: number; book?: number 
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Поиск по любому написанию"
-          className="h-9 min-w-48 flex-1 rounded-lg border border-gray-600 bg-gray-800 px-3 text-sm focus:border-accent-500 focus:outline-none" />
+          className="form-field h-9 min-w-48 flex-1 px-3 text-sm" />
         <Chip active={kind === "all"} onClick={() => setKind("all")}>Все</Chip>
         {(Object.keys(TERM_KINDS) as TermKind[]).filter((k) => counts[k]).map((k) => (
           <Chip key={k} active={kind === k} onClick={() => setKind(k)}>{TERM_KINDS[k]} {counts[k]}</Chip>
@@ -113,15 +128,15 @@ function TermForm({ init, onSave, onCancel }: { init: Draft; onSave: (d: Draft) 
   const field = (k: keyof Draft, label: string, ph?: string) => (
     <label className="flex flex-col gap-1 text-xs text-gray-400">{label}
       <input value={d[k]} placeholder={ph} onChange={(e) => setD({ ...d, [k]: e.target.value })}
-        className="h-9 rounded-lg border border-gray-600 bg-gray-800 px-2 text-sm text-gray-100 focus:border-accent-500 focus:outline-none" />
+        className="form-field h-9 px-2 text-sm text-gray-100" />
     </label>
   );
   return (
     <form onSubmit={(e) => { e.preventDefault(); onSave(d); }} className="space-y-3 rounded-xl bg-gray-800/60 p-3 ring-1 ring-gray-700">
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-2">
         <label className="flex flex-col gap-1 text-xs text-gray-400">Вид
           <select value={d.kind} onChange={(e) => setD({ ...d, kind: e.target.value as TermKind })}
-            className="h-9 rounded-lg border border-gray-600 bg-gray-800 px-2 text-sm text-gray-100">
+            className="form-field h-9 px-2 text-sm text-gray-100">
             {(Object.keys(TERM_KINDS) as TermKind[]).map((k) => <option key={k} value={k}>{TERM_KINDS[k]}</option>)}
           </select>
         </label>
@@ -129,7 +144,7 @@ function TermForm({ init, onSave, onCancel }: { init: Draft; onSave: (d: Draft) 
         {field("en", "Латиницей / по-английски")}
         {field("ja", "По-японски")}
       </div>
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-2">
         {field("alts", "Другие написания", "через запятую")}
         {field("note", "Заметка", "кто это, откуда")}
       </div>

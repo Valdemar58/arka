@@ -43,7 +43,7 @@ export default function Page() {
   const checking = !state && !error;
   return (
     <main className="min-h-dvh bg-gray-900 px-4 pb-10 pt-[clamp(2rem,10vh,6rem)]">
-      <section className="mx-auto w-full max-w-md space-y-5">
+      <section className="page-compact space-y-5">
         <ArkaLogo className="mx-auto mb-7 h-9 w-auto" />
         <h1 className="text-2xl font-semibold">Проверка доступа</h1>
         <p role="status" className="min-h-11 text-sm leading-relaxed text-gray-300">

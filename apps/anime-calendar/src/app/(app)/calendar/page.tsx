@@ -7,7 +7,7 @@ export const metadata = { title: "Календарь" };
 export default function CalendarPage() {
   return (
     <Suspense fallback={<Spinner />}>
-      <CalendarView />
+      <CalendarView initialUnix={Math.floor(Date.now() / 1000)} />
     </Suspense>
   );
 }

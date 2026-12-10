@@ -17,6 +17,22 @@ it("includes magnet-only releases, validates hashes and removes metadata/web-see
   const bad = await desktopReleases("magnet-device", "Title");
   await expect(desktopTorrent("magnet-device", bad.releases[0].id)).rejects.toThrow(/info-hash/);
 });
+it.each(["http", "network", "html", "empty"])("uses only the selected release's sanitized magnet on %s failure", async failure => {
+  mocks.ru.mockResolvedValue([{ guid:"fallback", title:"Title", magnetUrl:magnet, downloadUrl:"http://indexer:9696/download" }]);
+  const result = await desktopReleases("desktop", "Title");
+  const fetch = vi.spyOn(globalThis, "fetch");
+  if (failure === "network") fetch.mockRejectedValue(new Error("network"));
+  else fetch.mockResolvedValue(new Response(failure === "html" ? "<html>Login</html>" : null, {status:failure === "http" ? 503 : 200}));
+  const selected = await desktopTorrent("desktop", result.releases[0].id);
+  expect(selected).toHaveProperty("magnet", expect.stringContaining("urn:btih:"));
+  expect(JSON.stringify(selected)).not.toContain("secret");
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+it("reports an invalid descriptor before enqueueing when the tracker offers no magnet", async () => {
+  const result = await desktopReleases("desktop", "Title");
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("<html>Login</html>"));
+  await expect(desktopTorrent("desktop", result.releases[0].id)).rejects.toThrow(/torrent-файл/);
+});
 it("accepts an indexer redirect to magnet without fetching the redirect", async () => {
   const result = await desktopReleases("redirect", "Title");
   const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 302, headers: { location: magnet } }));
@@ -29,8 +45,9 @@ it("does not disclose tracker credentials and binds selection to the device", as
   const result = await desktopReleases("device-a", "Title");
   expect(JSON.stringify(result)).not.toContain("secret");
   await expect(desktopTorrent("device-b", result.releases[0].id)).rejects.toThrow(/устарел/);
-  vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("torrent"));
-  expect(await desktopTorrent("device-a", result.releases[0].id)).toMatchObject({ torrent: Buffer.from("torrent").toString("base64"), title: "Title 01", release:{size:123,seeders:4,indexer:"test"} });
+  const bytes = "d4:infod4:name5:Titleee";
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(bytes));
+  expect(await desktopTorrent("device-a", result.releases[0].id)).toMatchObject({ torrent: Buffer.from(bytes).toString("base64"), title: "Title 01", release:{size:123,seeders:4,indexer:"test"} });
 });
 it("partial indexer failure remains usable; total failure is actionable", async () => {
   mocks.orig.mockRejectedValue(new Error("secret upstream url"));

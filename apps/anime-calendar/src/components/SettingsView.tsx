@@ -15,6 +15,7 @@ import { LlmCard } from "./LlmCard";
 import { BridgesCard } from "./books/BridgesCard";
 import { ProvidersCard } from "./books/ProvidersCard";
 import { Badge, Button, ErrorBox, Skel, SkelText } from "./ui";
+import { SectionLoadError } from "./SectionLoadError";
 
 type SyncStats = { pushed: number; pulled: number; imported: number; removed: number; skipped: number };
 
@@ -38,7 +39,7 @@ const serverSections = [
 
 function SettingsLayout({ server, admin, children }: { server: boolean; admin: boolean; children: React.ReactNode }) {
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-5">
+    <div className="page-settings space-y-5">
       <h1 className="text-2xl font-bold sm:text-3xl">Настройки</h1>
       {admin && (
         <nav aria-label="Область настроек" className="flex flex-wrap gap-1">
@@ -62,7 +63,7 @@ function SettingsLayout({ server, admin, children }: { server: boolean; admin: b
 }
 
 export function SettingsView({ server = false }: { server?: boolean }) {
-  const { data: me, isLoading } = useMe();
+  const { data: me, error: accountError, isFetching, refetch } = useMe();
   const qc = useQueryClient();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -75,9 +76,18 @@ export function SettingsView({ server = false }: { server?: boolean }) {
     document.getElementById(location.hash.slice(1))?.scrollIntoView();
   }, [settingsReady, server]);
 
-  if (isLoading || !me) return (
+  if (!me) return (
     <SettingsLayout server={false} admin={false}>
-      <div aria-busy><Skel className="mb-3 h-6 w-40" /><SkelText lines={3} /></div>
+      {accountError ? <SectionLoadError title="Не удалось загрузить настройки" error={accountError} retry={() => void refetch()} busy={isFetching} /> : (
+        <div aria-busy="true" aria-label="Загружаем настройки" className="space-y-4">
+          <Card title="Обновления"><SkelText lines={2} className="max-w-sm" /></Card>
+          <div className="space-y-4">
+            <h2 className="text-lg font-semibold">Интеграции</h2>
+            <Card title="Shikimori"><SkelText lines={2} /><Skel className="mt-4 h-9 w-40" /></Card>
+            <Card title="Устройства"><SkelText lines={2} className="max-w-sm" /></Card>
+          </div>
+        </div>
+      )}
     </SettingsLayout>
   );
   const s = me.shikimori;
@@ -186,7 +196,7 @@ export function SettingsView({ server = false }: { server?: boolean }) {
                     });
                   }}>
                   <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Код авторизации"
-                    className="w-full min-w-0 flex-1 sm:min-w-64 rounded-md border border-gray-600 bg-gray-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none" />
+                    className="form-field w-full min-w-0 flex-1 sm:min-w-64 rounded-md px-3 py-2 text-sm" />
                   <Button type="submit" disabled={!code.trim() || Boolean(busy)}>{busy === "code" ? "Импорт…" : "Подтвердить"}</Button>
                 </form>
               )}

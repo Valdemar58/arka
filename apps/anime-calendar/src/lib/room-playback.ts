@@ -9,6 +9,7 @@ type Room = { policy?: SyncPolicy; state: RoomState; canControl: boolean; server
 export class RoomPlayback {
   private expected: { playing: boolean; until: number } | null = null;
   private pending = 0;
+  private changingPresentation = false;
   private serial = 0;
   private anchor = "";
   private seekExpected: number | null = null;
@@ -42,14 +43,16 @@ export class RoomPlayback {
     this.pending = this.now() + 5000;
     this.commands = this.commands.then(() => r.command(action, pos)).catch(e => this.error((e as Error).message)).finally(() => { if (serial === this.serial) { this.pending = 0; this.desired = null; } });
   }
-  transition() { this.pending = this.now() + 500; }
+  transition() { this.changingPresentation = true; }
+  cancelTransition() { this.changingPresentation = false; }
   endFullscreen(pictureInPicture = false) {
-    if (pictureInPicture) { if (this.desired === null) this.pending = 0; return; }
+    this.cancelTransition();
+    if (pictureInPicture) return;
     const r = this.room(), v = this.media();
     if (r?.canControl && v && !v.ended && r.state.playing && (!r.state.session || r.state.session.phase === "watching")) {
       if (this.desired !== false) this.request("pause", v.currentTime);
       void this.setPlaying(false);
-    } else if (this.desired === null) this.pending = 0;
+    }
   }
   setPosition(pos: number) {
     const v = this.media(); if (!v) return;
@@ -60,20 +63,22 @@ export class RoomPlayback {
     const v = this.media(), r = this.room(); if (!v) return;
     if (this.seekExpected !== null && Math.abs(this.seekExpected - v.currentTime) < 0.2) { this.seekExpected = null; return; }
     this.seekExpected = null;
-    if (active && r?.canControl && (!r.state.session || r.state.session.phase === "watching")) this.request("seek", v.currentTime);
+    if (!this.changingPresentation && active && r?.canControl && (!r.state.session || r.state.session.phase === "watching")) this.request("seek", v.currentTime);
   }
   nativePlayback(playing: boolean, nativeFullscreen: boolean) {
     if (this.expected?.playing === playing && this.expected.until >= this.now()) { this.expected = null; return; }
     this.expected = null;
     const r = this.room(), v = this.media();
-    if (!nativeFullscreen || !r || !v || v.ended || v.seeking || v.readyState < 2 || !r.canControl || (r.state.session && r.state.session.phase !== "watching")) return;
+    if (this.changingPresentation || !nativeFullscreen || !r || !v || v.ended || v.seeking || v.readyState < 2 || !r.canControl || (r.state.session && r.state.session.phase !== "watching")) return;
     if (r.state.playing !== playing || (this.desired !== null && this.desired !== playing)) this.request(playing ? "play" : "pause", v.currentTime);
   }
   sync(): number | null {
     const r = this.room(), v = this.media();
-    if (!r || !v || this.pending > this.now()) return null;
+    if (!r || !v || this.changingPresentation || this.pending > this.now()) return null;
     const s = r.state, target = positionAt(s, r.serverNow());
     if (v.ended && (!Number.isFinite(v.duration) || target >= v.duration - 0.5)) return null;
+    // A stalled play() can otherwise start again as soon as the buffer fills.
+    if (!s.playing) void this.setPlaying(false);
     if (v.readyState < 2 || v.seeking) return null;
     // A paused element whose play() was denied cannot catch up. Seeking it every
     // hardSeek seconds only displays isolated frames and never starts its audio.

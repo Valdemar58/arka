@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
 const mocks = vi.hoisted(() => ({ leaseFor: vi.fn(() => ({ bytes: 321 })), relayChunk: vi.fn(async (_lease: unknown, _offset: number, length: number) => new Uint8Array(length)) }));
 vi.mock("@/server/route", () => ({ authed: (handler: unknown) => handler, ApiError: class extends Error { constructor(public status: number, message: string) { super(message); } } }));
 vi.mock("@/server/desktop-stream", () => ({ ...mocks, CHUNK: 1048576, parseRange: (range: string | null, bytes: number) => range ? [2, 5] : [0, bytes - 1] }));
@@ -6,8 +7,8 @@ import { GET, HEAD } from "./route";
 type Handler = (req: Request, user: { id: number }, params: { lease: string }) => Promise<Response>;
 const invoke = (handler: unknown, method: string, range?: string) => (handler as Handler)(new Request("https://example.test/desktop-media/secret/file.mp4", { method, headers: range ? { range } : {} }), { id: 2 }, { lease: "secret" });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); mocks.relayChunk.mockClear(); });
-it("rejects disabled native HTTP relay immediately instead of returning an endlessly pending body", async () => {
-  vi.stubEnv("DESKTOP_RELAY_ENABLED", "0"); vi.spyOn(console, "warn").mockImplementation(() => {});
+it.each([undefined, "0", "yes"])("rejects native GET before opening a stream for relay setting %s", async value => {
+  vi.stubEnv("DESKTOP_RELAY_ENABLED", value); vi.spyOn(console, "warn").mockImplementation(() => {});
   await expect(invoke(GET, "GET")).rejects.toMatchObject({ status: 503 });
   expect(mocks.relayChunk).not.toHaveBeenCalled();
 });

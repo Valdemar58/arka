@@ -81,8 +81,8 @@ export function Spinner({ className }: { className?: string }) {
 let openModals = 0;
 export const modalsOpen = () => openModals > 0;
 
-export function Modal({ open, onClose, title, children, wide }: {
-  open: boolean; onClose: () => void; title: string; children: React.ReactNode; wide?: boolean;
+export function Modal({ open, onClose, title, children, wide, presentation = "adaptive" }: {
+  open: boolean; onClose: () => void; title: string; children: React.ReactNode; wide?: boolean; presentation?: "adaptive" | "compact";
 }) {
   const [mounted, setMounted] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
@@ -102,14 +102,14 @@ export function Modal({ open, onClose, title, children, wide }: {
   if (!open || !mounted) return null;
   // Портал: иначе окно внутри элемента с backdrop-blur/transform (шапка, всплывающая карточка) обрезается им
   return createPortal(
-    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-gray-900/80 p-0 backdrop-blur-sm sm:items-center sm:p-4" onClick={onClose}>
+    <div className={cx("fixed inset-0 z-[60] flex justify-center bg-gray-900/80 backdrop-blur-sm",presentation==="compact"?"items-center p-3":"items-end sm:items-center sm:p-4")} onClick={onClose}>
       <div
         ref={dialog} data-app-modal role="dialog" aria-modal="true" aria-label={title}
-        className={cx("flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-xl bg-gray-800 shadow-2xl ring-1 ring-gray-700 sm:rounded-xl", wide ? "sm:max-w-3xl" : "sm:max-w-lg")}
+        className={cx("flex max-h-[90dvh] w-full flex-col overflow-hidden shadow-2xl",presentation==="compact"?"max-w-[460px] rounded-[14px] bg-[#192335]":"rounded-t-xl bg-gray-800 ring-1 ring-gray-700 sm:rounded-xl",presentation!=="compact"&&(wide?"sm:max-w-3xl":"sm:max-w-lg"))}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-gray-700 px-5 py-3">
-          <h3 className="text-lg font-semibold">{title}</h3>
+          <h3 className={presentation==="compact"?"text-xl font-bold tracking-tight":"text-lg font-semibold"}>{title}</h3>
           <button onClick={onClose} className="rounded p-1 text-gray-400 hover:bg-gray-700 hover:text-white" aria-label="Закрыть">
             <XMarkIcon className="h-5 w-5" />
           </button>
@@ -135,7 +135,7 @@ export function EmptyState({ title, children }: { title: string; children?: Reac
  * что не зависит от данных (заголовки, ссылки, кнопки, раскладка), рисуется сразу; заглушкой — только место под данные.
  */
 export function Skel({ className }: { className?: string }) {
-  return <span aria-hidden className={cx("block max-w-full animate-pulse rounded-md bg-gray-700/50", className ?? "h-4 w-24")} />;
+  return <span aria-hidden className={cx("block max-w-full animate-pulse rounded-md bg-gray-700/50 motion-reduce:animate-none", className ?? "h-4 w-24")} />;
 }
 
 /** Абзац-заглушка: строки разной длины, последняя короче. */
