@@ -16,3 +16,10 @@ it("keeps bounded decoder and transport evidence while discarding sensitive and 
   expect(playbackTelemetry({ client: "arbitrary-key" })).toBeNull();
   expect(playbackTelemetry(null)).toBeNull();
 });
+
+it("bounds and allowlists correlated playback traces", () => {
+  const ranges = Array.from({ length: 10 }, (_, id) => ({ id, queued: 500, hostReadMs: -2, received: 1024, address: "private" }));
+  const result = playbackTelemetry({ client: "safari", ranges });
+  expect(result?.ranges).toHaveLength(8);
+  expect(result?.ranges?.[0]).toEqual({ id: 2, queued: 500, received: 1024 });
+});

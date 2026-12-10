@@ -16,7 +16,14 @@ async function peer(s) {
       try {
         request = JSON.parse(data);
         if (!Number.isSafeInteger(request.id) || request.id < 0 || request.id > 0xffffffff) throw new Error("Bad request");
+        const mark = (stage, ms) => {
+          if (request.trace === 1 && dc.readyState === "open") dc.send(JSON.stringify({ trace: 1, id: request.id, stage, ms }));
+        };
+        const beforeRead = performance.now();
+        mark("accepted");
         const bytes = new Uint8Array(await window.host.call("stream-read", { lease: s.id, offset: request.offset, length: request.length }));
+        const beforeSend = performance.now();
+        mark("read", Math.round(beforeSend - beforeRead));
         for (let offset = 0; offset < bytes.length; offset += 16384) {
           const until = Date.now() + 10000;
           while (dc.bufferedAmount > 512 * 1024 && dc.readyState === "open") { if (Date.now() > until) throw new Error("Backpressure timeout"); await new Promise(r => setTimeout(r, 10)); }
@@ -24,6 +31,7 @@ async function peer(s) {
           const part = bytes.subarray(offset, offset + 16384), packet = new Uint8Array(part.length + 8);
           const view = new DataView(packet.buffer); view.setUint32(0, request.id); view.setUint32(4, offset); packet.set(part, 8); dc.send(packet);
         }
+        mark("sent", Math.round(performance.now() - beforeSend));
       } catch { if (dc.readyState === "open") dc.send(JSON.stringify({ error: true, id: request?.id })); }
       finally { busy = false; }
     };

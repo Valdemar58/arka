@@ -13,6 +13,7 @@ export type Me = {
   /** Кому виден профиль и списки */
   visibility: Visibility;
   isAdmin: boolean;
+  serverLibrary: boolean;
   seerr: { configured: boolean; url: string };
   /** Сервисы системы для меню: admin — только админу */
   services: { id: string; name: string; hint: string; url: string; admin: boolean }[];
@@ -39,6 +40,7 @@ export const GET = authed(async (req, user) => {
     name: user.name,
     visibility: user.visibility,
     isAdmin: Boolean(user.is_admin),
+    serverLibrary: Boolean(env.jellyfinUrl && env.jellyfinApiKey),
     seerr: { configured: seerrConfigured(), url: seerrUrl },
     services: [
       { id: "jellyfin", name: "Jellyfin", hint: "медиатека и плеер", url: sub("jellyfin", env.jellyfinPublicUrl), admin: false },
