@@ -5,7 +5,6 @@ import Graph from "graphology";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type Sigma from "sigma";
-import type { NodeHoverDrawingFunction } from "sigma/rendering";
 import { api } from "@/lib/client";
 import { FA2_SETTINGS, layoutWeight } from "@/lib/graph-layout";
 import { GENRE_LABELS, LIST_LABELS } from "@/lib/labels";
@@ -15,40 +14,6 @@ import { SectionLoadError } from "./SectionLoadError";
 import { imgSrc } from "@/lib/img";
 
 const EDGE_COLORS = { relation: "#9ca3af", community: "#4b5563", similar: "#3730a3" } as const;
-
-/**
- * Подпись при наведении. Стандартная в sigma рисует белую плашку, а подписи у нас светлые —
- * текст пропадал. Здесь тёмная плашка с обводкой цветом кластера.
- */
-const drawHover: NodeHoverDrawingFunction = (ctx, data, settings) => {
-  const size = settings.labelSize;
-  ctx.font = `600 ${size}px ${settings.labelFont}`;
-  const label = data.label ?? "";
-  const padX = 6;
-  const h = size + 10;
-  const w = label ? ctx.measureText(label).width + padX * 2 : 0;
-  const x = data.x + data.size + 4;
-  const y = data.y - h / 2;
-  // Ореол вокруг узла
-  ctx.beginPath();
-  ctx.arc(data.x, data.y, data.size + 3, 0, Math.PI * 2);
-  ctx.fillStyle = "#111827";
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = data.color;
-  ctx.stroke();
-  if (!label) return;
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, 6);
-  ctx.fillStyle = "rgba(17, 24, 39, 0.95)";
-  ctx.fill();
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.fillStyle = "#f9fafb";
-  ctx.textBaseline = "middle";
-  ctx.fillText(label, x + padX, data.y);
-  ctx.textBaseline = "alphabetic";
-};
 
 export function GraphView() {
   const qc = useQueryClient();
@@ -64,7 +29,7 @@ export function GraphView() {
   const [cluster, setCluster] = useState<number | null>(null);
   const [onlyMine, setOnlyMine] = useState(false);
   const [query, setQuery] = useState("");
-  const [ready, setReady] = useState(0);
+  const filters = useRef({ neighbors: null as Set<string> | null, onlyMine: false, cluster: null as number | null, query: "" });
   const [renderError, setRenderError] = useState(false);
 
   const byId = useMemo(() => new Map((data?.nodes ?? []).map((n) => [String(n.id), n])), [data]);
@@ -99,31 +64,52 @@ export function GraphView() {
       if (ms > 0) settle = setTimeout(() => layout?.stop(), ms);
     };
     void Promise.all([import("sigma"), import("graphology-layout-forceatlas2/worker"), import("graphology-layout-forceatlas2")]).then(
-      ([{ default: SigmaCtor }, { default: FA2Layout }, { default: fa2 }]) => {
+      ([{ default: SigmaCtor, DEFAULT_STYLES }, { default: FA2Layout }, { default: fa2 }]) => {
         if (disposed || !container.current) return;
         const renderer = new SigmaCtor(g, container.current, {
-          labelColor: { color: "#e5e7eb" },
-          labelFont: "Inter, sans-serif",
-          labelSize: 12,
-          // Подписи только у крупных узлов и не гуще сетки: иначе они налезают друг на друга
-          labelRenderedSizeThreshold: 9,
-          labelDensity: 0.5,
-          labelGridCellSize: 120,
-          defaultEdgeColor: "#374151",
-          defaultDrawNodeHover: drawHover,
-          zIndex: true,
+          settings: { labelRenderedSizeThreshold: 9, labelDensity: 0.5, labelGridCellSize: 120, enableNodeDrag: false },
+          styles: { nodes: {
+            ...DEFAULT_STYLES.nodes,
+            labelColor: "#e5e7eb", labelFont: "Inter, sans-serif", labelSize: 12,
+            backdropColor: "#111827", backdropBorderColor: { attribute: "color" },
+            backdropBorderWidth: 1, backdropCornerRadius: 6,
+          } },
+          nodeReducer(node, display) {
+            const { neighbors, onlyMine, cluster, query } = filters.current;
+            const n = byId.get(node);
+            if ((onlyMine && n?.kind === "other") || (cluster !== null && n?.cluster !== cluster))
+              return { visibility: "hidden" };
+            const match = !!query && !!n?.label.toLowerCase().includes(query);
+            if ((neighbors && !neighbors.has(node)) || (query && !match))
+              return { color: "#1f2937", labelVisibility: "hidden", zIndex: 0 };
+            if (neighbors?.has(node) || match)
+              return { highlighted: true, zIndex: 2, labelVisibility: "visible" };
+            return display;
+          },
+          edgeReducer(edge, display) {
+            const { neighbors } = filters.current;
+            if (!neighbors) return display;
+            const [source, target] = g.extremities(edge);
+            return neighbors.has(source) && neighbors.has(target)
+              ? { color: "#a5b4fc" } : { visibility: "hidden" };
+          },
         });
         sigmaRef.current = renderer;
+        let dragged: string | null = null;
+        let pointerPosition: { x: number; y: number } | null = null;
         layout = new FA2Layout(g, {
           getEdgeWeight: "layoutWeight",
           settings: { ...FA2_SETTINGS(fa2.inferSettings(g)), slowDown: 6 },
+          // Воркер пересчитывает соседей, но положение захваченного узла задаёт курсор.
+          outputReducer: (key, attrs) => key === dragged && pointerPosition ? { ...attrs, ...pointerPosition } : attrs,
         });
 
         // Перетаскивание: узел закрепляется под курсором, остальные подтягиваются за ним
-        let dragged: string | null = null;
         let moved = false;
-        renderer.on("downNode", ({ node }) => {
+        renderer.on("downNode", ({ node, event }) => {
+          event.preventSigmaDefault();
           dragged = node;
+          pointerPosition = null;
           moved = false;
           g.setNodeAttribute(node, "fixed", true);
           if (!renderer.getCustomBBox()) renderer.setCustomBBox(renderer.getBBox());
@@ -132,8 +118,8 @@ export function GraphView() {
         renderer.on("moveBody", ({ event }) => {
           if (!dragged) return;
           moved = true;
-          const pos = renderer.viewportToGraph(event);
-          g.mergeNodeAttributes(dragged, { x: pos.x, y: pos.y });
+          pointerPosition = renderer.viewportToGraph(event);
+          g.mergeNodeAttributes(dragged, pointerPosition);
           event.preventSigmaDefault();
           event.original.preventDefault();
           event.original.stopPropagation();
@@ -142,6 +128,7 @@ export function GraphView() {
           if (!dragged) return;
           g.removeNodeAttribute(dragged, "fixed");
           dragged = null;
+          pointerPosition = null;
           shake(2500); // отпущенный граф ещё пару секунд «расправляется»
         };
         renderer.on("upNode", release);
@@ -152,7 +139,6 @@ export function GraphView() {
           if (!moved) setSelected(byId.get(node) ?? null);
         });
         renderer.on("clickStage", () => setSelected(null));
-        setReady((n) => n + 1);
         shake(3000); // лёгкая встряска при открытии: граф «оживает»
       },
     ).catch(() => { if (!disposed) setRenderError(true); });
@@ -167,31 +153,12 @@ export function GraphView() {
 
   // Подсветка: наведение/выбор → соседи; фокус кластера; «только моё»; поиск
   useEffect(() => {
-    const r = sigmaRef.current;
-    if (!r) return;
-    const g = r.getGraph();
+    const graph = sigmaRef.current?.getGraph();
     const focus = hovered ?? (selected ? String(selected.id) : null);
-    const neighbors = focus && g.hasNode(focus) ? new Set([focus, ...g.neighbors(focus)]) : null;
-    const q = query.trim().toLowerCase();
-    r.setSetting("nodeReducer", (node, attrs) => {
-      const n = byId.get(node);
-      const res = { ...attrs };
-      const hidden = (onlyMine && n?.kind === "other") || (cluster !== null && n?.cluster !== cluster);
-      const dim = (neighbors && !neighbors.has(node)) || (q && !n?.label.toLowerCase().includes(q));
-      if (hidden) res.hidden = true;
-      else if (dim) { res.color = "#1f2937"; res.label = ""; res.zIndex = 0; }
-      else if (neighbors?.has(node) || (q && n?.label.toLowerCase().includes(q))) { res.highlighted = true; res.zIndex = 2; res.forceLabel = true; }
-      return res;
-    });
-    r.setSetting("edgeReducer", (edge, attrs) => {
-      const [s, t] = g.extremities(edge);
-      const res = { ...attrs };
-      if (neighbors && !(neighbors.has(s) && neighbors.has(t))) res.hidden = true;
-      else if (neighbors) res.color = "#a5b4fc";
-      return res;
-    });
-    r.refresh();
-  }, [hovered, selected, cluster, onlyMine, query, byId, ready]);
+    const neighbors = focus && graph?.hasNode(focus) ? new Set([focus, ...graph.neighbors(focus)]) : null;
+    filters.current = { neighbors, onlyMine, cluster, query: query.trim().toLowerCase() };
+    sigmaRef.current?.refresh();
+  }, [hovered, selected, cluster, onlyMine, query, data]);
 
   // Поиск: камера к первому совпадению
   const jump = () => {
@@ -227,7 +194,7 @@ export function GraphView() {
           </EmptyState></div>
         ) : <div ref={container} className="absolute inset-0" />}
 
-        {renderError && <p role="status" className="absolute inset-x-4 bottom-4 rounded-lg bg-gray-900 p-3 text-center text-sm text-gray-200">Не удалось отрисовать граф. Проверьте поддержку WebGL в браузере.</p>}
+        {renderError && <p role="status" className="absolute inset-x-4 bottom-4 rounded-lg bg-gray-900 p-3 text-center text-sm text-gray-200">Не удалось отрисовать граф. Проверьте поддержку WebGL 2 в браузере.</p>}
         {(refresh.error || (error && data)) && <p role="status" className="absolute inset-x-4 bottom-4 rounded-lg bg-gray-900 p-3 text-center text-sm text-negative-300">Не удалось обновить граф. Попробуйте ещё раз.</p>}
 
         {/* Панель управления */}
