@@ -63,7 +63,7 @@ services:
     image: ${PROXY_IMAGE:-caddy:2.10-alpine}
     profiles: [https]
     environment:
-      PUBLIC_HOST: ${PUBLIC_HOST:-localhost}
+      PUBLIC_HOST: ${CADDY_SITE_HOSTS:-${PUBLIC_HOST:-localhost}}
       UNLEASH_UPSTREAM: ${UNLEASH_UPSTREAM:-application:5056}
     ports: ["80:80", "443:443", "443:443/udp"]
     volumes:
