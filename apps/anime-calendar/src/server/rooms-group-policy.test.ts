@@ -30,11 +30,32 @@ it("carries the owned desktop source into a new group room for both viewers", ()
   expect(stream.sourceState(2, next.id).selected).toBe(device.id);
   expect(roomView(1, next.id).state.pos).toBe(12);
 });
-it("rejects an unavailable device or a missing group without ending the old room", () => {
+it("rejects an unavailable device without ending the old room", () => {
   expect(() => createRoomWithSource("missing", owner, 10, 1, [2], 0, false, { id: group, preset: "equal", control: [] })).toThrow();
-  expect(() => createRoomWithSource("missing", owner, 10, 1, [2])).toThrow(/выберите группу/);
+  expect(() => createRoomWithSource("missing", owner, 10, 1, [2])).toThrow(/готовой/);
   expect(roomView(1, room).ended).toBe(false);
   expect(db.prepare("SELECT id FROM watch_rooms").all()).toHaveLength(1);
+});
+it("shares only the owner's selected computer and title in a room with friends", () => {
+  db.exec("INSERT INTO friendships(from_id,to_id,status,created_at) VALUES(1,2,'accepted',0)");
+  const pair = desktop.beginPairing("Мой ПК", "win32");
+  desktop.approveDevice(pair.id, owner.id);
+  const device = desktop.deviceByToken(pair.token);
+  desktop.heartbeat(device, [{ id: "1234567890abcdef", title: 10, ep: 1, state: "ready", bytes: 8, preparedBytes: 8, duration: 24, preparedVersion: `sha256:${"a".repeat(64)}`, version: `sha256:${"b".repeat(64)}`, progress: 1 }]);
+  stream.hostState(device.id);
+  const solo = createRoom(owner, 10, 1, [2]);
+  roomCommand(member, solo.id, { action: "join" });
+  expect(stream.sourceState(owner.id, solo.id).hosts.map(h => h.id)).toContain(device.id);
+  expect(stream.sourceState(member.id, solo.id).hosts).toEqual([]);
+  expect(() => stream.selectSource(member.id, solo.id, device.id)).toThrow();
+  stream.selectSource(owner.id, solo.id, device.id);
+  const lease = stream.openLease(member.id, solo.id, 10, 1);
+  expect(lease.device).toBe(device.id);
+  stream.selectSource(owner.id, solo.id, null);
+  expect(() => stream.leaseFor(lease.id, member.id)).toThrow();
+  const carried = createRoomWithSource(device.id, owner, 10, 1, [2]);
+  expect(stream.sourceState(owner.id, carried.id).selected).toBe(device.id);
+  expect(desktop.grantsFor(device.id)).toHaveLength(0);
 });
 it("rolls back a new room and grant when the owned host has no prepared copy", () => {
   const pair = desktop.beginPairing("Empty host", "win32"); desktop.approveDevice(pair.id, 1);

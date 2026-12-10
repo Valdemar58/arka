@@ -1,28 +1,25 @@
 "use client";
 import { api } from "@/lib/client";
-import { Button, ErrorBox } from "../ui";
+import { ErrorBox } from "../ui";
 import { useState } from "react";
 export type DesktopSources = { selected: string | null; active: string | null; release?: string | null; relayEnabled?: boolean; hosts: { id: string; userId?: number; name: string; label: string; online: boolean; files: { id: string; ep: number; preparedVersion: string; preparedBytes: number }[] }[] };
-export function DesktopSource({ room, ep, data, canControl, refresh }: { room: string; ep: number; data?: DesktopSources; canControl: boolean; refresh: () => void }) {
+export function DesktopSource({ room, ep, data, serverAvailable, refresh }: { room: string; ep: number; data?: DesktopSources; serverAvailable: boolean; refresh: () => void }) {
   const [error, setError] = useState<unknown>(null), [busy, setBusy] = useState(false);
   async function select(device: string | null) {
     setBusy(true); setError(null);
     try { await api("/api/desktop/stream", { method: "POST", json: { action: "select", room, device } }); refresh(); }
     catch (e) { setError(e); } finally { setBusy(false); }
   }
-  return <section className="space-y-3 rounded-xl bg-gray-800/40 p-4">
-    <h3 className="font-semibold">Источник комнаты</h3>
+  return <div className="space-y-2">
     <label className="block space-y-1 text-sm"><span className="text-gray-400">Хост серии</span>
-      <select aria-label="Хост серии" className="form-field w-full min-w-0 p-2 text-sm" disabled={!canControl || busy || !data} value={data?.selected || ""} onChange={e => void select(e.target.value || null)}>
-        <option value="">Серверная библиотека / раздача</option>
+      <select id="watch-room-host" aria-label="Хост серии" className="form-field w-full min-w-0 p-2 text-sm" disabled={busy || !data} value={data?.selected || ""} onChange={e => void select(e.target.value || null)}>
+        <option value="">{serverAvailable ? "Серверная библиотека" : data?.selected ? "Отключить хост" : "Выберите компьютер"}</option>
         {data?.hosts.map(h => <option key={h.id} value={h.id} disabled={!h.online || !h.files.some(f => f.ep === ep)}>{h.name} · {h.label}{!h.online ? " · офлайн" : !h.files.some(f => f.ep === ep) ? " · серия не готова" : ""}</option>)}
         {data?.selected && !data.hosts.some(h => h.id === data.selected) && <option value={data.selected}>Хост недоступен</option>}
       </select>
     </label>
     {data?.active && data.active !== data.selected && <p className="text-xs text-gray-300">Передаёт {data.hosts.find(h => h.id === data.active)?.label || "запасной хост"} · та же версия файла</p>}
-    {!canControl && <p className="text-xs text-gray-400">Источник выбирает участник с правом управления.</p>}
-    {data?.selected && <p className="text-xs text-gray-400">Хосту нужно держать приложение открытым. Зрителю достаточно браузера. {data.relayEnabled === true ? "Если прямое соединение не удастся, видео пойдёт через сервер." : "Видео передаётся только напрямую. Некоторые мобильные сети и VPN могут блокировать соединение."}</p>}
+    {data && !data.hosts.length && <p className="text-xs text-gray-400">Компьютеры для этой комнаты пока недоступны.</p>}
     {error ? <ErrorBox error={error} /> : null}
-    {data?.selected && canControl && <Button size="sm" disabled={busy} onClick={() => void select(null)}>Вернуться к серверному источнику</Button>}
-  </section>;
+  </div>;
 }
