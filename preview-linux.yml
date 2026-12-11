@@ -1,9 +1,9 @@
-version: 0.5.0-rc.35
+version: 0.5.0-rc.36
 files:
-  - url: https://github.com/Valdemar58/home_theatre/releases/download/v0.5.0-rc.35/home_theater.AppImage
-    sha512: 01haluowdSQXWNIOQuB6bNizmu3RSZdG5gZU9bC3Xh5FmHT2GxoZBRbTQzU1Qm4rmyYVXX8h9mptzno3WXYNwQ==
-    size: 252295341
-    blockMapSize: 264385
-path: https://github.com/Valdemar58/home_theatre/releases/download/v0.5.0-rc.35/home_theater.AppImage
-sha512: 01haluowdSQXWNIOQuB6bNizmu3RSZdG5gZU9bC3Xh5FmHT2GxoZBRbTQzU1Qm4rmyYVXX8h9mptzno3WXYNwQ==
-releaseDate: '2026-12-10T15:10:12.413Z'
+  - url: https://github.com/Valdemar58/home_theatre/releases/download/v0.5.0-rc.36/home_theater.AppImage
+    sha512: HzUi5dMpZNypdxes/MBSngjWKl3fUzT0RIGHjwAiSTtdizFEaSEDF/dzuNBd3g9adY64RFPxoXJb4tYkjuZHrg==
+    size: 252295455
+    blockMapSize: 264499
+path: https://github.com/Valdemar58/home_theatre/releases/download/v0.5.0-rc.36/home_theater.AppImage
+sha512: HzUi5dMpZNypdxes/MBSngjWKl3fUzT0RIGHjwAiSTtdizFEaSEDF/dzuNBd3g9adY64RFPxoXJb4tYkjuZHrg==
+releaseDate: '2026-12-11T06:47:14.897Z'
