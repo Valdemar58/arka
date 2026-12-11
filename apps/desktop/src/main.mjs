@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  screen,
   dialog,
   session,
   ipcMain,
@@ -17,6 +18,7 @@ import { hostname } from "node:os";
 import { EmbeddedView } from "./embedded-view.mjs";
 import { installationKey } from "./device-identity.mjs";
 import { serverUrl } from "./server-url.mjs";
+import {rememberWindow,restoreWindow} from "./window-state.mjs";
 import { allowAppPermission } from "./desktop-permissions.mjs";
 import { Library } from "./library.mjs";
 import { prepare, stopPreparation } from "./prepare.mjs";
@@ -752,7 +754,8 @@ async function linkShikimori(){
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on("second-instance", () => {
-    window?.restore();window?.show();
+    if(window?.isMinimized())window.restore();
+    window?.show();
     const visible=[pickerWindow,oauthView,webWindow].find(v=>v?.visible&&!v.isDestroyed());
     (visible||window)?.focus();
   });
@@ -788,15 +791,13 @@ else {
           throw new Error("Недоступно");
         return action(kind, data);
       });
+      const windowState=restoreWindow(app.getPath("userData"),screen);
       window = new BrowserWindow({
         title: product.name,
         icon: join(root, process.platform === "win32" ? "icon.ico" : "icon.png"),
         show:false,
         autoHideMenuBar:true,
-        width: 1280,
-        height: 800,
-        minWidth: 360,
-        minHeight: 500,
+        ...windowState.options,
         backgroundColor:"#111827",titleBarStyle:"hidden",titleBarOverlay:{color:"#111827",symbolColor:"#d1d5db",height:40},
         webPreferences: {
           preload: join(root, "preload.cjs"),
@@ -806,6 +807,7 @@ else {
           backgroundThrottling: false,
         },
       });
+      rememberWindow(window,app.getPath("userData"));
       window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
       window.webContents.on("will-navigate", (event) => event.preventDefault());
       window.on("closed", () => app.quit());
@@ -815,7 +817,9 @@ else {
       window.removeMenu();
       startupUpdates=new StartupUpdates({directory:app.getPath("userData"),version:app.getVersion(),packaged:app.isPackaged,adapter:app.isPackaged?new ElectronUpdates():null});
       startupUpdates.on("state",()=>{if(!quitting)emitLoadingState();});
-      await window.loadURL("hostapp://local/loading.html");window.show();
+      await window.loadURL("hostapp://local/loading.html");
+      if(windowState.maximized)window.maximize();
+      window.show();
       void startupUpdates.run();await startupUpdates.ready;
       profiles=new Profiles(app.getPath("userData"));await profiles.load();
       try {
