@@ -3,7 +3,7 @@ import {createRequire} from "node:module";
 import {access,stat,statfs} from "node:fs/promises";
 import {constants} from "node:fs";
 import {dirname} from "node:path";
-import {updateFeed,renamedUpdateFeed} from "./updates.mjs";
+import {updateFeed,legacyUpdateFeed} from "./updates.mjs";
 const require=createRequire(import.meta.url);
 const {CancellationToken}=createRequire(require.resolve("electron-updater"))("builder-util-runtime");
 
@@ -25,15 +25,15 @@ export class ElectronUpdates {
   async checkPublishedFeed(){
     try { return await this.engine.checkForUpdates(); }
     catch(error) {
-      if(error.code!=="ERR_UPDATER_CHANNEL_FILE_NOT_FOUND" || this.renamedFeed)throw error;
-      this.engine.setFeedURL({provider:"generic",url:renamedUpdateFeed,useMultipleRangeRequest:false});
+      if(error.code!=="ERR_UPDATER_CHANNEL_FILE_NOT_FOUND" || this.usingLegacyFeed)throw error;
+      this.engine.setFeedURL({provider:"generic",url:legacyUpdateFeed,useMultipleRangeRequest:false});
       try {
         const result=await this.engine.checkForUpdates();
-        this.renamedFeed=true;
+        this.usingLegacyFeed=true;
         return result;
-      } catch(renamedError) {
+      } catch(fallbackError) {
         this.engine.setFeedURL({provider:"generic",url:updateFeed,useMultipleRangeRequest:false});
-        throw renamedError;
+        throw fallbackError;
       }
     }
   }

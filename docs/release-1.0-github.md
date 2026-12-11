@@ -1,12 +1,12 @@
 # GitHub: подготовка 1.0
 
 Настройка начата 19 ноября 2026. Репозиторий публичный:
-[Valdemar58/home_theatre](https://github.com/Valdemar58/home_theatre).
+[Valdemar58/arka](https://github.com/Valdemar58/arka).
 
 ## Создано
 
-- [План и исходный набор: PR #3](https://github.com/Valdemar58/home_theatre/pull/3).
-- [Milestone 1.0](https://github.com/Valdemar58/home_theatre/milestone/1).
+- [План и исходный набор: PR #3](https://github.com/Valdemar58/arka/pull/3).
+- [Milestone 1.0](https://github.com/Valdemar58/arka/milestone/1).
 - [Доска релизов](https://github.com/users/Valdemar58/projects/2), связанная с
   репозиторием: Board «Релиз 1.0», пять согласованных статусов. Доска приватная,
   Issues публичные; внешний доступ к личной доске не требовался.
