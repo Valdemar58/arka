@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {EventEmitter} from "node:events";
 import {ElectronUpdates} from "../src/electron-updates.mjs";
-import {renamedUpdateFeed} from "../src/updates.mjs";
+import {legacyUpdateFeed} from "../src/updates.mjs";
 
 test("real updater adapter enables verified differential updates without enabling web installers or downgrades",async()=>{
   const engine=new EventEmitter();
@@ -16,7 +16,7 @@ test("real updater adapter enables verified differential updates without enablin
   assert.equal(engine.channel,"preview");
 });
 
-test("a missing legacy pointer retries the renamed feed with the same channel and download provider",async()=>{
+test("a missing canonical pointer retries the legacy feed with the same channel and download provider",async()=>{
   const engine=new EventEmitter(), switched=[];
   engine.setFeedURL=options=>switched.push(options);
   engine.checkForUpdates=async()=>{
@@ -26,7 +26,7 @@ test("a missing legacy pointer retries the renamed feed with the same channel an
   const adapter=new ElectronUpdates(engine);await adapter.configure("preview");
   assert.equal((await adapter.check()).version,"1.0.0-rc.2");
   await adapter.check();
-  assert.deepEqual(switched,[{provider:"generic",url:renamedUpdateFeed,useMultipleRangeRequest:false}]);
+  assert.deepEqual(switched,[{provider:"generic",url:legacyUpdateFeed,useMultipleRangeRequest:false}]);
   assert.equal(engine.channel,"preview");assert.equal(engine.allowDowngrade,false);
   engine.checkForUpdates=async()=>{throw Error("Invalid manifest")};
   await assert.rejects(new ElectronUpdates(engine).check(),/Invalid manifest/);

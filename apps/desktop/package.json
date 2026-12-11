@@ -32,7 +32,7 @@
     "publish": [
       {
         "provider": "generic",
-        "url": "https://raw.githubusercontent.com/Valdemar58/home_theatre/desktop-updates/",
+        "url": "https://raw.githubusercontent.com/Valdemar58/arka/desktop-updates/",
         "useMultipleRangeRequest": false
       }
     ],
