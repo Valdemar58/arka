@@ -1,8 +1,8 @@
-version: 0.5.0-rc.36
+version: 0.5.0-rc.37
 files:
-  - url: https://github.com/Valdemar58/home_theatre/releases/download/v0.5.0-rc.36/home_theater-0.5.0-rc.36-win-x64.exe
-    sha512: wIKEWfQ6DgrfDgjU+AodzuJEkwod5TygfqTIG8R0uHGq+gQ9s0CXAqG2TPaLFZckVB3ER8kYrfpoLEDne+Mf2g==
-    size: 242643379
-path: https://github.com/Valdemar58/home_theatre/releases/download/v0.5.0-rc.36/home_theater-0.5.0-rc.36-win-x64.exe
-sha512: wIKEWfQ6DgrfDgjU+AodzuJEkwod5TygfqTIG8R0uHGq+gQ9s0CXAqG2TPaLFZckVB3ER8kYrfpoLEDne+Mf2g==
-releaseDate: '2026-12-11T06:48:24.787Z'
+  - url: https://github.com/Valdemar58/arka/releases/download/v0.5.0-rc.37/home_theater-0.5.0-rc.37-win-x64.exe
+    sha512: tH5o2dECLBXxBqOERuaL8ekQgiKVsVoVp9gixvyIHmohCGzib9jz3FZoasqB0DBa2Mc6f05eIgtYF9++8QWABg==
+    size: 242736104
+path: https://github.com/Valdemar58/arka/releases/download/v0.5.0-rc.37/home_theater-0.5.0-rc.37-win-x64.exe
+sha512: tH5o2dECLBXxBqOERuaL8ekQgiKVsVoVp9gixvyIHmohCGzib9jz3FZoasqB0DBa2Mc6f05eIgtYF9++8QWABg==
+releaseDate: '2026-12-15T16:34:31.040Z'
