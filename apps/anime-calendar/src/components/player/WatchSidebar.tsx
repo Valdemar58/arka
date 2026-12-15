@@ -6,6 +6,7 @@ import type { PlayInfo } from "@/lib/player";
 import type { AnimeDetails } from "@/lib/types";
 import { Button, cx, Spinner } from "../ui";
 import { VoicesButton } from "../VoicesButton";
+import { SubtitleSources } from "./SubtitleSources";
 import type { PlayerControls, SignsState, SubSettings } from "./Player";
 
 // Боковая панель плеера (как у AniLib): вкладки «Озвучка / Субтитры». Озвучка — дорожки файла, озвучки раздачи
@@ -28,6 +29,10 @@ export function WatchSidebar({ media, info, sub, subs: settings, signs, signsSta
   const waiting = info?.extVoices.filter((v) => v.have && !audio.some((a) => a.external && a.title === v.group)) ?? [];
   // Надписи из полных дорожек — только для слоя «Надписи поверх»
   const subs = (info?.subs ?? []).filter((s) => !s.fromSub);
+  const [expanded,setExpanded] = useState(false);
+  useEffect(()=>setExpanded(false),[info?.sid]);
+  const compact = Boolean(info?.desktop && subs.length > 4);
+  const visible = compact && !expanded ? subs.filter((t,i)=>i<3 || t.index===sub) : subs;
   const layers = (info?.subs ?? []).filter((s) => s.ass && (s.signs || s.fromSub));
   return (
     <aside className="flex max-h-[min(36rem,70vh)] flex-col overflow-hidden rounded-xl bg-gray-800/40 ring-1 ring-gray-700">
@@ -42,8 +47,8 @@ export function WatchSidebar({ media, info, sub, subs: settings, signs, signsSta
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
         {!info ? (
           <p className="p-2 text-sm text-gray-500">Дорожки появятся после выбора и подготовки источника.</p>
-        ) : info.desktop ? (
-          <p className="p-2 text-sm text-gray-400">{tab === "audio" ? "Воспроизводится звуковая дорожка подготовленного файла хоста. Выбор других дорожек пока не поддерживается." : "Отдельные субтитры desktop-хоста пока не передаются. Для просмотра с субтитрами используйте файл, в котором они встроены в изображение."}</p>
+        ) : info.desktop && tab === "audio" ? (
+          <p className="p-2 text-sm text-gray-400">Воспроизводится звуковая дорожка подготовленного файла хоста. Выбор других дорожек пока не поддерживается.</p>
         ) : tab === "audio" ? (
           <div className="space-y-3">
             <div>
@@ -87,17 +92,23 @@ export function WatchSidebar({ media, info, sub, subs: settings, signs, signsSta
           <div className="space-y-3">
             <div>
               <Row active={sub === null} onClick={() => controls.current?.setSub(null)}>Выключены</Row>
-              {subs.map((s) => (
-                <Row key={s.index} active={s.index === sub} onClick={() => controls.current?.setSub(s.index)}>
-                  {s.label}{s.signs && !s.label.includes("надписи") ? <span className="text-gray-500"> · надписи</span> : null}
-                  {s.torrent ? <span className="text-gray-500"> · из раздачи</span> : s.external && !s.jimaku ? <span className="text-gray-500"> · файл рядом</span> : null}
-                </Row>
-              ))}
-              {!subs.length && <p className="px-2 pt-1 text-xs text-gray-500">В файле нет субтитров.</p>}
+              {settings.error && <p role="alert" className="px-2 text-sm text-negative-300">{settings.error}</p>}
+              <div>
+                {visible.map((s) => (
+                  <Row key={s.index} active={s.index === sub} onClick={() => controls.current?.setSub(s.index)}>
+                    {settings.pending === s.index && <Spinner className="mr-2 inline-block size-4" />}
+                    {s.label}{s.signs && !s.label.includes("надписи") ? <span className="text-gray-500"> · надписи</span> : null}
+                    {s.torrent ? <span className="text-gray-500"> · из раздачи</span> : s.external && !s.jimaku ? <span className="text-gray-500"> · файл</span> : null}
+                  </Row>
+                ))}
+              </div>
+              {compact && <button className="w-full rounded-md px-2 py-2 text-left text-sm text-accent-200 hover:bg-gray-700/60"
+                aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}>{expanded ? "Свернуть" : "Все дорожки ("+subs.length+")"}</button>}
+              {!subs.length && <p className="px-2 pt-1 text-xs text-gray-400">{info.desktop ? "Нет доступных дорожек" : "В файле нет субтитров."}</p>}
             </div>
             {layers.length > 0 && (
-              <div className="border-t border-gray-700 pt-3">
-                <p className="px-2 pb-1 text-xs text-gray-500">Надписи поверх субтитров — вывески, записки, титры</p>
+              <details className="border-t border-gray-700 pt-2">
+                <summary className="cursor-pointer px-2 py-1 text-sm text-gray-300">Надписи поверх субтитров{signs != null ? " (вкл.)" : ""}</summary>
                 <Row active={signs === null} onClick={() => controls.current?.setSigns(null)}>Выключены</Row>
                 {layers.map((s) => (
                   <Row key={s.index} active={s.index === signs} onClick={() => controls.current?.setSigns(s.index)}>
@@ -110,13 +121,16 @@ export function WatchSidebar({ media, info, sub, subs: settings, signs, signsSta
                 {signsState === "loading" && <p className="px-2 pt-1 text-xs text-gray-400">Собираю надписи{info?.subs.find((s) => s.index === signs)?.fromSub?.translate ? " и перевожу (первый раз — пара минут, дальше сразу)" : ""}…</p>}
                 {signsState === "empty" && <p className="px-2 pt-1 text-xs text-gray-400">В этой дорожке надписей не нашлось.</p>}
                 {signsState === "error" && <p className="px-2 pt-1 text-xs text-negative-300">Не получилось собрать надписи — попробуйте ещё раз.</p>}
-              </div>
+              </details>
             )}
-            {!subs.some((s) => s.jimaku) && <JimakuFind anilistId={media.id} onFound={() => controls.current?.reload()} />}
-            <div className="space-y-1.5 border-t border-gray-700 px-2 pt-3">
-              <p className="text-xs text-gray-500">Русские субтитры из другой раздачи: в «Озвучках» у раздачи с субтитрами — «Субтитры» (видео не качается).</p>
-              <VoicesButton media={media} size="sm" onSubs={() => controls.current?.reload()} />
-            </div>
+            {info.desktop ? <SubtitleSources key={info.desktop.lease} lease={info.desktop.lease} controls={controls}
+              title={media.title.ru || media.title.romaji || media.title.english || media.title.native || ""}/> : <>
+              {!subs.some((s) => s.jimaku) && <JimakuFind anilistId={media.id} onFound={() => controls.current?.reload()} />}
+              <div className="space-y-1.5 border-t border-gray-700 px-2 pt-3">
+                <p className="text-xs text-gray-500">Русские субтитры из другой раздачи: в «Озвучках» у раздачи с субтитрами — «Субтитры» (видео не качается).</p>
+                <VoicesButton media={media} size="sm" onSubs={() => controls.current?.reload()} />
+              </div>
+            </>}
             <SubSettingsPanel settings={settings} controls={controls} ass={Boolean(subs.find((s) => s.index === sub)?.ass)} />
           </div>
         )}
@@ -164,7 +178,7 @@ function SubSettingsPanel({ settings, controls, ass }: { settings: SubSettings; 
         <Step onClick={() => controls.current?.setSubDelay(d + 0.1)} label="Позже на 0,1 с (клавиша X)"><span className="text-[10px]">+0,1</span></Step>
         <Step onClick={() => controls.current?.setSubDelay(d + 0.5)} label="Позже на 0,5 с"><PlusIcon className="h-3.5 w-3.5" /></Step>
       </div>
-      <p className="text-xs text-gray-500">Подстраивать на ходу — клавиши Z / X (с Shift — по секунде). Сдвиг запоминается для всего тайтла.</p>
+      <p className="text-xs text-gray-400">Z / X по 0,1 с, с Shift по 1 с. Сдвиг для всего тайтла.</p>
       <div className={cx("flex items-center gap-2", ass && "opacity-50")} title={ass ? "ASS рисуется стилями из файла — размер не меняется" : undefined}>
         <span className="flex-1 text-gray-300">Размер</span>
         <input type="range" min={60} max={200} step={10} value={settings.size} disabled={ass}
@@ -181,7 +195,7 @@ function Step({ onClick, label, children }: { onClick: () => void; label: string
 
 function Row({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button onClick={onClick} className={cx("block w-full rounded-md px-2 py-1.5 text-left text-sm transition",
+    <button aria-pressed={active} onClick={onClick} className={cx("block w-full rounded-md px-2 py-1.5 text-left text-sm wrap-anywhere transition",
       active ? "bg-accent-500/15 font-medium text-accent-200" : "text-gray-200 hover:bg-gray-700/60")}>
       {children}
     </button>

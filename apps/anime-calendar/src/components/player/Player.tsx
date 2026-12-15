@@ -18,6 +18,7 @@ import { mediaReady, roomBufferLow } from "@/lib/media-readiness";
 import { cx, ErrorBox, Spinner } from "../ui";
 import { StreamStatus, type Stage } from "./StreamStatus";
 import { EpisodeMarksEditor, useEpisodeMarks } from "./EpisodeMarks";
+import { useDesktopSubtitles } from "./useDesktopSubtitles";
 import { connectDesktop, mobileMediaSource, type DesktopDiagnostics } from "@/lib/desktop-transport";
 
 // Плеер серии: поток Jellyfin через календарь (HLS — hls.js, Safari — сам), ASS — JASSUB (libass в браузере,
@@ -102,6 +103,8 @@ export type PlayerControls = {
   /** Озвучка из раздачи «Стрима» отдельным файлом: сервер скачает звук серии и включит его */
   setVoice: (group: string) => void;
   setSub: (index: number | null) => void;
+  addSubtitleFile: (file: File) => Promise<void>;
+  selectImported: (index:number)=>void;
   /** Сдвиг субтитров, с: плюс — позже (тайминг другого релиза) */
   setSubDelay: (sec: number) => void;
   /** Надписи поверх субтитров (отдельный слой) */
@@ -112,7 +115,7 @@ export type PlayerControls = {
   /** Где сейчас и идёт ли просмотр (комната создаётся с этого места) */
   position: () => { pos: number; playing: boolean };
 };
-export type SubSettings = { delay: number; size: number };
+export type SubSettings = { delay: number; size: number; pending?:number; error?:string };
 
 /** Комната совместного просмотра: плеер держится её позиции, свои пауза и перемотка уходят всем. */
 export type RoomSync = {
@@ -155,8 +158,8 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
   const video = useRef<HTMLVideoElement>(null);
   const hls = useRef<Hls | null>(null);
   const ass = useRef<JASSUB | null>(null);
-  const [info, setInfo] = useState<PlayInfo | null>(null);
-  const episodeMarks = useEpisodeMarks(info);
+  const [stream, setInfo] = useState<PlayInfo | null>(null);
+  const episodeMarks = useEpisodeMarks(stream);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [playing, setPlaying] = useState(false);
@@ -173,6 +176,11 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
   const [sub, setSub] = useState<number | null>(null);
   // Надписи поверх субтитров — свой JASSUB; из полной дорожки с переводом — сначала ждём сервер
   const [signs, setSigns] = useState<number | null>(null);
+  const subtitles = useDesktopSubtitles(stream, sub, signs, setSub, rows =>
+    rememberedSub(rows, readChoice(subTitleKey(anilistId)) ?? readChoice(SUB_KEY),
+      rows.find(t => t.lang === "rus" && !t.signs)?.index ?? null),
+    row => store.set(subTitleKey(anilistId), JSON.stringify(subChoiceOf(row))));
+  const info = subtitles.info;
   const [signsState, setSignsState] = useState<SignsState>(null);
   const assSigns = useRef<JASSUB | null>(null);
   // «Перевести кадр» на паузе: надписи кадра с переводом поверх видео (до «смотреть» или перемотки)
@@ -319,6 +327,8 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
   // Привязать поток к <video>
   useEffect(() => {
     const v = video.current;
+    // Track lists and blob URLs change independently of the media session.
+    const info = stream;
     if (!v || !info || !started) return;
     if (swap.current && hls.current) {
       swap.current = false;
@@ -341,6 +351,8 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
           if (alive) { setDesktopNet(value); connectionReport.current?.(value); }
         }, new URLSearchParams(location.search).get("relay") === "1", Boolean(Source), marks => {
           if (alive) episodeMarks.receive(marks);
+        }, dc => {
+          if (alive) subtitles.connect(dc);
         });
         disconnectDesktop = transport;
         if (!alive) { disconnectDesktop(); return; }
@@ -465,10 +477,10 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
     return () => { alive = false; detachMedia?.(); disconnectDesktop?.(); };
     // volume — только начальное значение
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [info, started]);
+  }, [stream, started]);
 
   // Боковая панель страницы: что открыто и чем управлять
-  useEffect(() => { onState?.({ info, sub, subs: { delay: subDelay, size: subSize }, signs, signsState, preparing:!error&&(!info||(started&&loading)), started }); }, [info, sub, subDelay, subSize, signs, signsState, loading, started, error, onState]);
+  useEffect(() => { onState?.({ info, sub, subs: { delay: subDelay, size: subSize, pending:subtitles.pending, error:subtitles.error }, signs, signsState, preparing:!error&&(!info||(started&&loading)), started }); }, [info, sub, subDelay, subSize, subtitles.pending, subtitles.error, signs, signsState, loading, started, error, onState]);
 
   useEffect(() => () => { hls.current?.destroy(); ass.current?.destroy(); assSigns.current?.destroy(); }, []);
 
@@ -519,7 +531,7 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
     ass.current = null;
     if (!v || !info) return;
     const s = info.subs.find((x) => x.index === sub);
-    if (!s?.ass) return;
+    if (!s?.ass || !s.url) return;
     let alive = true;
     void import("jassub").then(({ default: J }) => {
       if (!alive) return;
@@ -552,7 +564,7 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
     setSignsState(null);
     const s = info?.subs.find((x) => x.index === signs);
     // Тот же файл, что и основные субтитры, — второй раз не рисуем
-    if (!v || !info || !s?.ass || s.index === sub) return;
+    if (!v || !info || !s?.ass || !s.url || s.index === sub) return;
     let alive = true;
     void (async () => {
       let content: string | undefined;
@@ -611,9 +623,20 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
     store.set(delayKey, String(d));
     flash(`Сдвиг субтитров: ${d > 0 ? "+" : ""}${d.toFixed(1).replace(".", ",")} с`);
   };
-  const vttSub = info?.subs.find((x) => x.index === sub && !x.ass);
+  const vttSub = info?.subs.find((x) => x.index === sub && !x.ass && x.url);
+  useEffect(() => {
+    const element = track.current;
+    if (!element || !vttSub) return;
+    element.track.mode = "showing";
+    // The native track load event does not bubble. Cached blobs can also finish
+    // before this effect runs, so apply the saved offset immediately as well.
+    element.addEventListener("load", shiftCues);
+    shiftCues();
+    return () => element.removeEventListener("load", shiftCues);
+  }, [vttSub, shiftCues]);
 
   const chooseSub = (index: number | null) => {
+    subtitles.clearError();
     const s = info?.subs.find((x) => x.index === index);
     setSub(s ? s.index : null);
     const choice = JSON.stringify(subChoiceOf(s));
@@ -622,6 +645,7 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
     if (!s || s.lang) store.set(SUB_KEY, choice);
   };
   const chooseSigns = (index: number | null) => {
+    subtitles.clearError();
     const s = info?.subs.find((x) => x.index === index);
     setSigns(s ? s.index : null);
     store.set(SIGNS_KEY, !s ? "off" : s.fromSub?.translate ? "translate" : "ru");
@@ -636,6 +660,8 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
       setAudio: (i) => { if (i !== info?.audioIndex) void open({ audio: i, start: video.current?.currentTime || info?.start || 0 }); },
       setVoice: (group) => void open({ voice: group, start: video.current?.currentTime || info?.start || 0 }),
       setSub: chooseSub,
+      addSubtitleFile: subtitles.addFile,
+      selectImported: subtitles.chooseImported,
       setSigns: chooseSigns,
       setSubDelay: changeDelay,
       setSubSize: (pct) => { setSubSize(pct); store.set("player-sub-size", String(pct)); },
@@ -971,7 +997,7 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
         onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)} onSeeking={(e) => setTime(e.currentTarget.currentTime)} onLoadedMetadata={() => { coverageSid.current = sid.current; applySpeed(); }}
         onProgress={(e) => { const b = e.currentTarget.buffered; setBuffered(b.length ? b.end(b.length - 1) : 0); }}
         onEnded={(e) => { send(); onEnded?.(e.currentTarget.duration); if (next && !room?.state.session) setCountdown(10); }}>
-        {vttSub && <track ref={track} key={vttSub.url} kind="subtitles" src={vttSub.url} srcLang={vttSub.lang ?? "und"} label={vttSub.label} default onLoad={shiftCues} />}
+        {vttSub && <track ref={track} key={vttSub.url} kind="subtitles" src={vttSub.url} srcLang={vttSub.lang ?? "und"} label={vttSub.label} default />}
       </video>
       <div className="pointer-events-none absolute inset-x-0 top-0 z-20 max-h-[calc(100%-5rem)] space-y-2 overflow-y-auto px-3 pt-3">
         <p className={cx("truncate text-sm font-medium text-white/90 drop-shadow-md transition-opacity", hidden && "opacity-0", desktopNet?.mode === "recovering" && "hidden sm:block")}>{title}</p>

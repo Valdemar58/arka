@@ -24,6 +24,7 @@ import { Library } from "./library.mjs";
 import { prepare, stopPreparation } from "./prepare.mjs";
 import { HostTransport } from "./transport.mjs";
 import { EpisodeSegments } from "./episode-segments.mjs";
+import { Subtitles } from "./subtitles.mjs";
 import { Downloads } from "./downloads.mjs";
 import { RemoteDownloads } from "./remote-downloads.mjs";
 import { StorageLocations } from "./storage-locations.mjs";
@@ -341,11 +342,16 @@ async function openApp(room, destination) {
   ipcMain.removeHandler("desktop-unlink-device");
   const isAppFrame = event => webWindow && event.sender === webWindow.webContents && event.senderFrame === webWindow.webContents.mainFrame && new URL(event.senderFrame.url).origin === config.server;
   ipcMain.removeHandler("desktop-episode-segments");
+  ipcMain.removeHandler("desktop-subtitles");
+  ipcMain.handle("desktop-subtitles", async (event, lease, action) => {
+    if (!isAppFrame(event) || switching || !token || pair) throw Error("Недоступно");
+    const file = playbackFile(lease);
+    if (!file) return null;
+    return library.subtitles.manage(file, action, downloads.jobs);
+  });
   ipcMain.handle("desktop-episode-segments", async (event, lease, change) => {
     if (!isAppFrame(event) || switching || !token || pair) throw Error("Недоступно");
-    const stream = transport.list().find(s => s.id === lease);
-    const file = stream && library.files.find(f => f.id === stream.file &&
-      f.state === "ready" && f.preparedVersion === stream.version);
+    const file = playbackFile(lease);
     if (!file) return null;
     return change ? library.segments.edit(file, change) : library.segments.get(file);
   });
@@ -401,17 +407,28 @@ async function addStorageLocation(volume,name) {
   if(remoteDownloads)remoteDownloads.storageAt=0;
   return {id:location.id,label:location.label};
 }
+function playbackFile(lease) {
+  const stream = transport?.list().find(s => s.id === lease);
+  return stream && library.files.find(f => f.id === stream.file &&
+    f.state === "ready" && f.preparedVersion === stream.version);
+}
 async function action(kind, data = {}) {
   if(!startupReady&&!['setup-update-state','setup-update-retry','setup-update-channel','setup-open-releases','setup-update-exit','setup-loading-ready','setup-updates-panel','setup-update-return'].includes(kind))throw Error("Сначала завершите обновление приложения");
   if (kind === "streams") {
     if (switching || !transport) return [];
     return transport.list().map(stream => {
       const file = library.files.find(f => f.id === stream.file && f.preparedVersion === stream.version && f.state === "ready");
-      return { ...stream, segments: file ? library.segments.get(file) : [] };
+      return { ...stream, segments: file ? library.segments.get(file) : [],
+        subtitleRevision: file ? library.subtitles.revisions.get(file.version) ?? 0 : 0 };
     });
   }
   if (kind.startsWith("setup-") || kind.startsWith("profile-")) return setupAction(kind,data);
   if(switching && kind!=="state")throw Error("Переключаем сервер. Повторите действие после подключения.");
+  if (kind === "stream-subtitles") {
+    const file = playbackFile(data.lease);
+    if (!file) throw Error("Поток закрыт");
+    return data.index == null ? library.subtitles.list(file) : library.subtitles.read(file, data.index);
+  }
   if (kind === "stream-read") return transport.read(String(data.lease), data.offset, data.length);
   if (kind === "stream-answer") return transport.answer(String(data.lease), data.answer, data.generation, data.negotiation);
   if (kind === "state") return snapshot();
@@ -533,6 +550,8 @@ async function loadLocalServices(){
   const id=profiles.active?.id, directory=profiles.directoryFor();
   library=new Library(join(directory,"library"));await library.load();
   library.segments = new EpisodeSegments(library);
+  library.subtitles = new Subtitles(library.directory, (body, signal) =>
+    request("/api/desktop/releases",body,true,config.server,signal));
   downloads=new Downloads(join(directory,"downloads"),library,async(...args)=>{await prepare(...args);await heartbeat();},{isInUse:file=>!!file&&!!transport?.list().some(s=>s.file===file),validateFolder:(folder,storage)=>storageLocations?.validateFolder(folder,storage)});
   await downloads.load();
   storageLocations=new StorageLocations(app.getPath("userData"),downloads,{detect:detectVolumes});
@@ -566,6 +585,7 @@ async function changeProfile(profile,confirm=false,requestTimeout){
 
     for(const j of [...downloads.active.keys()])await downloads.pause(j);
     await save();await profileSession().cookies.flushStore();transport.stop();await downloads.close();await library.writes;
+    library.subtitles.stop();
     await library.segments.stop();
 
     if(webWindow&&!webWindow.isDestroyed()){webWindow.destroy();webWindow=null;}
@@ -578,6 +598,7 @@ async function changeProfile(profile,confirm=false,requestTimeout){
   }catch(error){
     if(!altered)throw error;
     transport?.stop();await downloads?.close().catch(()=>{});
+    library?.subtitles?.stop();
     await library?.segments?.stop();
     profiles.data.activeId=previous.id;config=previous.config;token=previous.token;await profiles.save();await loadLocalServices();
     if(previous.hadWindow)await openApp();throw error;
@@ -806,7 +827,7 @@ else {
           event.senderFrame !== event.sender.mainFrame ||
           !["hostapp://local/index.html","hostapp://local/onboarding.html","hostapp://local/rtc.html","hostapp://local/loading.html"].includes(event.senderFrame.url.split("?")[0]) ||
           (event.sender===pickerWindow?.webContents&&!kind.startsWith("setup-")&&!kind.startsWith("profile-")) ||
-          (event.sender===rtcWindow?.webContents&&!["streams","stream-read","stream-answer"].includes(kind))
+          (event.sender===rtcWindow?.webContents&&!["streams","stream-read","stream-answer","stream-subtitles"].includes(kind))
         )
           throw new Error("Недоступно");
         return action(kind, data);
@@ -918,6 +939,7 @@ else {
     quitting = true;startupUpdates?.cancel();
     if (closing || !downloads) return;
     closing = true; event.preventDefault(); metadataRequest?.abort(); transport?.stop(); stopPreparation();
+    library?.subtitles?.stop();
     void Promise.allSettled([downloads.close(), library?.segments?.stop()]).finally(() => app.quit());
   });
   app.on("window-all-closed", () => app.quit());

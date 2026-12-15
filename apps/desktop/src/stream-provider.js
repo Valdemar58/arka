@@ -5,9 +5,57 @@ async function gather(pc) {
   if (pc.iceGatheringState === "complete") return;
   await new Promise(resolve => { const t = setTimeout(done, 2500); function done() { clearTimeout(t); pc.removeEventListener("icegatheringstatechange", change); resolve(); } function change() { if (pc.iceGatheringState === "complete") done(); } pc.addEventListener("icegatheringstatechange", change); });
 }
+// A separate ordered channel keeps subtitle packets out of the video range reader.
+function subtitleChannel(pc, channel, lease) {
+  let busy = false, revision;
+  const send = async index => {
+    busy = true;
+    try {
+      const result = await window.host.call("stream-subtitles", { lease, index });
+      if (index == null) {
+        channel.send(JSON.stringify({ tracks:result }));
+        return;
+      }
+      const bytes = new TextEncoder().encode(result);
+      channel.send(JSON.stringify({ index, bytes:bytes.length }));
+      const deadline = Date.now() + 30000;
+      for (let i=0; i<bytes.length; i+=16384) {
+        while (channel.bufferedAmount > 128*1024) {
+          if (channel.readyState !== "open" || Date.now() > deadline) throw Error();
+          await new Promise(resolve => setTimeout(resolve,20));
+        }
+        channel.send(bytes.subarray(i,i+16384));
+      }
+    } catch {
+      if (channel.readyState === "open") channel.send(JSON.stringify({error:true,index}));
+    } finally { busy = false; }
+  };
+  let requested;
+  const flush = () => {
+    if (!busy && requested != null && channel.readyState === "open") {
+      const index = requested; requested = undefined;
+      void send(index).finally(flush);
+    }
+  };
+  channel.onmessage = ({ data }) => {
+    if (typeof data !== "string" || !/^\d{1,6}$/.test(data)) return;
+    requested = Number(data);
+    flush();
+  };
+  pc.publishSubtitles = value => {
+    if (channel.readyState !== "open" || busy || value === revision) return;
+    revision = value;
+    void send(null).finally(flush);
+  };
+}
 async function peer(s) {
   const pc = new RTCPeerConnection({ iceServers: s.iceServers }); pc.generation = s.generation; pc.offer = s.offer; peers.set(s.id, pc);
   pc.ondatachannel = ({ channel: dc }) => {
+    if (dc.label === "arka-subtitles-v1") {
+      if (!pc.publishSubtitles) subtitleChannel(pc, dc, s.id);
+      else dc.close();
+      return;
+    }
     // Older players interpret any unexpected string as a failed video read.
     if (dc.protocol === "arka-segments-v1") {
       let previous;
@@ -58,6 +106,7 @@ setInterval(async () => {
     for (const s of streams) {
       if (s.offer && !peers.has(s.id)) void peer(s);
       peers.get(s.id)?.sendSegments?.(s.segments);
+      peers.get(s.id)?.publishSubtitles?.(s.subtitleRevision ?? 0);
     }
   } finally { ticking = false; }
 }, 500);
