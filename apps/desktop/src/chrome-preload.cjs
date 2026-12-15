@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld("homeTheaterDesktop", Object.freeze({
   linkDevice: () => ipcRenderer.invoke("desktop-link-device"),
   unlinkDevice: () => ipcRenderer.invoke("desktop-unlink-device"),
   deviceInfo: () => ipcRenderer.invoke("desktop-device-info"),
+  episodeSegments: (lease, change) => ipcRenderer.invoke("desktop-episode-segments", lease, change),
   updateSettings: () => ipcRenderer.invoke("desktop-update-settings"),
   setUpdateBranch: (branch) => ipcRenderer.invoke("desktop-update-settings", branch),
   openLocalLibrary: () => ipcRenderer.send("desktop-local-library"),

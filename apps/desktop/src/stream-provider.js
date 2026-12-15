@@ -8,6 +8,17 @@ async function gather(pc) {
 async function peer(s) {
   const pc = new RTCPeerConnection({ iceServers: s.iceServers }); pc.generation = s.generation; pc.offer = s.offer; peers.set(s.id, pc);
   pc.ondatachannel = ({ channel: dc }) => {
+    // Older players interpret any unexpected string as a failed video read.
+    if (dc.protocol === "arka-segments-v1") {
+      let previous;
+      pc.sendSegments = segments => {
+        if (dc.readyState !== "open") return;
+        const message = JSON.stringify({ segments });
+        if (message === previous) return;
+        dc.send(message);
+        previous = message;
+      };
+    }
     let busy = false;
     dc.onmessage = async ({ data }) => {
       if (busy || typeof data !== "string" || data.length > 200) return;
@@ -44,6 +55,9 @@ setInterval(async () => {
   try {
     const streams = await window.host.call("streams");
     for (const [id, pc] of peers) if (!streams.some(s => s.id === id && s.generation === pc.generation && s.offer === pc.offer)) { pc.close(); peers.delete(id); }
-    for (const s of streams) if (s.offer && !peers.has(s.id)) void peer(s);
+    for (const s of streams) {
+      if (s.offer && !peers.has(s.id)) void peer(s);
+      peers.get(s.id)?.sendSegments?.(s.segments);
+    }
   } finally { ticking = false; }
 }, 500);

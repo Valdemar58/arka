@@ -17,6 +17,7 @@ import { DesktopRecovery } from "@/lib/desktop-recovery";
 import { mediaReady, roomBufferLow } from "@/lib/media-readiness";
 import { cx, ErrorBox, Spinner } from "../ui";
 import { StreamStatus, type Stage } from "./StreamStatus";
+import { EpisodeMarksEditor, useEpisodeMarks } from "./EpisodeMarks";
 import { connectDesktop, mobileMediaSource, type DesktopDiagnostics } from "@/lib/desktop-transport";
 
 // Плеер серии: поток Jellyfin через календарь (HLS — hls.js, Safari — сам), ASS — JASSUB (libass в браузере,
@@ -115,6 +116,7 @@ export type SubSettings = { delay: number; size: number };
 
 /** Комната совместного просмотра: плеер держится её позиции, свои пауза и перемотка уходят всем. */
 export type RoomSync = {
+  isOrganizer?: boolean;
   policy?: import("@/lib/sync-policy").SyncPolicy;
   id?: string;
   state: RoomState;
@@ -154,6 +156,7 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
   const hls = useRef<Hls | null>(null);
   const ass = useRef<JASSUB | null>(null);
   const [info, setInfo] = useState<PlayInfo | null>(null);
+  const episodeMarks = useEpisodeMarks(info);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [playing, setPlaying] = useState(false);
@@ -336,7 +339,9 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
           if (value.progress) value.progress.loader = !Source ? "native" : Source === window.MediaSource ? "mse" : "managed";
           unavailable = value.mode === "closed" && !value.directBytes && !value.relayBytes;
           if (alive) { setDesktopNet(value); connectionReport.current?.(value); }
-        }, new URLSearchParams(location.search).get("relay") === "1", Boolean(Source));
+        }, new URLSearchParams(location.search).get("relay") === "1", Boolean(Source), marks => {
+          if (alive) episodeMarks.receive(marks);
+        });
         disconnectDesktop = transport;
         if (!alive) { disconnectDesktop(); return; }
         // An unsupported direct-only browser must not start a native HTTP media request.
@@ -937,18 +942,21 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
 
   const duration = info?.duration || video.current?.duration || 0;
   // Отрезок, в котором сейчас идёт серия (кнопка «Пропустить» — до последних 2 с отрезка)
-  const seg = started ? info?.segments.find((x) => time >= x.start && time < x.end - 2) : undefined;
+  const segments = info?.desktop ? episodeMarks.marks : info?.segments ?? [];
+  const seg = started ? segments.find((x) => time >= x.start && time < x.end - 2) : undefined;
+  const allowSkip = !room || (room.canControl && (!room.state.session || room.state.session.phase === "watching"));
+  const auto = autoSkip && (!room || room.isOrganizer) && (!info?.desktop || (seg && "confidence" in seg && seg.confidence === "high"));
+  useEffect(() => { skipped.current.clear(); }, [anilistId, ep, info?.desktop?.version]);
   useEffect(() => {
-    // В комнате пропускает тот, кто управляет (у остальных перемотка придёт от комнаты)
-    if (!seg || !autoSkip || (room && !room.canControl)) return;
-    const id = `${seg.kind}:${seg.start}`;
-    if (skipped.current.has(id)) return;
-    skipped.current.add(id);
+    // Only the organizer's preference can trigger an automatic room seek.
+    if (!seg || !auto || !allowSkip || !playing || (room && !room.state.playing)) return;
+    const now = video.current?.currentTime;
+    if (now == null || now < seg.start || now >= seg.end - 2) return;
+    if (skipped.current.has(seg.kind)) return;
+    skipped.current.add(seg.kind);
     seek(seg.end);
-    setNotice(`Пропустил ${SEG_LABEL[seg.kind]}`);
-    const t = setTimeout(() => setNotice(null), 3000);
-    return () => clearTimeout(t);
-  }, [seg, autoSkip, seek, room]);
+    flash(`Пропустил ${SEG_LABEL[seg.kind]}`);
+  }, [seg, auto, allowSkip, playing, time, seek, room, flash]);
   const pct = (t: number) => `${duration ? Math.min(100, (t / duration) * 100) : 0}%`;
 
   return (
@@ -992,8 +1000,8 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
       {/* Ошибка — только когда картинка встала: пока идёт запас, плеер восстанавливается молча */}
       {Boolean(error) && (!playing || loading) && <div className="absolute inset-x-4 top-3 bottom-20 overflow-y-auto content-center-safe"><ErrorBox error={error} />{desktopRoom && <button className="mt-3 rounded-lg bg-gray-800 px-3 py-2 text-sm text-gray-200 hover:bg-gray-700" onClick={() => void open({ start: video.current?.currentTime || 0 })}>Повторить подключение</button>}</div>}
       {frame && <FrameLayer frame={frame} video={video.current} />}
-      {seg && !autoSkip && (
-        <button onClick={() => { skipped.current.add(`${seg.kind}:${seg.start}`); seek(seg.end); }}
+      {seg && allowSkip && (!auto || skipped.current.has(seg.kind)) && (
+        <button onClick={() => { skipped.current.add(seg.kind); seek(seg.end); }}
           className="absolute bottom-24 right-4 z-30 rounded-lg bg-black/80 px-4 py-2.5 text-sm font-medium text-white shadow-xl ring-1 ring-white/20 hover:bg-black/90">
           Пропустить {SEG_LABEL[seg.kind]} ›
         </button>
@@ -1018,7 +1026,7 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
       {/* Панель управления */}
       <div className={cx("absolute inset-x-0 bottom-0 bg-linear-to-t from-black/85 to-transparent px-3 pb-2 pt-10 transition-opacity", menu ? "z-40" : "z-10", hidden && "pointer-events-none opacity-0")}>
         <SeekBar duration={duration} time={time} buffered={buffered} chapters={info?.chapters ?? []} onSeek={seek} pct={pct}
-          cached={status?.stream?.cached ?? []} trick={info?.trickplay ?? null} segments={info?.segments ?? []} video={video} />
+          cached={status?.stream?.cached ?? []} trick={info?.trickplay ?? null} segments={segments} video={video} />
         <div className="player-controls mt-1 flex items-center gap-1 text-white">
           <Ctl onClick={toggle} label={playing ? "Пауза (пробел)" : "Смотреть (пробел)"}>
             {playing ? <PauseIcon className="h-6 w-6" /> : <PlayIcon className="h-6 w-6" />}
@@ -1038,6 +1046,9 @@ export function Player({ anilistId, ep, source, desktopRoom, desktopFile, title,
             </button>
           )}
           <Settings open={menu} onToggle={() => setMenu(!menu)} onClose={() => setMenu(false)} info={info} sub={sub}
+            showAutoSkip={!room || Boolean(room.isOrganizer && room.canControl)}
+            editor={episodeMarks.save && <EpisodeMarksEditor key={info?.desktop?.lease} marks={episodeMarks.marks}
+              save={episodeMarks.save} duration={duration} position={() => video.current?.currentTime ?? time} />}
             mobileActions={<>
               <Row label="Звук" value={muted || volume === 0 ? "Выключен" : "Включён"} onClick={() => setVol(muted || volume === 0 ? 1 : 0)} />
               {next && <Row label="Следующая серия" value={next.label} onClick={next.go} />}
@@ -1095,15 +1106,17 @@ function Ctl({ onClick, label, children }: { onClick: () => void; label: string;
   );
 }
 
-type SettingsPage = "main" | "speed" | "quality" | "audio" | "sub";
+type SettingsPage = "main" | "speed" | "quality" | "audio" | "sub" | "marks";
 
 /**
  * Настройки плеера одной панелью (как на YouTube): главная — строки с текущим значением, по нажатию — список;
  * переключатели — на главной. Закрывается кнопкой, Esc или щелчком мимо.
  */
-function Settings({ open, onToggle, onClose, info, sub, speed, speedLocked, onSpeed, quality, compat, autoSkip, delay,
+function Settings({ open, onToggle, onClose, info, sub, speed, speedLocked, onSpeed, quality, compat, autoSkip, delay, editor, showAutoSkip,
   onQuality, onCompat, onAutoSkip, onAudio, onSub, onDelay, mobileActions }: {
   mobileActions?: React.ReactNode;
+  editor?: React.ReactNode;
+  showAutoSkip: boolean;
   open: boolean; onToggle: () => void; onClose: () => void; info: PlayInfo | null; sub: number | null;
   speed: number; speedLocked: boolean; onSpeed: (s: number) => void;
   quality: number; compat: boolean; autoSkip: boolean; delay: number;
@@ -1139,13 +1152,17 @@ function Settings({ open, onToggle, onClose, info, sub, speed, speedLocked, onSp
               {info && info.audio.length > 1 && <Row label="Озвучка" value={audio?.label ?? "—"} onClick={() => setPage("audio")} />}
               {subs.length > 0 && <Row label="Субтитры" value={subNow ? subLabel(subNow) : "Выключены"} onClick={() => setPage("sub")} />}
               <div className="my-1 border-t border-gray-700/70" />
-              <Switch label="Пропускать опенинг и эндинг" on={autoSkip} onClick={onAutoSkip} />
+              {showAutoSkip && <Switch label="Пропускать опенинг и эндинг" on={autoSkip} onClick={onAutoSkip} />}
+              {editor && <Row label="Границы заставок" value="" onClick={() => setPage("marks")} />}
               <Switch label="Совместимый режим (H.264)" hint="Если вместо картинки чёрный экран" on={compat} onClick={onCompat} />
               {info && info.transcode.length > 0 && (
                 <p className="px-2.5 pb-1 pt-2 text-[11px] text-gray-500">Jellyfin перекодирует: {info.transcode.join(", ")}</p>
               )}
             </>
           )}
+          {page === "marks" && <Sub title="Границы заставок" onBack={() => setPage("main")}>
+            {editor || <p className="p-3">Разметка доступна на ПК хоста.</p>}
+          </Sub>}
           {page === "speed" && (
             <Sub title="Скорость" onBack={() => setPage("main")}>
               {SPEEDS.map((s) => <Item key={s} label={s === 1 ? "Обычная" : speedLabel(s)} active={s === speed} onClick={() => pick(() => onSpeed(s))} />)}

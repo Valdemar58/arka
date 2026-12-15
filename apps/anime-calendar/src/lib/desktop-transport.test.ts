@@ -56,6 +56,22 @@ it("selects managed playback on iPhone and desktop-mode iPad only with usable co
   standard.isTypeSupported = () => false;
   expect(test("iPhone", 5)).toBeUndefined();
 });
+it("receives changed marks during an active read without consuming the pending video range", async () => {
+  const marks = vi.fn();
+  const opening = connectDesktop("fixture-lease", d => reports.push(d), false, true, marks);
+  await vi.advanceTimersByTimeAsync(4001);
+  const connection = await opening; dispose = connection;
+  const dc = Peer.all[0].dc; dc.open();
+  const send = dc.send.bind(dc);
+  dc.send = raw => {
+    dc.onmessage?.({ data: JSON.stringify({ segments: [{kind:"op",start:0,end:90}] }) });
+    send(raw);
+  };
+  const result = connection.readRange(128, 4, new AbortController().signal);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(new Uint8Array(await result)).toEqual(new Uint8Array(4).fill(42));
+  expect(marks).toHaveBeenCalledWith([{kind:"op",start:0,end:90}]);
+});
 it("serves ordered in-page ranges over RTC even without a service worker, with no relay", async () => {
   vi.stubGlobal("navigator", {});
   const opening = connectDesktop("fixture-lease", d => reports.push(d), false, true);
