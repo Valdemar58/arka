@@ -221,6 +221,7 @@ export function WatchView({ id: initialId, ep: initialEp }: { id: number; ep: nu
   const nextTitle = nextDetails ? displayTitle(nextDetails.title) : "Следующий тайтл";
   const sync: RoomSync | null = useMemo(() => (inRoom && rm.room ? {
     id: rm.room.id,
+    isOrganizer: rm.room.me === rm.room.ownerId,
     policy: rm.room.syncPolicy,
     state: rm.connected ? rm.room.state : { ...rm.room.state, playing: false }, canControl: rm.canControl, serverNow: rm.serverNow,
     report: r => rm.report({ ...r, anilistId: id, ep, revision: rm.room?.state.session?.revision ?? rm.room?.state.generation }),

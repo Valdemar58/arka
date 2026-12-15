@@ -23,6 +23,7 @@ import { allowAppPermission } from "./desktop-permissions.mjs";
 import { Library } from "./library.mjs";
 import { prepare, stopPreparation } from "./prepare.mjs";
 import { HostTransport } from "./transport.mjs";
+import { EpisodeSegments } from "./episode-segments.mjs";
 import { Downloads } from "./downloads.mjs";
 import { RemoteDownloads } from "./remote-downloads.mjs";
 import { StorageLocations } from "./storage-locations.mjs";
@@ -339,6 +340,15 @@ async function openApp(room, destination) {
   ipcMain.removeHandler("desktop-device-info");
   ipcMain.removeHandler("desktop-unlink-device");
   const isAppFrame = event => webWindow && event.sender === webWindow.webContents && event.senderFrame === webWindow.webContents.mainFrame && new URL(event.senderFrame.url).origin === config.server;
+  ipcMain.removeHandler("desktop-episode-segments");
+  ipcMain.handle("desktop-episode-segments", async (event, lease, change) => {
+    if (!isAppFrame(event) || switching || !token || pair) throw Error("Недоступно");
+    const stream = transport.list().find(s => s.id === lease);
+    const file = stream && library.files.find(f => f.id === stream.file &&
+      f.state === "ready" && f.preparedVersion === stream.version);
+    if (!file) return null;
+    return change ? library.segments.edit(file, change) : library.segments.get(file);
+  });
   ipcMain.handle("desktop-device-info", async event => {
     if(!isAppFrame(event))throw new Error("Недоступно");
     return accountBinding("status");
@@ -393,7 +403,13 @@ async function addStorageLocation(volume,name) {
 }
 async function action(kind, data = {}) {
   if(!startupReady&&!['setup-update-state','setup-update-retry','setup-update-channel','setup-open-releases','setup-update-exit','setup-loading-ready','setup-updates-panel','setup-update-return'].includes(kind))throw Error("Сначала завершите обновление приложения");
-  if(kind==="streams")return switching?[]:transport?.list()||[];
+  if (kind === "streams") {
+    if (switching || !transport) return [];
+    return transport.list().map(stream => {
+      const file = library.files.find(f => f.id === stream.file && f.preparedVersion === stream.version && f.state === "ready");
+      return { ...stream, segments: file ? library.segments.get(file) : [] };
+    });
+  }
   if (kind.startsWith("setup-") || kind.startsWith("profile-")) return setupAction(kind,data);
   if(switching && kind!=="state")throw Error("Переключаем сервер. Повторите действие после подключения.");
   if (kind === "stream-read") return transport.read(String(data.lease), data.offset, data.length);
@@ -516,6 +532,7 @@ async function action(kind, data = {}) {
 async function loadLocalServices(){
   const id=profiles.active?.id, directory=profiles.directoryFor();
   library=new Library(join(directory,"library"));await library.load();
+  library.segments = new EpisodeSegments(library);
   downloads=new Downloads(join(directory,"downloads"),library,async(...args)=>{await prepare(...args);await heartbeat();},{isInUse:file=>!!file&&!!transport?.list().some(s=>s.file===file),validateFolder:(folder,storage)=>storageLocations?.validateFolder(folder,storage)});
   await downloads.load();
   storageLocations=new StorageLocations(app.getPath("userData"),downloads,{detect:detectVolumes});
@@ -525,6 +542,7 @@ async function loadLocalServices(){
     return request("/api/desktop/commands",body);
   },join(directory,"remote-receipts.json"),()=>storageLocations.defaultId?storageLocations.root():null,{locations:storageLocations,addLocation:addStorageLocation});
   await remoteDownloads.load();
+  for (const file of library.files) if (file.state === "ready") library.segments.schedule(file);
   transport=new HostTransport(library,()=>!switching&&profiles.active?.id===id?{server:config.server,token:pair?"":token}:{server:"",token:""},async(url,options)=>{await requireServer(new URL(url).origin);return serverNetwork.fetch(url,options);});transport.start();
 }
 async function changeProfile(profile,confirm=false,requestTimeout){
@@ -548,6 +566,7 @@ async function changeProfile(profile,confirm=false,requestTimeout){
 
     for(const j of [...downloads.active.keys()])await downloads.pause(j);
     await save();await profileSession().cookies.flushStore();transport.stop();await downloads.close();await library.writes;
+    await library.segments.stop();
 
     if(webWindow&&!webWindow.isDestroyed()){webWindow.destroy();webWindow=null;}
     profiles.data.activeId=profile?.id??null;config=profile?{...profile.settings,server:profile.origin}:{};
@@ -559,6 +578,7 @@ async function changeProfile(profile,confirm=false,requestTimeout){
   }catch(error){
     if(!altered)throw error;
     transport?.stop();await downloads?.close().catch(()=>{});
+    await library?.segments?.stop();
     profiles.data.activeId=previous.id;config=previous.config;token=previous.token;await profiles.save();await loadLocalServices();
     if(previous.hadWindow)await openApp();throw error;
   }finally{switching=false;}
@@ -898,7 +918,7 @@ else {
     quitting = true;startupUpdates?.cancel();
     if (closing || !downloads) return;
     closing = true; event.preventDefault(); metadataRequest?.abort(); transport?.stop(); stopPreparation();
-    void downloads?.close().finally(() => app.quit());
+    void Promise.allSettled([downloads.close(), library?.segments?.stop()]).finally(() => app.quit());
   });
   app.on("window-all-closed", () => app.quit());
 }

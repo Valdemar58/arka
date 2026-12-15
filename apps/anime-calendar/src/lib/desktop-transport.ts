@@ -21,7 +21,7 @@ export function mobileMediaSource(browser: {
     source?.isTypeSupported('video/mp4; codecs="avc1.42E01E"') && source.isTypeSupported('audio/mp4; codecs="mp4a.40.2"'));
 }
 
-export async function connectDesktop(lease: string, report: (d: DesktopDiagnostics) => void, forceRelay = false, inPage = false) {
+export async function connectDesktop(lease: string, report: (d: DesktopDiagnostics) => void, forceRelay = false, inPage = false, onSegments?: (data: unknown) => void) {
   let stopped = false, serial = 0, channel: RTCDataChannel | null = null, pc: RTCPeerConnection | null = null;
   let pending: { trace: RangeTrace; id: number; bytes: Uint8Array; offset: number; resolve: (b: ArrayBuffer) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> } | null = null;
   let queue = Promise.resolve();
@@ -186,7 +186,9 @@ export async function connectDesktop(lease: string, report: (d: DesktopDiagnosti
     lastNegotiation = Date.now();
     const epoch = generation;
     Object.assign(progress, { browser: "ready", offerSent: false, answerReceived: false, gathering: "new", ice: "new", channel: "connecting", localCandidates: candidateKinds(), remoteCandidates: candidateKinds() }); snapshot();
-    pc = new RTCPeerConnection({ iceServers }); channel = pc.createDataChannel("media"); channel.binaryType = "arraybuffer";
+    pc = new RTCPeerConnection({ iceServers });
+    channel = pc.createDataChannel("media", { protocol: "arka-segments-v1" });
+    channel.binaryType = "arraybuffer";
     const connection = pc;
     connection.oniceconnectionstatechange = () => { if (pc === connection) { progress.ice = connection.iceConnectionState; snapshot(); } };
     connection.onicegatheringstatechange = () => { if (pc === connection) { progress.gathering = connection.iceGatheringState; progress.localCandidates = candidateKinds(connection.localDescription?.sdp); snapshot(); } };
@@ -208,9 +210,13 @@ export async function connectDesktop(lease: string, report: (d: DesktopDiagnosti
     channel.onclose = () => { if (!stopped && pc === connection) { progress.channel = "closed"; closePeer(); publish("recovering", "Связь с хостом потеряна · восстанавливаем передачу"); } };
     channel.onmessage = ({ data }) => {
       if (pc !== connection) return;
-      if (typeof data === "string" && data.length <= 160) {
+      if (typeof data === "string" && data.length <= 1024) {
         let marker;
         try { marker = JSON.parse(data); } catch { /* Existing error handling below. */ }
+        if (Array.isArray(marker?.segments)) {
+          onSegments?.(marker.segments);
+          return;
+        }
         if (marker?.trace === 1) {
           const row = recent.find(r => r.wire === marker.id);
           if (row && marker.stage === "accepted") row.hostAck = Date.now();
@@ -249,7 +255,13 @@ export async function connectDesktop(lease: string, report: (d: DesktopDiagnosti
     try {
       const s = await signal(); if (stopped || initialFailure) return;
       relayEnabled = s.relayEnabled === true;
-      if (s.generation !== generation) { generation = s.generation; publish("recovering", "Переключаемся на хост с той же версией файла"); await negotiate(s.iceServers); return; }
+      if (s.generation !== generation) {
+        generation = s.generation;
+        onSegments?.([]);
+        publish("recovering", "Переключаемся на хост с той же версией файла");
+        await negotiate(s.iceServers);
+        return;
+      }
       if (!pc && canBridge && !forceRelay && !s.recovering && Date.now() - lastNegotiation > 10000) { await negotiate(s.iceServers); return; }
       if (s.recovering) publish("recovering", "Связь с хостом потеряна · ищем доступную копию");
       if (!s.recovering && diagnostic.mode === "recovering" && Date.now() - lastNegotiation > 4000) publish("connecting", "Хост доступен · восстанавливаем прямой канал");

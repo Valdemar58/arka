@@ -141,4 +141,5 @@ async function prepareOne(library, id) {
   } finally {
     await library.save();
   }
+  library.segments?.schedule(f);
 }
