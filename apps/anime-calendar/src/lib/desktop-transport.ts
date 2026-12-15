@@ -21,7 +21,8 @@ export function mobileMediaSource(browser: {
     source?.isTypeSupported('video/mp4; codecs="avc1.42E01E"') && source.isTypeSupported('audio/mp4; codecs="mp4a.40.2"'));
 }
 
-export async function connectDesktop(lease: string, report: (d: DesktopDiagnostics) => void, forceRelay = false, inPage = false, onSegments?: (data: unknown) => void) {
+export async function connectDesktop(lease: string, report: (d: DesktopDiagnostics) => void, forceRelay = false, inPage = false,
+  onSegments?: (data: unknown) => void, onSubtitles?: (channel:RTCDataChannel)=>void) {
   let stopped = false, serial = 0, channel: RTCDataChannel | null = null, pc: RTCPeerConnection | null = null;
   let pending: { trace: RangeTrace; id: number; bytes: Uint8Array; offset: number; resolve: (b: ArrayBuffer) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> } | null = null;
   let queue = Promise.resolve();
@@ -189,6 +190,7 @@ export async function connectDesktop(lease: string, report: (d: DesktopDiagnosti
     pc = new RTCPeerConnection({ iceServers });
     channel = pc.createDataChannel("media", { protocol: "arka-segments-v1" });
     channel.binaryType = "arraybuffer";
+    if (onSubtitles) onSubtitles(pc.createDataChannel("arka-subtitles-v1"));
     const connection = pc;
     connection.oniceconnectionstatechange = () => { if (pc === connection) { progress.ice = connection.iceConnectionState; snapshot(); } };
     connection.onicegatheringstatechange = () => { if (pc === connection) { progress.gathering = connection.iceGatheringState; progress.localCandidates = candidateKinds(connection.localDescription?.sdp); snapshot(); } };
