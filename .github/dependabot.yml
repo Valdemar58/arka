@@ -5,6 +5,13 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    ignore:
+      # Match the Node 22 runtime used in CI and the server image.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+      # database/check-queries.mjs requires the JS compiler API.
+      - dependency-name: typescript
+        versions: ['>=7.0.0 <8.0.0']
     groups:
       compatible:
         update-types: [minor, patch]
