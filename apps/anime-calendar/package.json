@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@heroicons/react": "^2.2.0",
-    "@tanstack/react-query": "^5.108.9",
+    "@tanstack/react-query": "^5.109.0",
     "cheerio": "^1.2.0",
     "dayjs": "^1.11.23",
     "graphology": "^0.26.0",
@@ -35,8 +35,8 @@
     "react-dom": "^19.3.1",
     "server-only": "^0.0.1",
     "sharp": "^0.35.5",
-    "sigma": "^4.1.2",
-    "synckit": "^0.12.3",
+    "sigma": "^4.1.4",
+    "synckit": "^0.12.6",
     "unleash-client": "6.12.2"
   },
   "devDependencies": {
